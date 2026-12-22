@@ -54,6 +54,11 @@
     "dismissNotification": "Dismiss notification",
     "ariaLabel": "Generation activity and notifications"
   },
+  "studioError": {
+    "title": "This studio ran into a problem",
+    "message": "Something went wrong while loading this studio. The other studios still work.",
+    "retry": "Try again"
+  },
   "apiKeyModal": {
     "title": "Open Generative AI",
     "subtitlePrefix": "Enter your",

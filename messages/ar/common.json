@@ -54,6 +54,11 @@
     "dismissNotification": "إغلاق الإشعار",
     "ariaLabel": "نشاط التوليد والإشعارات"
   },
+  "studioError": {
+    "title": "واجه هذا الاستوديو مشكلة",
+    "message": "حدث خطأ أثناء تحميل هذا الاستوديو. الاستوديوهات الأخرى لا تزال تعمل.",
+    "retry": "حاول مرة أخرى"
+  },
   "apiKeyModal": {
     "title": "Open Generative AI",
     "subtitlePrefix": "أدخل",

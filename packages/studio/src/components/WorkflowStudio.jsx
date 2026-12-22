@@ -399,6 +399,12 @@ export default function WorkflowStudio({
         } else if (activeMainTab === "published") {
           data = await getPublishedWorkflows(apiKey);
         }
+        // A non-array response (error body, wrapped payload) would crash the
+        // render at workflows.map(), taking down every studio with it.
+        if (!Array.isArray(data)) {
+          console.warn("Unexpected workflows response, expected an array:", data);
+          data = [];
+        }
         setWorkflows(data);
       } catch (err) {
         console.error("Failed to load workflows:", err);
