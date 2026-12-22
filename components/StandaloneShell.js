@@ -452,7 +452,9 @@ export default function StandaloneShell({ locale = 'en' }) {
   const fetchBalance = useCallback(async (key) => {
     try {
       const data = await getUserBalance(key);
-      setBalance(data.balance);
+      // Keep null (shown as "---") when the response has no balance, instead of
+      // rendering "$undefined" in the header.
+      setBalance(data?.balance ?? null);
     } catch (err) {
       console.error('Balance fetch failed:', err);
     }
