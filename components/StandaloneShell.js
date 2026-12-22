@@ -939,7 +939,7 @@ export default function StandaloneShell({ locale = 'en' }) {
                                 <span className={`flex-shrink-0 ${isActive ? 'text-[#22d3ee]' : 'text-white/45 group-hover:text-white/80'}`}>
                                   {tab.icon}
                                 </span>
-                                <span className="truncate">{tabLabel(tab.id)}</span>
+                                <span className="truncate" dir="auto">{tabLabel(tab.id)}</span>
                               </a>
                             );
                           })}
@@ -974,7 +974,7 @@ export default function StandaloneShell({ locale = 'en' }) {
                       {EXPLORE_APPS_TAB.icon}
                     </span>
                     {(!isSidebarCollapsed || isMobileOpen) && (
-                      <span className="truncate">{tabLabel(EXPLORE_APPS_TAB.id)}</span>
+                      <span className="truncate" dir="auto">{tabLabel(EXPLORE_APPS_TAB.id)}</span>
                     )}
                   </a>
                 </div>
