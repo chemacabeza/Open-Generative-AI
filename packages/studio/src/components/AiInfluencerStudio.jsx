@@ -547,7 +547,14 @@ export default function AiInfluencerStudio({
                         alt={opt.label}
                         loading="lazy"
                         className="w-full h-full object-cover"
-                        onError={(e) => { e.target.onerror = null; e.target.src = `${CDN}/character_type_human.webp`; }}
+                        onError={(e) => {
+                          // Swap to the fallback only once. Clearing e.target.onerror does not
+                          // detach React's handler, so a failing fallback would loop forever.
+                          const img = e.currentTarget;
+                          if (img.dataset.fallbackApplied) return;
+                          img.dataset.fallbackApplied = "1";
+                          img.src = `${CDN}/character_type_human.webp`;
+                        }}
                       />
                       {/* Label overlay */}
                       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent pt-4 pb-1 px-1">
