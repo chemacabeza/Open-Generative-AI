@@ -546,6 +546,61 @@ make docker-up DOCKER_NETWORK=host
 
 This only affects the build. The running container still uses Docker's normal network, and the app's server calls the Muapi API from inside it, so generation won't work until containers can reach the internet.
 
+#### Updating to the latest version
+
+Stop any running dev server (`Ctrl+C`) first. Then pull the latest code and bring everything it depends on up to date:
+
+```bash
+git pull           # Get the latest code
+make submodules    # git pull does not move submodules; this checks out the commits the repo now expects
+make install       # Install any new or changed npm dependencies
+make packages      # Rebuild the workspace packages (studio, workflow, agents, design) from the new source
+```
+
+`make setup` runs the last three steps in one command, so `git pull && make setup` does the same thing. Skipping `make packages` is the most common cause of changes not showing up after an update: the apps load the built packages, not their source.
+
+Check that the update works on your machine:
+
+```bash
+make test          # Run the test suite
+make lint          # Run the linter
+```
+
+Then start the app the way you normally run it:
+
+```bash
+# Desktop app: rebuilds the Vite bundle and opens Electron
+make electron-dev
+
+# Web version in development → http://localhost:3000
+make dev
+
+# Desktop UI in a browser with hot reload → http://localhost:5173
+make vite-dev
+
+# Web version in production mode: remove old output, rebuild, then serve
+make clean && make build && make start
+
+# Docker: rebuilds the image and replaces the running container
+make docker-up     # Docker installs dependencies inside the image, so make install/packages aren't needed
+make docker-logs   # Follow the logs (Ctrl+C stops following, not the container)
+make docker-down   # Stop and remove the container when you're done
+```
+
+To build new installers from the updated code, start from clean output, then build for your platform. Installers are written to `release/`:
+
+```bash
+make clean
+make vite-build              # Optional: check the desktop bundle builds; the targets below build it too
+make electron-build          # macOS (DMG)
+make electron-build-win      # Windows (NSIS installer)
+make electron-build-linux    # Linux (AppImage + .deb), also creates release/linux-unpacked
+make deb                     # Linux: re-package release/linux-unpacked as a .deb; run after electron-build-linux
+make electron-build-all      # Or macOS, Windows and Linux in one pass
+```
+
+Don't run `make clean` between `make electron-build-linux` and `make deb`: it deletes `release/`, which `make deb` packages from. Run `make` (or `make help`) at any time to list every target.
+
 ### Production Build
 
 ```bash
