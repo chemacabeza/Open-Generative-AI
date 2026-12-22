@@ -54,6 +54,11 @@
     "dismissNotification": "关闭通知",
     "ariaLabel": "生成活动与通知"
   },
+  "studioError": {
+    "title": "此工作室遇到问题",
+    "message": "加载此工作室时出错。其他工作室仍可正常使用。",
+    "retry": "重试"
+  },
   "apiKeyModal": {
     "title": "Open Generative AI",
     "subtitlePrefix": "输入您的",
