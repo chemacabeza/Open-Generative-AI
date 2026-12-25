@@ -601,6 +601,38 @@ make electron-build-all      # Or macOS, Windows and Linux in one pass
 
 Don't run `make clean` between `make electron-build-linux` and `make deb`: it deletes `release/`, which `make deb` packages from. Run `make` (or `make help`) at any time to list every target.
 
+### Using `run.sh` (Ubuntu)
+
+On Ubuntu, `run.sh` in the repo root runs the app with one command. It checks what's missing before each step and tells you how to fix it, so you don't need to remember the npm or Docker commands. Run it from the repo root (or with its full path from anywhere):
+
+```bash
+./run.sh check     # Check Node.js, git, submodules, the build and the Electron sandbox
+./run.sh setup     # First time: fetch submodules, install dependencies, build workspace packages
+./run.sh desktop   # Start the desktop app (Electron) — recommended
+```
+
+If you get `Permission denied`, make it executable once with `chmod +x run.sh`, or run it as `bash run.sh <command>`.
+
+| Command | What it does |
+|---|---|
+| `./run.sh check` | Checks this machine: Ubuntu version, Node.js 18+, git, submodules, installed dependencies, the Electron sandbox and (optionally) Docker |
+| `./run.sh setup` | Fetches submodules, runs `npm install` and builds the workspace packages |
+| `./run.sh desktop` | Builds the UI and starts the desktop app |
+| `./run.sh web` | Starts the web version in development mode |
+| `./run.sh prod` | Builds the web version and serves it in production mode |
+| `./run.sh docker` | Builds and starts the Docker container → http://localhost:3001 |
+| `./run.sh docker --host-network` | Same, but builds with the host's network, for machines where containers can't reach npm (some VPNs) |
+| `./run.sh docker-logs` / `./run.sh docker-stop` | Follows the container logs / stops and removes the container |
+| `./run.sh update` | Pulls the latest code (refuses if you have uncommitted changes), then runs `setup` |
+| `./run.sh test` | Runs the test suite and the linter |
+| `./run.sh deb` | Builds the Linux installers (AppImage + `.deb`) into `release/` |
+| `./run.sh install-deb` | Installs the `.deb` from `release/` with `sudo apt install` |
+| `./run.sh help` | Lists every command |
+
+`web` and `prod` use port 3000. If another program already uses it, they pick the next free port and print the address to open. To start from a different port: `PORT=4000 ./run.sh web`.
+
+On Ubuntu 24.04 and later, `check` and `desktop` warn you if AppArmor is blocking the sandbox Electron needs (see [Ubuntu 24.04+ / AppArmor sandbox restriction](#ubuntu-2404--apparmor-sandbox-restriction)). Only `install-deb` uses `sudo`; no other command changes system settings.
+
 ### Production Build
 
 ```bash
