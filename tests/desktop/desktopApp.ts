@@ -30,7 +30,7 @@ export class DesktopApp {
   }
 
   configure(settings: Record<string, string>) {
-    const lines = Object.entries({ AZULEJO_DEMO_DELAY_MS: "3000", AZULEJO_LORA_FOLDER: this.loras, AZULEJO_MODEL_FOLDER: this.models, ...settings }).map(([name, value]) => `${name}=${value}\n`);
+    const lines = Object.entries({ AZULEJO_DEMO_DELAY_MS: "3000", AZULEJO_LORA_FOLDER: this.loras, AZULEJO_MODEL_FOLDER: this.models, AZULEJO_TRAINING_FOLDER: path.join(this.home, "Drive", "Training"), ...settings }).map(([name, value]) => `${name}=${value}\n`);
     writeFileSync(this.settings, lines.join(""), { mode: 0o600 });
   }
 

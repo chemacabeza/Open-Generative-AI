@@ -257,6 +257,7 @@ async function relay(request: Request): Promise<Response> {
     const problem = await shell.openPath(path.join(profile.data, "images"));
     return new Response(null, { status: problem ? 500 : 204 });
   }
+  if (request.method === "POST" && pathname === "/desktop/open-training") return openTraining(backend, request);
   if (request.method === "POST" && pathname === "/desktop/open-models") return openModels(backend);
   if (request.method === "POST" && pathname === "/desktop/open-link") return openHubLink(request, openInBrowser);
   const service = services.find((each) => pathname === `/desktop/${each}-key`);
@@ -482,6 +483,15 @@ async function tell(type: "info" | "error", message: string, detail: string) {
 async function openInBrowser(url: string) {
   if (!app.getApplicationNameForProtocol(url) && !process.env.BROWSER) throw new Error("There is no default browser.");
   await shell.openExternal(url);
+}
+
+/** Opens the results of a dataset. The page names it, and the server says where it is. */
+async function openTraining({ port, secret }: Backend, request: Request): Promise<Response> {
+  const { dataset } = ((await request.json().catch(() => null)) ?? {}) as { dataset?: unknown };
+  const answer = await fetch(`http://127.0.0.1:${port}/api/training`, { headers: { [LAUNCH_HEADER]: secret } }).catch(() => null);
+  const known = answer?.ok ? ((await answer.json()) as { datasets: { id: string; folder: string }[] }).datasets.find(({ id }) => id === dataset) : undefined;
+  if (!known) return new Response(null, { status: 404 });
+  return new Response(null, { status: (await shell.openPath(path.join(known.folder, "output"))) ? 500 : 204 });
 }
 
 async function openPath(target: string) {

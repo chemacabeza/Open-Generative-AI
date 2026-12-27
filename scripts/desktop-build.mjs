@@ -4,6 +4,7 @@
  *   server/  the production Next.js server, kept as real files
  *   engine/  stable-diffusion.cpp, pinned in desktop/engine.json
  *   azulejo/ the Python worker that installs SDXL
+ *   training/ the installer and tools of the LoRA trainer
  *   icons/   the app icon in every size Ubuntu asks for
  * With --deb, it then writes the installer to release/.
  */
@@ -105,6 +106,7 @@ for (const file of ["libwebp.so", "libwebp.so.7.2.0", "libwebpmux.so", "libwebpm
 // The Python worker stays a real file, because the system's Python runs it.
 mkdirSync(path.join(stage, "azulejo"));
 cpSync(path.join(root, "resources/azulejo/Download-SDXL-Local.py"), path.join(stage, "azulejo/Download-SDXL-Local.py"));
+cpSync(path.join(root, "training"), path.join(stage, "training"), { recursive: true, filter: (file) => !file.includes("__pycache__") });
 
 // 5. Licenses of what is bundled. Electron and Chromium bring their own files.
 const notices = [`Third-party software in Azulejo Studio ${pkg.version}\n\nElectron and Chromium: see LICENSE.electron.txt and LICENSES.chromium.html in the installation folder.`];
@@ -166,6 +168,7 @@ if (process.argv.includes("--deb")) {
         { from: "desktop/.stage/server", to: "server", filter: ["**/*"] },
         { from: "desktop/.stage/engine", to: "engine", filter: ["**/*"] },
         { from: "desktop/.stage/azulejo", to: "azulejo", filter: ["Download-SDXL-Local.py"] },
+        { from: "desktop/.stage/training", to: "training", filter: ["*.py", "setup.sh"] },
         { from: "desktop/.stage/THIRD_PARTY_NOTICES.txt", to: "THIRD_PARTY_NOTICES.txt" },
         { from: "desktop/.stage/server/node_modules", to: "server/node_modules", filter: ["**/*"] },
       ],

@@ -15,6 +15,7 @@
 !scripts
 !desktop
 !docker
+!training
 !tests
 desktop/.stage
 # The pinned engine archive may be reused. The build checks its checksum either way.

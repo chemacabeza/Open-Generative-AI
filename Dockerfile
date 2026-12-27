@@ -26,17 +26,18 @@ FROM ubuntu:24.04 AS runtime
 # driver is installed, so the engine can only ever see the NVIDIA card or the CPU.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates libegl1 libgomp1 libstdc++6 libvulkan1 libx11-6 libxext6 python3 util-linux \
+      ca-certificates curl libegl1 libgomp1 libstdc++6 libvulkan1 libx11-6 libxext6 python3 util-linux \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
 COPY --from=build /azulejo-build/desktop/.stage/server /app/server
 COPY --from=build /azulejo-build/desktop/.stage/engine /app/engine
 COPY --from=build /azulejo-build/desktop/.stage/azulejo /app/azulejo
+COPY --from=build /azulejo-build/desktop/.stage/training /app/training
 COPY --from=build /azulejo-build/desktop/.stage/THIRD_PARTY_NOTICES.txt /app/
 COPY --chmod=755 docker/ /app/docker/
 ARG SOURCE_FINGERPRINT=unknown
 LABEL studio.azulejo.source=$SOURCE_FINGERPRINT
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=4311 \
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=4311 AZULEJO_TRAINING_SCRIPTS=/app/training \
     AZULEJO_DATA_DIR=/data AZULEJO_ENGINE_DIR=/app/engine AZULEJO_RESOURCES_DIR=/app \
     HOME=/cache/home XDG_CACHE_HOME=/cache
 USER 1000:1000

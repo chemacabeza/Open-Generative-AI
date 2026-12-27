@@ -14,7 +14,7 @@ Its model lists and payload builders were imported unchanged. Its interface, API
 
 | Feature | Azulejo Studio 0.4.9 | Open Generative AI | Merged | Tested |
 |---|---|---|---|---|
-| Text to image | Local, 6 cloud models | Cloud | Both | Local: real. Cloud: simulated |
+| Text to image | Local, 2 cloud models | Cloud | Both | Local: real. Cloud: simulated |
 | Image to image, inpainting, outpainting | – | Cloud | Local and cloud | Local: real, RTX 4090. Cloud: simulated |
 | Upscaling, background removal | – | Cloud | Cloud | Request only |
 | Video from text or pictures | – | Cloud | Cloud | Simulated |

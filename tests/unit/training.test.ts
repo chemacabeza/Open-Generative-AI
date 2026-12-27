@@ -1,0 +1,274 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { JobInput, JobView } from "@/lib/jobs";
+import { encodePng } from "@/lib/server/png";
+import { LocalAi } from "@/lib/server/local/localAi";
+import { checkConfig, judge, STRENGTHS, Training } from "@/lib/server/training/training";
+import { DEFAULT_CONFIG, planSteps, type TrainerGpu } from "@/lib/training";
+import { fakeCheckpoint, TENSORS } from "../support/fakeCheckpoint";
+import { fakeTrainer } from "../support/fakeTrainer";
+
+const png = (shade: number) => encodePng(64, 64, new Uint8Array(64 * 64 * 3).fill(shade));
+const GPU: TrainerGpu = { name: "NVIDIA Test", busy: 1, usedMb: 100, totalMb: 16_000, temperature: 40 };
+
+let root: string;
+let folder: string;
+let loras: string;
+let base: string;
+let gpu: TrainerGpu | null;
+let trainer: ReturnType<typeof fakeTrainer>;
+let training: Training;
+let made: Map<string, JobInput>;
+let server: Server;
+let asked: string[];
+
+const start = (more: object = {}) => {
+  const local = new LocalAi(path.join(root, "data"), path.join(root, "engine"), { home: root, loraFolder: loras, modelFolder: path.join(root, "models") });
+  const next = new Training({ folder, scripts: path.join(root, "scripts"), loraFolder: loras, base, local, civitai: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, gpu: async () => gpu, ...more });
+  next.connect({
+    create: (id, input) => made.set(id, input),
+    get: (id) => (made.has(id) ? ({ id, status: "completed" } as JobView) : null),
+    image: () => ({ path: "/tmp/x.png" }),
+  });
+  return next;
+};
+/** Moves on like the server's timer, until something is true. */
+const until = async (what: () => unknown, limit = 200) => {
+  for (let at = 0; at < limit; at++) {
+    await training.tick();
+    if (await what()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`It never happened: ${what}, ${JSON.stringify((await training.view()).jobs.map(({ status, message }) => [status, message]))} ${(await training.view()).problems}`);
+};
+const idle = () => until(async () => (await training.view()).task === null);
+const job = async (at = 0) => (await training.view()).jobs[at];
+
+const page = (id: number, name: string, more: object = {}) => ({
+  id, name, type: "LORA", creator: { username: "maker" }, poi: false, minor: false, description: `<p>A fictional woman, 25 years old.</p>`,
+  modelVersions: [{ id: id * 10, name: "V1", baseModel: "SDXL 1.0", trainedWords: [], images: [1, 2, 3, 4].map((at) => ({ id: id * 100 + at, url: `http://${"HOST"}/pictures/${id * 100 + at}.jpeg`, type: "image", nsfwLevel: at === 4 ? 16 : 1 })) }],
+  ...more,
+});
+
+beforeEach(async () => {
+  root = mkdtempSync(path.join(tmpdir(), "azulejo training "));
+  folder = path.join(root, "drive/LoRA-Training");
+  loras = path.join(root, "drive/LoRAs");
+  for (const each of [folder, loras, path.join(root, "engine"), path.join(root, "scripts")]) mkdirSync(each, { recursive: true });
+  writeFileSync(path.join(root, "engine/sd-cli"), "#!/bin/sh\nprintf 'CPU\\tTest CPU\\n'\n", { mode: 0o755 });
+  base = fakeCheckpoint(path.join(root, "models/base.safetensors"), TENSORS.sdxl);
+  gpu = GPU;
+  made = new Map();
+  asked = [];
+  trainer = fakeTrainer(folder, { stepMs: 10 });
+  const models = [page(1, "Sofia"), page(2, "Emma"), page(3, "emma"), page(4, "Star", { poi: true }), page(5, "Kid", { description: "A girl, 15 years old" }), page(6, "Other", { creator: { username: "someone" } })];
+  server = createServer((request, response) => {
+    const url = new URL(request.url!, `http://${request.headers.host}`);
+    asked.push(url.pathname);
+    const json = (body: unknown) => response.end(JSON.stringify(body).replaceAll("HOST", request.headers.host!));
+    if (url.pathname === "/api/v1/models") {
+      const at = Number(url.searchParams.get("cursor") ?? 0);
+      return json({ items: models.slice(at, at + 2), metadata: at + 2 < models.length ? { nextCursor: at + 2 } : {} });
+    }
+    if (url.pathname === "/api/v1/images") {
+      const model = Number(url.searchParams.get("modelVersionId")) / 10;
+      // Someone else posted the third.
+      return json({ items: [1, 2, 3, 4].map((at) => ({ id: model * 100 + at, username: at === 3 ? "visitor" : "maker" })), metadata: {} });
+    }
+    const id = /^\/pictures\/(\d+)\.jpeg$/.exec(url.pathname)?.[1];
+    return id ? response.end(png(Number(id) % 250)) : response.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  training = start();
+});
+afterEach(async () => {
+  await training.close();
+  server.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** An approved dataset of local pictures. */
+const dataset = async (name: string, count = 3) => {
+  const id = training.createLocal(name, "woman", true);
+  for (let at = 0; at < count; at++) training.addLocalImage(id, png(at + 10 * name.length));
+  training.prepare([id]);
+  training.describePictures([id]);
+  await idle();
+  training.approve([id], true);
+  return id;
+};
+
+describe("importing from Civitai", () => {
+  it("follows every page, and refuses real people, minors and other people's models", async () => {
+    training.discover("maker");
+    await idle();
+    const { found, creator } = await training.view();
+    expect(creator).toBe("maker");
+    expect(found.map(({ dataset, images, blocked }) => [dataset, images, blocked !== null])).toEqual([["sofia", 3, false], ["emma-2", 3, false], ["emma-3", 3, false], ["star", 3, true], ["kid", 3, true]]);
+    expect(() => training.importModels([4], true)).toThrow(/real person/);
+    expect(() => training.importModels([5], true)).toThrow(/minor/);
+    expect(() => training.importModels([1], undefined)).toThrow(/Confirm/);
+    expect(asked.some((each) => each.startsWith("/pictures"))).toBe(false);
+  });
+
+  it("keeps only the creator's own pictures, once, with where they came from", async () => {
+    training.discover("maker");
+    await idle();
+    training.importModels([1, 2], true);
+    await idle();
+    await until(async () => (await training.view()).datasets.length === 2);
+    await idle();
+    expect(readdirSync(path.join(folder, "sofia/original")).sort()).toEqual(["101.png", "102.png"]);
+    const saved = training.store.read("sofia");
+    expect(saved.source).toMatchObject({ kind: "civitai", modelId: 1, versionIds: [10], url: "https://civitai.com/models/1" });
+    expect(saved.images[0]).toMatchObject({ file: "101.png", imageId: 101, versionId: 10, url: expect.stringContaining("/pictures/101.jpeg"), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    const before = asked.filter((each) => each.startsWith("/pictures")).length;
+    training.importModels([1], true);
+    await idle();
+    expect(asked.filter((each) => each.startsWith("/pictures")).length).toBe(before);
+  });
+});
+
+describe("datasets", () => {
+  it("need preparing, captions and approval, in that order", async () => {
+    const id = training.createLocal("Blue Tile", "tile", true);
+    expect(id).toBe("blue-tile");
+    training.addLocalImage(id, png(1));
+    training.addLocalImage(id, png(1)); // the same file again
+    training.addLocalImage(id, png(2));
+    expect(() => training.addLocalImage(id, Buffer.from("no picture"))).toThrow(/complete/);
+    expect(() => training.approve([id], true)).toThrow(/prepare/);
+    training.prepare([id]);
+    await idle();
+    expect(() => training.approve([id], true)).toThrow(/captions/);
+    training.describePictures([id]);
+    await idle();
+    expect(() => training.train([id])).toThrow(/approve/);
+    training.approve([id], true);
+    expect((await training.view()).datasets[0]).toMatchObject({ images: 2, captions: 2, approved: true, plan: { steps: 1000, epochs: 10 } });
+    // Any change asks again, and a new trigger word reaches the captions.
+    training.update(id, { trigger: "zulu" });
+    expect(training.images(id)[0].caption).toBe("zulu tile, smiling");
+    expect((await training.view()).datasets[0].approved).toBe(false);
+  });
+
+  it("never leave their folder", async () => {
+    const id = await dataset("blue");
+    for (const bad of ["../x", "", "a/b", 5, null]) expect(() => training.store.read(bad)).toThrow(/doesn't exist/);
+    for (const bad of ["../dataset.json", "original/../dataset.json", "dataset.json", "processed/../../x.png", "/etc/passwd"]) expect(training.store.picture(id, bad)).toBeNull();
+    expect(training.store.picture(id, "processed/001.png")).toContain("001.png");
+    expect(() => training.createLocal("blue", "tile", true)).toThrow(/already/);
+  });
+
+  it("follow their size, within limits", () => {
+    expect(planSteps(14, DEFAULT_CONFIG)).toEqual({ epochs: 10, repeats: 12, steps: 1680 });
+    expect(planSteps(3, DEFAULT_CONFIG).steps).toBeLessThan(1100);
+    expect(planSteps(200, DEFAULT_CONFIG).steps).toBeLessThanOrEqual(2400);
+    expect(checkConfig(DEFAULT_CONFIG)).toEqual(DEFAULT_CONFIG);
+    for (const bad of [{ rank: 0 }, { learningRate: 1 }, { resolution: 999 }, { seed: 1.5 }, { batch: "1" }]) expect(() => checkConfig({ ...DEFAULT_CONFIG, ...bad })).toThrow();
+  });
+});
+
+describe("training", () => {
+  it("trains, installs under a new name, and tests at every strength", async () => {
+    writeFileSync(path.join(loras, "sofia_sdxl_v1.safetensors"), "something of the user's");
+    const id = await dataset("sofia");
+    training.train([id]);
+    training.train([id]); // a second click
+    expect((await training.view()).jobs).toHaveLength(1);
+    await until(async () => (await job()).status === "done");
+    const done = await job();
+    expect(done).toMatchObject({ name: "sofia_sdxl_v2", step: done.steps, output: { file: "sofia_sdxl_v2.safetensors" }, verdict: { good: true }, peakMb: 9000 });
+    expect(readFileSync(path.join(loras, "sofia_sdxl_v1.safetensors"), "utf8")).toBe("something of the user's");
+    expect(readFileSync(done.output!.path)).toEqual(readFileSync(path.join(trainer.engine, "trained.safetensors")));
+    expect(done.comparison).toHaveLength(12);
+    const inputs = [...made.values()];
+    expect(new Set(inputs.map(({ settings }) => settings!.seed))).toEqual(new Set([42]));
+    expect(inputs.slice(0, 4).map(({ settings }) => settings!.loras?.map(({ strength, sha256 }) => [strength, sha256 === done.output!.sha256]))).toEqual([[], [[0.4, true]], [[0.7, true]], [[1, true]]]);
+    expect(readdirSync(loras).filter((name) => name.endsWith(".part"))).toEqual([]);
+
+    const call = readFileSync(path.join(trainer.engine, "calls"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { args: string[]; env: string[] }).find(({ args }) => args[0].endsWith("run.py"))!;
+    const text = call.args.join(" ");
+    for (const wanted of ["sdxl_train_network.py", "--network_dim 16", "--network_alpha 16", "--learning_rate 0.0001", "--mixed_precision bf16", "--optimizer_type AdamW8bit", "--gradient_checkpointing", "--cache_latents", "--seed 42", "--save_model_as safetensors", `--pretrained_model_name_or_path ${base}`]) expect(text).toContain(wanted);
+    expect(call.env.filter((name) => /KEY|TOKEN|SECRET/.test(name))).toEqual([]);
+    const toml = readFileSync(path.join(folder, id, "output", done.id, "dataset.toml"), "utf8");
+    expect(toml).toMatch(/resolution = 1024[\s\S]*batch_size = 1[\s\S]*enable_bucket = true/);
+  });
+
+  it("runs one at a time, and goes on after a failure that keeps its log", async () => {
+    const ids = [await dataset("anna"), await dataset("berta")];
+    trainer.set({ stepMs: 10, crashAt: 200 });
+    training.train(ids);
+    await until(async () => (await job(0)).status === "failed");
+    expect(await job(0)).toMatchObject({ message: expect.stringMatching(/ran out of memory/), resumable: true });
+    expect(training.log((await job(0)).id)).toContain("OutOfMemoryError");
+    trainer.set({ stepMs: 10 });
+    await until(async () => (await job(1)).status !== "waiting");
+    await until(async () => ["done", "failed"].includes((await job(1)).status));
+    expect(existsSync(path.join(folder, "anna/original"))).toBe(true);
+    training.resume((await job(0)).id);
+    await until(async () => (await job(0)).status === "done");
+    expect(readFileSync(path.join(trainer.engine, "calls"), "utf8")).toContain('"--resume"');
+  });
+
+  it("pauses, gives the card back to images, and goes on", async () => {
+    trainer.set({ stepMs: 60 });
+    training.train([await dataset("carla")]);
+    await until(async () => (await job()).status === "training");
+    expect(training.usesCard()).toBe(true);
+    training.pause((await job()).id);
+    await until(async () => (await job()).status === "paused");
+    expect(training.usesCard()).toBe(false);
+    training.resume((await job()).id);
+    await until(async () => (await job()).status === "done");
+  });
+
+  it("cancels with a saved state, and survives a restart of the app", async () => {
+    trainer.set({ stepMs: 60 });
+    training.train([await dataset("dora")]);
+    await until(async () => (await job()).status === "training" && (await job()).step > 0);
+    await training.close();
+    expect((await job()).status).toBe("interrupted");
+    training = start();
+    expect(await job()).toMatchObject({ status: "interrupted", resumable: true });
+    training.resume((await job()).id);
+    await until(async () => (await job()).status === "training");
+    training.cancel((await job()).id);
+    await until(async () => (await job()).status === "canceled");
+    expect(readdirSync(loras)).toEqual([]);
+  });
+
+  it("never trains without an NVIDIA card, and waits for memory", async () => {
+    const id = await dataset("elsa");
+    gpu = { ...GPU, usedMb: 9000 };
+    training.train([id]);
+    await until(async () => (await job()).message?.includes("Waiting for 11 GB"));
+    gpu = null;
+    await until(async () => (await job()).status === "failed");
+    expect((await job()).message).toMatch(/never moves to the processor/);
+    expect(readFileSync(path.join(trainer.engine, "calls"), "utf8")).not.toContain("run.py");
+  });
+
+  it("lets only one copy of the app work in the folder", async () => {
+    trainer.set({ stepMs: 100 });
+    training.train([await dataset("frida")]);
+    await until(async () => (await job()).status === "training");
+    const other = start();
+    expect(() => other.createLocal("x1", "tile", true)).toThrow(/Another Azulejo Studio/);
+    expect((await other.view()).jobs).toHaveLength(1);
+    await other.close();
+  });
+});
+
+it("judges only what was measured", () => {
+  const rows = (likeness: number[], changed: number[]) => ["face", "scene", "other"].flatMap((prompt) => STRENGTHS.map((strength, at) => ({ prompt, strength, likeness: likeness[at], changed: changed[at], job: randomUUID(), status: "completed" })));
+  expect(judge(rows([0.1, 0.3, 0.6, 0.7], [0, 10, 20, 30]), 0.8)).toMatchObject({ good: true });
+  expect(judge(rows([0.1, 0.1, 0.12, 0.15], [0, 10, 20, 30]), 0.8)).toMatchObject({ good: false });
+  expect(judge(rows([0.5, 0.5, 0.5, 0.5], [0, 0.2, 0.3, 0.4]), 0.8).text).toMatch(/hardly change/);
+  expect(judge(rows([0.1, 0.4, 0.6, 0.7], [0, 30, 50, 60]), 0.8).text).toMatch(/overtraining/);
+});

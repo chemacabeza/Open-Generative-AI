@@ -7,7 +7,7 @@ interface Props {
   section: Section;
   /** Null in the web version, which has no engine and no library. */
   library: { open: Tab | null; onOpen: (tab: Tab) => void } | null;
-  training: boolean;
+  training?: boolean;
   /** Numbers next to a name: work that is going on. */
   counts: Partial<Record<Section | Tab, number>>;
   onSettings: () => void;

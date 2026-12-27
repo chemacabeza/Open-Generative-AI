@@ -1,7 +1,7 @@
 import type { CivitaiFile, CivitaiModel, CivitaiVersion, Family } from "../../models";
 import { HubError, Remote, type RequestOptions, type Service } from "../hub/remote";
 
-const SERVICE: Service = {
+export const SERVICE: Service = {
   name: "Civitai",
   home: "https://civitai.com",
   // Civitai keeps files on its own hosts and in its own Cloudflare R2 buckets.

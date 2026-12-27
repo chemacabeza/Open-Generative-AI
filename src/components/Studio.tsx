@@ -16,6 +16,7 @@ import { Preview } from "./Preview";
 import { Queue } from "./Queue";
 import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
+import { TrainingStudio } from "./training/TrainingStudio";
 import { useJobs } from "./useJobs";
 import { replaceRoute, useRoute } from "./useRoute";
 
@@ -386,7 +387,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
       <Sidebar
         section={section}
         library={local && { open: tab, onOpen: setTab }}
-        training={false}
+        training
         counts={{ image: pending("image"), editing: pending("editing"), video: pending("video"), audio: pending("audio"), queue: jobs.filter((job) => isPending(job.status)).length, downloads: local?.downloads.filter(isActive).length }}
         onSettings={() => setSettingsOpen(true)}
       />
@@ -399,6 +400,17 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
         )}
         {section === "dashboard" && <Dashboard jobs={jobs} total={total} local={local} device={device} liveSetup={liveSetup} />}
         {section === "queue" && <Queue jobs={jobs} onCancel={cancel} onRecheck={recheck} />}
+        {section === "training" && (
+          <TrainingStudio
+            inBrowser={inBrowser}
+            creator={catalog?.creator ?? ""}
+            onUse={(job) => {
+              addLora({ sha256: job.output!.sha256, name: job.name, strength: 0.8, modelId: null, versionId: null, versionName: null });
+              void fetch("/api/local", { cache: "no-store" }).then((response) => (response.ok ? response.json() : null)).then((next: LocalState | null) => next && changeLocal(next), () => undefined);
+              window.location.hash = "#/image";
+            }}
+          />
+        )}
         {section === "history" && <History jobs={jobs} total={total} selectedId={null} title="History" empty="Everything you make is kept here, on this computer." onOpen={open} onShowMore={showMore} />}
         {making && (
           <>

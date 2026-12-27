@@ -7,6 +7,7 @@ import { createDemoProvider } from "./providers/demo";
 import { createMuapiProvider, readBalance } from "./providers/muapi";
 import { Presets } from "./presets";
 import { ImageStorage } from "./storage";
+import { Training } from "./training/training";
 import { Uploads } from "./uploads";
 
 const TICK_MS = 250;
@@ -14,6 +15,7 @@ const TICK_MS = 250;
 const LORA_FOLDER = "/media/Shared/Azulejo-Studio/LoRAs";
 /** Suggested for checkpoints until a folder is chosen. */
 const MODEL_FOLDER = "/media/Shared/Azulejo-Studio/Models";
+const TRAINING_FOLDER = "/media/Shared/Azulejo-Studio/LoRA-Training";
 
 interface Runtime {
   jobs: JobService;
@@ -22,6 +24,7 @@ interface Runtime {
   presets: Presets;
   /** Only the desktop app bundles the engine. */
   local: LocalAi | null;
+  training: Training;
   /** Lets submissions in progress get their answer, then closes the database. */
   close: () => Promise<void>;
 }
@@ -51,6 +54,18 @@ function start(): Runtime {
     },
   });
 
+  const training = new Training({
+    folder: process.env.AZULEJO_TRAINING_FOLDER || TRAINING_FOLDER,
+    scripts: process.env.AZULEJO_TRAINING_SCRIPTS || path.join(/* turbopackIgnore: true */ process.cwd(), "training"),
+    loraFolder: process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER,
+    base: path.join(process.env.AZULEJO_MODEL_FOLDER || MODEL_FOLDER, "sd_xl_base_1.0.safetensors"),
+    local,
+    civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
+  });
+  training.connect(jobs);
+  const trainingTimer = setInterval(() => void training.tick(), 1000);
+  trainingTimer.unref();
+
   // The server follows pending jobs by itself, so images are saved even with no page open.
   jobs.recover();
   const timer = setInterval(() => {
@@ -65,8 +80,10 @@ function start(): Runtime {
     uploads,
     presets: new Presets(db),
     local,
+    training,
     close: async () => {
-      await Promise.all([jobs.submissionsSettled(), local?.close()]);
+      clearInterval(trainingTimer);
+      await Promise.all([jobs.submissionsSettled(), training.close(), local?.close()]);
       clearInterval(timer);
       db.close();
     },

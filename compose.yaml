@@ -24,6 +24,7 @@ services:
       AZULEJO_REQUIRE_GPU: "0"
       AZULEJO_MODEL_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Models
       AZULEJO_LORA_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRAs
+      AZULEJO_TRAINING_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRA-Training
       AZULEJO_KEY_FILE: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/config/keys.env
       TZ: ${TZ:-UTC}
     secrets: [azulejo_keys]
@@ -32,6 +33,7 @@ services:
       # missing is an error, never a new empty folder on the wrong disk.
       - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Models", target: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Models", bind: { create_host_path: false } }
       - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRAs", target: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRAs", bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRA-Training", target: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRA-Training", bind: { create_host_path: false } }
       - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/data", target: /data, bind: { create_host_path: false } }
       - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/images", target: /data/images, bind: { create_host_path: false } }
       - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/downloads", target: /data/models, bind: { create_host_path: false } }

@@ -175,8 +175,20 @@ export class LocalEngine implements ImageProvider {
     return { ...provenance, sha256, backend, ...(provenance.loras && { loras: provenance.loras.map((each) => ({ ...each, tensors: used.applied.get(each.file) ?? null })) }) };
   }
 
+  /** Images wait while this is true, because something else needs the graphics card. */
+  hold: () => boolean = () => false;
+
+  get working() {
+    return this.active !== null;
+  }
+
+  /** Call when `hold` may have changed. */
+  wake() {
+    this.next();
+  }
+
   private next() {
-    if (this.active) return;
+    if (this.active || this.hold()) return;
     const id = this.queue.shift();
     if (!id) return;
     const run = this.runs.get(id)!;

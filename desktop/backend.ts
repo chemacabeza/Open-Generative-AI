@@ -39,6 +39,7 @@ async function serve({ dataDir, secret, settings }: Extract<BackendRequest, { ty
     NEXT_TELEMETRY_DISABLED: "1",
     AZULEJO_DATA_DIR: dataDir,
     AZULEJO_ENGINE_DIR: path.join(__dirname, "../engine"),
+    AZULEJO_TRAINING_SCRIPTS: path.join(__dirname, "../training"),
     AZULEJO_RESOURCES_DIR: path.join(__dirname, ".."), // the package's own folder, which only root can change
     AZULEJO_LAUNCH_SECRET: secret,
     __NEXT_PRIVATE_STANDALONE_CONFIG: readFileSync(path.join(__dirname, "next-config.json"), "utf8"),

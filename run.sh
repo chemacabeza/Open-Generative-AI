@@ -117,6 +117,7 @@ check_storage() {
 make_folders() {
   local name
   for name in data images config cache downloads backups; do mkdir -p -- "$STORAGE/Docker/$name"; done
+  mkdir -p -- "$STORAGE/LoRA-Training"
   chmod 700 -- "$STORAGE/Docker/config" "$STORAGE/Docker/data" "$STORAGE/Docker/backups"
   local keys="$STORAGE/Docker/config/keys.env"
   if [[ ! -e "$keys" ]]; then
@@ -246,7 +247,7 @@ confirm_gpu() {
 # ---------- Image ----------
 # Changes whenever a file that goes into the image does.
 fingerprint() {
-  ( cd "$ROOT" && { find src public resources scripts desktop docker -type f -not -path 'desktop/.*' -not -name '*.env*' -print0
+  ( cd "$ROOT" && { find src public resources scripts desktop docker training -type f -not -path 'desktop/.*' -not -name '*.env*' -print0
       printf '%s\0' Dockerfile .dockerignore package.json package-lock.json next.config.ts postcss.config.mjs tsconfig.json; } |
       LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16 )
 }
@@ -301,10 +302,11 @@ fetch() { curl --silent --show-error --fail --max-time 15 "http://localhost:$POR
 json() { python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1], {"d": d, "len": len, "sum": sum}))' "$1"; }
 
 open_browser() {
+  local place="${1:-}"
   [[ "$OPEN" == 1 && ( -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ) ]] && command -v xdg-open >/dev/null || return 0
   echo "Opening browser automatically..."
   # Without the lock, or a browser that stays open would keep other commands waiting.
-  ( setsid xdg-open "http://localhost:$PORT" >/dev/null 2>&1 9>&- & )
+  ( setsid xdg-open "http://localhost:$PORT$place" >/dev/null 2>&1 9>&- & )
 }
 
 summary() {
@@ -354,7 +356,7 @@ start() {
   [[ "$(fetch /)" == *"Azulejo Studio"* ]] || die "The page isn't what was expected." "See the log: $ROOT/run.sh logs"
   ok "Frontend healthy"
   printf '\n%sAzulejo Studio is ready.%s\n\nApplication URL:\nhttp://localhost:%s\n\n' "$B" "$N" "$PORT"
-  open_browser
+  open_browser "${OPEN_AT:-}"
   summary "$found"
 }
 
@@ -540,12 +542,81 @@ Azulejo Studio in Docker
   ./run.sh backup     save the history, images and settings
   ./run.sh test       test the application and its container
   ./run.sh doctor     look for problems
+
+  ./run.sh training         install the LoRA trainer if needed, and open the LoRA Training Studio
+  ./run.sh training-status  what is being trained, and how far it is
+  ./run.sh training-logs    follow the log of the current training
+  ./run.sh training-stop    save and stop the current training; it can go on later
+
   ./run.sh launcher   add "Azulejo Studio Docker" to the applications menu
   ./run.sh help       this text
 
 Settings: copy .env.docker.example to .env.docker
 Keys:     $STORAGE/Docker/config/keys.env
 TEXT
+}
+
+# ---------- LoRA training ----------
+training() {
+  check_docker
+  check_storage
+  make_folders
+  detect_gpu || die "LoRA training needs the NVIDIA card. $GPU_PROBLEM" "It never runs on the processor."
+  ok "$GPU_NAME detected"
+  if [[ "$(cat "$STORAGE/LoRA-Training/.engine/version" 2>/dev/null)" != "$(sed -n 's/^readonly VERSION=//p' "$ROOT/training/setup.sh")" ]]; then
+    info "Installing the trainer on the shared drive. This happens once and downloads about 6 GB."
+    "$ROOT/training/setup.sh" "$STORAGE/LoRA-Training" || die "The trainer couldn't be installed." "The reason is above. Run this again to continue where it stopped."
+  fi
+  ok "LoRA trainer ready"
+  OPEN_AT="/#/training" start gpu
+}
+
+need_studio() { is_running || die "The studio isn't running." "Start it with: $ROOT/run.sh training"; }
+
+training_status() {
+  if ! is_running; then echo "The studio isn't running. Start it with: $ROOT/run.sh training"; return 1; fi
+  fetch /api/training | python3 -I -c '
+import json, sys
+state = json.load(sys.stdin)
+if state["problem"]: print("Problem:", state["problem"])
+print("Trainer:", state["engine"]["state"])
+gpu = state["gpu"]
+print("GPU:    ", f"{gpu[\"name\"]}, {gpu[\"busy\"]}% busy, {gpu[\"usedMb\"]} of {gpu[\"totalMb\"]} MiB, {gpu[\"temperature\"]} C" if gpu else "not found")
+print("Datasets:", len(state["datasets"]), "of which approved:", sum(each["approved"] for each in state["datasets"]))
+if state["task"]: print("Working: ", state["task"]["label"], state["task"]["done"], "of", state["task"]["total"])
+for job in state["jobs"]:
+    line = f"  {job[\"status\"]:<12}{job[\"name\"]}  step {job[\"step\"]} of {job[\"steps\"]}"
+    if job["status"] == "training" and job["secondsLeft"] is not None: line += f", about {round(job[\"secondsLeft\"] / 60)} min left, loss {job[\"loss\"]:.4f}"
+    print(line)
+    if job["message"]: print("             ", job["message"])
+if not state["jobs"]: print("Nothing has been queued yet.")'
+}
+
+# The job that is running, or else the last one that did.
+training_job() {
+  fetch /api/training | python3 -I -c '
+import json, sys
+jobs = json.load(sys.stdin)["jobs"]
+over = {"done", "failed", "canceled", "interrupted", "waiting"}
+active = [job for job in jobs if job["status"] not in over]
+if sys.argv[1] == "active": jobs = active
+chosen = (active or [job for job in jobs if job["startedAt"]])[-1:]
+print(*(f"{job[\"dataset\"]} {job[\"id\"]}" for job in chosen))' "$1"
+}
+
+training_logs() {
+  need_studio
+  local dataset job; read -r dataset job <<<"$(training_job any)" || true
+  [[ -n "$job" ]] || die "Nothing has been trained yet."
+  exec tail -n 60 -F "$STORAGE/LoRA-Training/$dataset/logs/$job.log"
+}
+
+training_stop() {
+  need_studio
+  local dataset job; read -r dataset job <<<"$(training_job active)" || true
+  if [[ -z "$job" ]]; then ok "Nothing is being trained."; return; fi
+  curl --silent --show-error --fail --max-time 15 -H 'Content-Type: application/json' -d "{\"action\":\"cancel\",\"job\":\"$job\"}" "http://localhost:$PORT/api/training" >/dev/null || die "The training couldn't be stopped." "See: $ROOT/run.sh training-logs"
+  ok "Saving and stopping $dataset. Resume it later under Training Queue."
 }
 
 main() {
@@ -567,6 +638,10 @@ main() {
     backup) backup ;;
     test) tests ;;
     doctor) doctor ;;
+    training) training ;;
+    training-status) training_status || exit 1 ;;
+    training-logs) training_logs ;;
+    training-stop) training_stop ;;
     launcher) launcher ;;
     help|-h|--help) usage ;;
     *) die "Unknown command: $command" "See: $ROOT/run.sh help" ;;
