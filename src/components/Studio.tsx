@@ -404,9 +404,15 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
           <TrainingStudio
             inBrowser={inBrowser}
             creator={catalog?.creator ?? ""}
-            onUse={(job) => {
-              addLora({ sha256: job.output!.sha256, name: job.name, strength: 0.8, modelId: null, versionId: null, versionName: null });
-              void fetch("/api/local", { cache: "no-store" }).then((response) => (response.ok ? response.json() : null)).then((next: LocalState | null) => next && changeLocal(next), () => undefined);
+            onUse={async (job) => {
+              // The LoRA, and perhaps its base model, are newer than what this page knows.
+              const next = await fetch("/api/local", { cache: "no-store" }).then((response) => (response.ok ? (response.json() as Promise<LocalState>) : null), () => null);
+              const base = next?.models.filter(({ available, family }) => available && family === "sdxl");
+              const model = base?.find(({ id }) => id === input.model) ?? base?.find(({ path }) => path.endsWith("/sd_xl_base_1.0.safetensors")) ?? base?.[0];
+              if (!next || !model) return setNotice("Local AI has no SDXL model to use this LoRA with. Add one under Local Models.");
+              setNotice(null);
+              setLocal(next);
+              applyLoras([{ sha256: job.output!.sha256, name: job.name, strength: 0.8, modelId: null, versionId: null, versionName: null }], model);
               window.location.hash = "#/image";
             }}
           />

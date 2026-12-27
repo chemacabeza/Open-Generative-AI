@@ -19,6 +19,7 @@ The studio runs as an [Ubuntu desktop app](#ubuntu-desktop-app), or as a [web ve
 | Image Editing | Changes a whole picture, a painted part, or extends it. Cloud models also upscale, remove backgrounds and combine reference pictures | Local, MuAPI |
 | Video Generation | Video from text, pictures or video, recasting, motion control and lip sync | MuAPI |
 | Audio Generation | Music, speech and sound | MuAPI |
+| LoRA Training Studio | Imports your pictures, prepares and reviews datasets, trains SDXL LoRAs, tests and installs them | Local, NVIDIA |
 | Local Models, Hugging Face, Civitai, LoRA Manager, Downloads | The Model Library | Local |
 | Generation Queue | What waits or runs, and cloud requests that were never confirmed | |
 | History | Everything you made | |

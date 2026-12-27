@@ -106,7 +106,10 @@ function Detail({ dataset, state, act, onClose }: { dataset: Dataset; state: Tra
           <li key={image.file} className={`rounded-tile border bg-card p-3 ${image.use ? "border-line" : "border-clay"}`}>
             <Shot src={picture(id, image.processed ? `processed/${image.processed}` : `original/${image.file}`)} alt={image.caption ?? image.file} className={`h-56 w-full ${image.use ? "" : "opacity-50"}`} />
             <label className="mt-2 flex items-center gap-2 text-sm font-semibold">
-              <input type="checkbox" className="size-4 accent-cobalt" checked={image.use} disabled={busy || !summary} onChange={async ({ target }) => (await act("update", { dataset: id, picture: image.file, use: target.checked })) && void act("prepare", { datasets: [id] })} />
+              <input type="checkbox" className="size-4 accent-cobalt" checked={image.use} disabled={busy || !summary} onChange={async ({ target: { checked } }) => {
+                setImages((now) => now.map((each) => (each.file === image.file ? { ...each, use: checked } : each)));
+                if (await act("update", { dataset: id, picture: image.file, use: checked })) await act("prepare", { datasets: [id] });
+              }} />
               Use this picture
             </label>
             {summary && <p className="text-sm text-soft">{image.width} × {image.height}, {image.framing ?? "not read"}, score {image.score}</p>}
