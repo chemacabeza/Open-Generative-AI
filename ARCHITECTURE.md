@@ -17,6 +17,8 @@ The same server runs in the browser version, inside Electron (`desktop/`) and in
 | `src/lib/server/jobService.ts` | Every job, whatever made it |
 | `src/lib/server/uploads.ts`, `media.ts` | Chosen files, recognized by content and never by name |
 | `src/lib/server/local/` | The local engine, models and LoRAs |
+| `src/lib/server/training/` | LoRA training: import, datasets, the queue, and the lock that keeps two apps from working in one folder |
+| `training/` | What runs in the trainer's own Python: `setup.sh` installs it, `tool.py` prepares and measures pictures, `run.py` starts sd-scripts |
 | `src/components/Studio.tsx` | The one page. `useRoute.ts` keeps the section in the address |
 
 ## Rules that hold everywhere
@@ -24,6 +26,9 @@ The same server runs in the browser version, inside Electron (`desktop/`) and in
 - A job is stored before the provider hears of it, and the database refuses a second submission. After that the server only asks how it is going. An uncertain request is shown as unconfirmed and never sent again by itself.
 - A key stays on the server. It goes to MuAPI only, not to the page, logs or file hosts.
 - A failed job never becomes a job of another kind: no silent change to Demo, cloud or processor.
+- One heavy job at a time on the card: local images wait while a LoRA is being trained, and training waits for them.
+- A finished training file is not a success by itself. The LoRA is installed, used by the local engine at four strengths, and measured against the training pictures.
+- Original training pictures are never changed or deleted, and stay on this computer.
 - Files are named by the server. A request can only name an ID.
 - The server answers `localhost` and `127.0.0.1` only, and refuses other sites.
 - Electron runs with the sandbox, context isolation and no Node.js in the page.

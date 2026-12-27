@@ -25,6 +25,10 @@ the source changed, starts the studio, waits until it answers, and opens
 | `./run.sh backup` | Saves history, images and settings, and checks the copy |
 | `./run.sh test` | Checks the container, makes a real image offline, runs the unit tests |
 | `./run.sh doctor` | Looks for problems and says how to solve them |
+| `./run.sh training` | Installs the LoRA trainer if needed, starts with the NVIDIA card and opens the LoRA Training Studio |
+| `./run.sh training-status` | What is being trained, how far it is, and the state of the card |
+| `./run.sh training-logs` | Follows the log of the current training |
+| `./run.sh training-stop` | Saves and stops the current training. It can be resumed |
 | `./run.sh launcher` | Adds "Azulejo Studio Docker" to the applications menu |
 
 Only one command runs at a time. Starting twice reuses the same container.
@@ -37,6 +41,7 @@ Everything is under `/media/Shared/Azulejo-Studio` (`AZULEJO_STORAGE`):
 | Folder | Contents |
 |---|---|
 | `Models/`, `LoRAs/` | Shared with the desktop app, at the same path in the container |
+| `LoRA-Training/` | Datasets, checkpoints and the trainer. Shared with the desktop app |
 | `Docker/data/` | The database. Separate from the desktop app's |
 | `Docker/images/` | Images you make here |
 | `Docker/downloads/` | The lists of models, LoRAs and downloads |
@@ -51,6 +56,12 @@ If the drive isn't connected, `run.sh` stops before it creates anything.
 Each has a unique hidden name, and a finished file never replaces another, so
 the desktop app and the container can't damage each other's files. Don't start
 the same download in both: it would be fetched twice.
+
+**LoRA training** is not part of the image. `./run.sh training` installs PyTorch
+and Kohya's sd-scripts in `LoRA-Training/.engine` on the shared drive (about
+12 GB, once), where the desktop app finds them too. Only one of the two apps can
+change that folder at a time; the other one can look. Training never runs on the
+processor, and local images wait until it has finished.
 
 **Other model folders** that the desktop app uses are mounted read-only
 (`AZULEJO_EXTRA_FOLDERS=auto`). Add your own in `.env.docker`.

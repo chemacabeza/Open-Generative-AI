@@ -5,6 +5,7 @@
 - One interface with a sidebar: Dashboard, Image Generation, Image Editing, Video Generation, Audio Generation, the Model Library's views, Generation Queue and History. Each section has its own address.
 - 662 MuAPI models from Open Generative AI, each with its own settings: images, editing, video, lip sync, motion control and sound.
 - Local editing: change a picture, repaint a part or extend it, with LoRAs.
+- LoRA Training Studio: imports your own Civitai or local pictures, checks and captions them, trains SDXL LoRAs on the NVIDIA card, compares each one at four strengths and installs it.
 - Batches of up to 4, named presets, prompt help, reference files, and results with several files.
 - The database is now version 4. See [MIGRATION.md](MIGRATION.md).
 - Docker: `./run.sh`, on port 4311. See [README-DOCKER.md](README-DOCKER.md).
