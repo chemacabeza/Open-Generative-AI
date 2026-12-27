@@ -27,6 +27,7 @@ Its model lists and payload builders were imported unchanged. Its interface, API
 | History | SQLite | Browser storage | SQLite | Browser |
 | Recovery of pending work | Yes | Partly | Yes, all kinds | Browser, with a killed server |
 | Models, LoRAs, Hugging Face, Civitai, downloads, SHA-256 | Yes | Fixed list | Azulejo Studio's | Browser and packaged app |
+| LoRA training | – | – | New: Kohya sd-scripts, installed separately | Real: a 150-step SDXL run on an RTX 4090 in the container, with pause, stop, resume, installation and comparison. The interface: browser, with a stand-in trainer |
 | Desktop app, Docker | Yes | Yes | Azulejo Studio's | Packaged app, container |
 
 "Request only": for 658 of 662 models the request is identical to the one the original client builds. The other 4 (Gemini speech) leave out empty optional fields.
