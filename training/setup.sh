@@ -65,12 +65,22 @@ get "https://github.com/opencv/opencv_zoo/raw/$ZOO/models/face_detection_yunet/f
 get "https://github.com/opencv/opencv_zoo/raw/$ZOO/models/face_recognition_sface/face_recognition_sface_2021dec.onnx" "$engine/models/sface.onnx" 0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79
 cat > "$engine/tmp/fetch.py" <<'PY'
 import sys
+from pathlib import Path
+
 from huggingface_hub import snapshot_download
 small = ["*.json", "*.txt"]
-snapshot_download("Salesforce/blip-image-captioning-large", revision=sys.argv[1], allow_patterns=[*small, "model.safetensors"])
+
+def fetch(name, revision, **choice):
+    folder = snapshot_download(name, revision=revision, **choice)
+    # The programs that use it ask for "main". Without this they would look on the internet for what that is.
+    main = Path(folder).parents[1] / "refs" / "main"
+    main.parent.mkdir(exist_ok=True)
+    main.write_text(revision)
+
+fetch("Salesforce/blip-image-captioning-large", sys.argv[1], allow_patterns=[*small, "model.safetensors"])
 # Only the word lists. The text models themselves are part of the SDXL checkpoint.
-snapshot_download("openai/clip-vit-large-patch14", revision=sys.argv[2], allow_patterns=small)
-snapshot_download("laion/CLIP-ViT-bigG-14-laion2B-39B-b160k", revision=sys.argv[3], allow_patterns=small, ignore_patterns=["*.bin*"])
+fetch("openai/clip-vit-large-patch14", sys.argv[2], allow_patterns=small)
+fetch("laion/CLIP-ViT-bigG-14-laion2B-39B-b160k", sys.argv[3], allow_patterns=small, ignore_patterns=["*.bin*"])
 PY
 again "$python" "$engine/tmp/fetch.py" "$BLIP" "$CLIP_L" "$CLIP_G"
 
@@ -78,6 +88,9 @@ say "STEP 5/5 Checking"
 ( cd "$engine/sd-scripts" && HF_HUB_OFFLINE=1 "$python" -c "
 import torch, bitsandbytes, cv2, imagehash
 from library import strategy_sdxl
+from transformers import BlipProcessor
+strategy_sdxl.SdxlTokenizeStrategy(None)
+BlipProcessor.from_pretrained('Salesforce/blip-image-captioning-large')
 print('PyTorch', torch.__version__, '| CUDA', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')" )
 rm -rf "$engine/tmp" "$engine/cache"
 echo "$VERSION" > "$engine/version"
