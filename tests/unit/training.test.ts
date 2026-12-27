@@ -155,6 +155,12 @@ describe("datasets", () => {
     training.update(id, { trigger: "zulu" });
     expect(training.images(id)[0].caption).toBe("zulu tile, smiling");
     expect((await training.view()).datasets[0].approved).toBe(false);
+    // Automatic captions leave alone what the user wrote.
+    const [first, second] = training.images(id);
+    training.update(id, { processed: first.processed, caption: "zulu tile, my own words" });
+    training.describePictures([id]);
+    await idle();
+    expect(training.images(id).map(({ caption }) => caption)).toEqual(["zulu tile, my own words", second.caption]);
   });
 
   it("never leave their folder", async () => {
@@ -241,6 +247,16 @@ describe("training", () => {
     training.cancel((await job()).id);
     await until(async () => (await job()).status === "canceled");
     expect(readdirSync(loras)).toEqual([]);
+    // The trainer counts from 0 after every start. The place where it was still is known, also the second time.
+    const { step } = await job();
+    expect(step).toBeGreaterThan(100);
+    training.resume((await job()).id);
+    await until(async () => (await job()).status === "done");
+    expect((await job()).step).toBe((await job()).steps);
+    const starts = readFileSync(path.join(trainer.engine, "calls"), "utf8").trim().split("\n").map((line) => (JSON.parse(line) as { args: string[] }).args).filter((args) => args.includes("--initial_step")).map((args) => Number(args[args.indexOf("--initial_step") + 1]));
+    expect(starts).toHaveLength(2);
+    expect(starts[1]).toBe(step);
+    expect(starts[1]).toBeGreaterThan(starts[0]);
   });
 
   it("never trains without an NVIDIA card, and waits for memory", async () => {

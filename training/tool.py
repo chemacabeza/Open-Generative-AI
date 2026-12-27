@@ -91,6 +91,9 @@ def prepare(request):
     choices = request.get("choices", {})
     faces = Faces()
     names = sorted(name for name in os.listdir(folder / "original") if not name.startswith("."))
+    # Numbers follow the order of arrival, so that a new picture never takes the number, and the caption, of another.
+    order = {name: at for at, name in enumerate(request.get("order", []))}
+    names.sort(key=lambda name: order.get(name, len(order)))
     images, hashes, prints = [], {}, []
     for at, name in enumerate(names):
         progress(at, len(names), "Checking pictures")
@@ -240,14 +243,26 @@ def describe(request):
     return {"captions": result, "device": device}
 
 
+COLOUR = r"(?:very |light |dark |long |short |curly |wavy |straight |blonde? |black |brown |red |auburn |ginger |brunette |gr[ea]y |white |blue |green |hazel |amber |dark |bright |big |beautiful |and )"
+FEATURE = rf"(?:an? )?{COLOUR}*(?:hair|eyes|eye|freckles)\b"
+
+
 def caption(words, trigger, subject):
-    words = re.sub(r"\b(araff?e?d?|arafed|araffy|there is|there are)\b", " ", words.lower())  # a known quirk of this model
-    words = re.sub(r"\s+", " ", words).strip(" .")
-    person = r"^(?:an?|the|one)?\s*(?:close ?up of|portrait of|photo of|picture of|image of)?\s*(?:an?|the)?\s*((?:\w+ ){0,3}?)(?:woman|girl|lady|female|model|man|boy|person)\b"
-    match = re.match(person, words)
-    rest = words[match.end():].strip(" ,") if match else words
-    before = match.group(1).strip() if match else ""
-    before = " ".join(word for word in before.split() if word not in {"young", "beautiful", "a", "an", "the", "attractive", "pretty", "sexy", "of"})
+    """The trigger word, and what may change from picture to picture. What always belongs to the person, such as
+    the colour of the eyes, is left out, so that the LoRA connects it with the trigger word."""
+    words = re.sub(r"\s+", " ", re.sub(r"\b(arafed|araffed|araffe|araffy|there is|there are)\b", " ", words.lower())).strip(" .")
+    words = re.sub(r"^(?:this is |a close ?up of |an? (?:image|picture|photo|portrait) of |close ?up of )+", "", words)
+    match = re.match(r"^(?:an?|the|one)?\s*((?:\w+ ){0,3}?)(?:woman|girl|lady|female|model|man|boy|person)\b", words)
+    rest = words[match.end():] if match else f" {words}"
+    kept = {"smiling", "laughing", "wet", "sitting", "standing"}
+    before = " ".join(word for word in (match.group(1).split() if match else []) if word in kept)
+    rest = re.sub(r"^\s*'?\s*s\s+(?:face|head)\b", " close up", rest)
+    rest = re.sub(r"\bthat is\b|\bwho is\b", " ", rest)
+    rest = re.sub(r"\b(?:and )?posing for (?:a|the) (?:picture|photo|camera)\b|\bon (?:her|his|their) face\b", " ", rest)
+    rest = re.sub(rf"\b(?:with|and|has) {FEATURE}(?: and {FEATURE})*(?= (?:and|with|in|on|at|by|is|wearing|holding|looking|smiling|sitting|standing)\b|\s*,|\s*$)", " ", rest)
+    rest = re.sub(r"\s+", " ", rest).strip(" ,'")
+    rest = re.sub(r"^and an? ", "with a ", rest)
+    rest = re.sub(r"^(?:and|is) ", "", rest)
     return ", ".join(part for part in (f"{trigger} {subject}", before, rest) if part)
 
 

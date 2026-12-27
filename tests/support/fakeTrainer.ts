@@ -53,17 +53,20 @@ function train() {
   const run = path.join(out, name + "_run");
   fs.mkdirSync(run + "/commands", { recursive: true });
   fs.mkdirSync(out + "/sample", { recursive: true });
-  let step = args.includes("--resume") ? JSON.parse(fs.readFileSync(option("resume") + "/train_state.json")).current_step : 0;
+  // Like sd-scripts, it counts from 0 after every start and repeats the epoch in which it was stopped.
+  const from = args.includes("--resume") ? Math.floor(Number(option("initial_step")) / (max / 10)) * (max / 10) : 0;
+  let step = 0, last_state = null;
   let state = "running";
   const started_at = Date.now() / 1000;
   const status = () => {
-    fs.writeFileSync(run + "/status.tmp", JSON.stringify({ state, started_at, progress: { global_step: step, max_train_steps: max, epoch: Math.ceil((10 * step) / max) }, loss: { current: 0.1, average: 0.12 }, speed: { sec_per_step: 1, eta_sec: max - step }, vram: [{ peak_allocated_mb: 9000 }] }));
+    fs.writeFileSync(run + "/status.tmp", JSON.stringify({ state, started_at, progress: { global_step: step, max_train_steps: max, epoch: Math.ceil((10 * (from + step)) / max) }, loss: { current: 0.1, average: 0.12 }, last_state, vram: [{ peak_allocated_mb: 9000 }] }));
     fs.renameSync(run + "/status.tmp", run + "/status.json");
   };
   const saveState = () => {
     const folder = out + "/" + name + "-step" + String(step).padStart(8, "0") + "-state";
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(folder + "/train_state.json", JSON.stringify({ current_step: step }));
+    last_state = { path: folder, step };
   };
   console.log("steps: started");
   setInterval(() => {
@@ -74,10 +77,10 @@ function train() {
       if (command === "resume") state = "running";
       if (command === "stop") { saveState(); state = "stopped"; status(); process.exit(0); }
     }
-    if (state === "running") step = Math.min(max, step + Math.ceil(max / 10));
-    if (behavior.crashAt && step >= behavior.crashAt) { saveState(); console.error("torch.OutOfMemoryError: CUDA out of memory"); process.exit(1); }
+    if (state === "running") step = Math.min(max - from, step + Math.ceil(max / 10));
+    if (behavior.crashAt && step >= behavior.crashAt) { saveState(); status(); console.error("torch.OutOfMemoryError: CUDA out of memory"); process.exit(1); }
     fs.copyFileSync(path.join(out, "train", fs.readdirSync(out + "/train").find((each) => each.endsWith(".png"))), out + "/sample/" + name + "_1.png");
-    if (step >= max) { fs.copyFileSync(engine + "/trained.safetensors", out + "/" + name + ".safetensors"); state = "finished"; status(); process.exit(0); }
+    if (from + step >= max) { fs.copyFileSync(engine + "/trained.safetensors", out + "/" + name + ".safetensors"); state = "finished"; status(); process.exit(0); }
     status();
   }, behavior.stepMs ?? 50);
 }

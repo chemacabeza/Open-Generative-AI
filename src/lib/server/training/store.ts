@@ -20,6 +20,8 @@ export interface SavedDataset {
   images: { file: string; sha256: string; url: string | null; imageId: number | null; versionId: number | null }[];
   /** The user's own choice for a picture, over the automatic one. */
   choices: Record<string, boolean>;
+  /** Pictures whose caption the user wrote. Automatic captions leave those alone. */
+  written?: string[];
 }
 
 export interface Report {
@@ -30,6 +32,8 @@ export interface Report {
 export interface SavedJob extends TrainingJob {
   /** The trainer's process, while there is one. */
   pid: number | null;
+  /** Saved states and how far the training was. The trainer counts from 0 after every start, so its own numbers don't say. */
+  states?: { name: string; step: number }[];
 }
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,60}$/;
@@ -101,7 +105,7 @@ export class TrainingStore {
 
   caption(id: string, processed: string): string | null {
     const file = this.at(id, "captions", `${path.parse(processed).name}.txt`);
-    return existsSync(file) ? readFileSync(file, "utf8").trim() : null;
+    return (existsSync(file) && readFileSync(file, "utf8").trim()) || null;
   }
 
   writeCaption(id: string, processed: string, caption: string) {

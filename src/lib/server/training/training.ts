@@ -19,8 +19,8 @@ const NEEDED_MB = 11_000;
 const NEEDED_BYTES = 5e9;
 const LOCK_MS = 15_000;
 const STOP_MS = 90_000;
-/** Measured on an RTX 4090 Laptop. Replaced by this computer's own speed after the first training. */
-const SECONDS_PER_STEP = 1.3;
+/** With validation pictures. Replaced by this computer's own speed after the first training. */
+const SECONDS_PER_STEP = 0.75;
 export const STRENGTHS = [0, 0.4, 0.7, 1] as const;
 
 interface Maker {
@@ -58,7 +58,7 @@ export class Training {
   private task: Task | null = null;
   private problems: string[] = [];
   private jobs: SavedJob[] = [];
-  private running: { job: SavedJob; child: ReturnType<TrainerEngine["train"]>; folder: string; since: number; stopBy: number | null } | null = null;
+  private running: { job: SavedJob; child: ReturnType<TrainerEngine["train"]>; folder: string; since: number; stopBy: number | null; /** Where this start of the trainer began. */ from: number; pace: Pace } | null = null;
   private maker: Maker | null = null;
   private readonly owner = randomUUID();
   private owned = false;
@@ -117,8 +117,8 @@ export class Training {
       }),
       datasets,
       jobs: (this.owned || problem ? this.jobs : this.store.jobs()).map((job) => {
-        const { pid, ...rest } = job;
-        void pid;
+        const { pid, states, ...rest } = job;
+        void [pid, states];
         return { ...rest, comparison: job.comparison.map((each) => ({ ...each, status: this.maker?.get(each.job)?.status ?? each.status })) };
       }),
       task: this.task && { label: this.task.label, done: this.task.done, total: this.task.total },
@@ -334,8 +334,8 @@ export class Training {
       const { name } = this.store.read(id);
       this.add(`Preparing ${name}`, async (progress) => {
         this.notTraining(id);
-        const { choices } = this.store.read(id);
-        const report = await this.engine.run<Report>("prepare", { folder: this.store.at(id), choices }, (done, total, label) => progress(done, total, `${name}: ${label.toLowerCase()}`));
+        const { choices, images } = this.store.read(id);
+        const report = await this.engine.run<Report>("prepare", { folder: this.store.at(id), choices, order: images.map(({ file }) => file) }, (done, total, label) => progress(done, total, `${name}: ${label.toLowerCase()}`));
         this.store.writeReport(id, report);
         this.store.write(id, { ...this.store.read(id), approved: false }); // what was approved has changed
       });
@@ -346,9 +346,11 @@ export class Training {
     for (const id of this.chosen(ids)) {
       const { name } = this.store.read(id);
       this.add(`Describing ${name}`, async (progress) => {
-        const { trigger, subject } = this.store.read(id);
-        const pictures = this.store.report(id)?.images.flatMap(({ use, processed }) => (use && processed ? [processed] : [])) ?? [];
-        if (pictures.length === 0) throw new TrainingError("Prepare the dataset first.");
+        const { trigger, subject, written = [] } = this.store.read(id);
+        const used = this.store.report(id)?.images.flatMap(({ use, processed }) => (use && processed ? [processed] : [])) ?? [];
+        if (used.length === 0) throw new TrainingError("Prepare the dataset first.");
+        const pictures = used.filter((each) => !written.includes(each));
+        if (pictures.length === 0) return;
         if (this.usesCard()) throw new TrainingError("The graphics card is training. Pause it, or wait for it to finish.", 409);
         await this.engine.run("describe", { folder: this.store.at(id), trigger, subject, pictures }, (done, total) => progress(done, total, `${name}: describing pictures`));
         this.store.write(id, { ...this.store.read(id), approved: false });
@@ -383,7 +385,10 @@ export class Training {
     }
     if (typeof change.processed === "string" && typeof change.caption === "string") {
       if (!this.store.report(id as string)?.images.some(({ processed }) => processed === change.processed)) throw new TrainingError("That picture isn't in this dataset.");
-      this.store.writeCaption(id as string, change.processed, change.caption.replace(/\s+/g, " ").trim().slice(0, 600));
+      const caption = change.caption.replace(/\s+/g, " ").trim().slice(0, 600);
+      this.store.writeCaption(id as string, change.processed, caption);
+      const others = (dataset.written ?? []).filter((each) => each !== change.processed);
+      next.written = caption ? [...others, change.processed] : others;
     }
     if ((next.trigger !== dataset.trigger || next.subject !== dataset.subject) && this.store.report(id as string)) {
       for (const { processed } of this.store.report(id as string)!.images) {
@@ -488,7 +493,7 @@ export class Training {
     save(path.join(folder, "job.json"), { ...job, repeats, base: this.options.base, trainer: "sd-scripts v0.13.1" });
   }
 
-  private args(job: SavedJob, state: string | null): string[] {
+  private args(job: SavedJob, state: SavedState | null): string[] {
     const { config } = job;
     const folder = this.folderOf(job);
     const every = String(Math.max(1, Math.round(job.epochs / 5)));
@@ -526,19 +531,24 @@ export class Training {
       "--sample_sampler", "euler_a",
       "--run_control",
       "--console_log_simple",
-      ...(state ? ["--resume", state] : []),
+      ...(state ? ["--resume", state.path, "--initial_step", String(state.step)] : []),
     ];
   }
 
   /** The newest complete saved state of a job, which training can go on from. */
-  private lastState(job: SavedJob): string | null {
-    const folder = this.folderOf(job);
-    if (!existsSync(folder)) return null;
-    const states = readdirSync(folder)
-      .filter((name) => name.startsWith(job.name) && name.endsWith("-state") && existsSync(path.join(folder, name, "train_state.json")))
-      .map((name) => ({ name, step: Number((JSON.parse(readFileSync(path.join(folder, name, "train_state.json"), "utf8")) as { current_step?: number }).current_step ?? 0) }))
+  private lastState(job: SavedJob): SavedState | null {
+    const [last] = (job.states ?? [])
+      .map(({ name, step }) => ({ path: path.join(this.folderOf(job), name), step }))
+      .filter((state) => existsSync(path.join(state.path, "train_state.json"))) // written last
       .sort((a, b) => b.step - a.step);
-    return states[0] && states[0].step < job.steps ? path.join(folder, states[0].name) : null;
+    return last && last.step > 0 && last.step < job.steps ? last : null;
+  }
+
+  private rememberState(job: SavedJob, status: Status | null, from: number) {
+    const { path: file, step } = status?.last_state ?? {};
+    if (!file || !step) return;
+    const name = path.basename(file);
+    job.states = [...(job.states ?? []).filter((each) => each.name !== name), { name, step: from + step }];
   }
 
   private find(id: unknown): SavedJob {
@@ -638,12 +648,16 @@ export class Training {
     const state = this.lastState(job);
     const folder = this.folderOf(job);
     const child = this.engine.train("sdxl_train_network.py", this.args(job, state), this.logOf(job));
-    this.running = { job, child, folder, since: this.now(), stopBy: null };
+    const epoch = job.steps / job.epochs;
+    const from = state ? Math.floor(state.step / epoch) * epoch : 0; // it repeats the epoch in which it was stopped
+    this.running = { job, child, folder, since: this.now(), stopBy: null, from, pace: { active: 0, last: null, first: null } };
     this.set(job, { status: "starting", message: "Loading the model and reading the pictures.", startedAt: job.startedAt ?? this.now(), pid: child.pid ?? null, device: gpu.name });
     let ended = false;
     const end = (code: number | null) => {
       if (ended) return;
       ended = true;
+      const status = readStatus(path.join(folder, `${job.name}_run`, "status.json"));
+      if (this.running && status && status.started_at * 1000 >= this.running.since - 5000) this.rememberState(job, status, from);
       this.running = null;
       void this.end(job, code).catch((error: unknown) => this.fail(job, error instanceof Error && "httpStatus" in error ? error.message : "The finished file couldn't be installed. Details are in the log."));
       this.options.local?.engine.wake();
@@ -665,7 +679,7 @@ export class Training {
   }
 
   private follow() {
-    const { job, folder, child, since, stopBy } = this.running!;
+    const { job, folder, child, since, stopBy, from, pace } = this.running!;
     if (stopBy !== null && this.now() > stopBy) child.kill("SIGKILL");
     if (job.status === "resuming" && !this.options.local?.engine.working) {
       this.command({ command: "resume" });
@@ -674,13 +688,24 @@ export class Training {
     }
     const status = readStatus(path.join(folder, `${job.name}_run`, "status.json"));
     if (!status || status.started_at * 1000 < since - 5000) return; // from an earlier run
-    const { progress, loss, speed, vram, state } = status;
+    const { progress, loss, vram, state } = status;
+    this.rememberState(job, status, from);
+    // The trainer forgets its speed at every validation picture, so it is measured here: only while it works, and including those pictures.
+    const now = this.now();
+    if (state === "running" && progress.global_step > 0) {
+      pace.first ??= progress.global_step;
+      if (pace.last !== null) pace.active += now - pace.last;
+      pace.last = now;
+    } else pace.last = null;
+    const made = progress.global_step - (pace.first ?? 0);
+    const secondsPerStep = made >= 10 ? round(pace.active / 1000 / made) : null;
+    const step = Math.min(job.steps, from + progress.global_step);
     const change: Partial<SavedJob> = {
-      step: progress.global_step,
+      step,
       epoch: progress.epoch,
       loss: loss?.average ?? loss?.current ?? null,
-      secondsLeft: speed?.eta_sec ?? null,
-      secondsPerStep: progress.global_step > 20 && speed?.sec_per_step ? round(speed.sec_per_step) : job.secondsPerStep,
+      secondsLeft: secondsPerStep && Math.round((job.steps - step) * secondsPerStep),
+      secondsPerStep: secondsPerStep ?? job.secondsPerStep,
       peakMb: Math.max(job.peakMb ?? 0, vram?.[0]?.peak_allocated_mb ?? 0) || null,
     };
     if (state === "paused" && job.status === "pausing") Object.assign(change, { status: "paused", message: "Paused. The graphics memory is free for images." });
@@ -793,6 +818,19 @@ export class Training {
   }
 }
 
+interface SavedState {
+  path: string;
+  /** How far the training was when it was saved. */
+  step: number;
+}
+
+/** How long the trainer has been at work since its first step, in milliseconds. */
+interface Pace {
+  active: number;
+  last: number | null;
+  first: number | null;
+}
+
 /** The third doesn't name the subject, to see whether the LoRA takes over everything. */
 export const validationPrompts = (trigger: string, subject: string) => [
   `${trigger} ${subject}, close-up portrait, soft daylight, plain background, photograph`,
@@ -854,7 +892,7 @@ interface Status {
   started_at: number;
   progress: { global_step: number; epoch: number };
   loss?: { current: number | null; average: number | null };
-  speed?: { sec_per_step?: number | null; eta_sec?: number | null };
+  last_state?: { path?: string; step?: number } | null;
   vram?: { peak_allocated_mb: number | null }[];
 }
 
