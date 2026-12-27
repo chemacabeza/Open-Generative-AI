@@ -24,6 +24,7 @@ services:
       AZULEJO_REQUIRE_GPU: "0"
       AZULEJO_MODEL_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Models
       AZULEJO_LORA_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRAs
+      AZULEJO_KEY_FILE: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/config/keys.env
       TZ: ${TZ:-UTC}
     secrets: [azulejo_keys]
     volumes:

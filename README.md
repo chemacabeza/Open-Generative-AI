@@ -1,14 +1,33 @@
 # Azulejo Studio
 
-A single-user image studio that runs on your computer. Type a prompt, generate an image, and close or reload the page whenever you like: the result still arrives in your history, and the same request is never paid for twice.
+A single-user studio for images, video and sound that runs on your computer. Type a prompt, generate, and close or reload the page whenever you like: the result still arrives in your history, and the same request is never paid for twice.
 
 Three ways to make an image, always chosen by you and never swapped for one another:
 
-- **Local AI** runs a Stable Diffusion model on your computer. Desktop app only. Nothing leaves the computer.
+- **Local AI** runs a Stable Diffusion model on your computer. In the desktop app and [Docker](README-DOCKER.md). Nothing leaves the computer.
 - **MuAPI Cloud** sends your prompt to MuAPI and uses your MuAPI credits.
 - **Demo** draws simple artwork with a small program. It is free and is not AI.
 
 The studio runs as an [Ubuntu desktop app](#ubuntu-desktop-app), or as a [web version](#web-version) that you start from a terminal. Each has its own library.
+
+## Sections
+
+| Section | What it does | Where it runs |
+|---|---|---|
+| Dashboard | Shows what is running, the graphics card, free space and the latest results | |
+| Image Generation | Text to image, with LoRAs, presets, prompt help and batches of up to 4 | Local, MuAPI, Demo |
+| Image Editing | Changes a whole picture, a painted part, or extends it. Cloud models also upscale, remove backgrounds and combine reference pictures | Local, MuAPI |
+| Video Generation | Video from text, pictures or video, recasting, motion control and lip sync | MuAPI |
+| Audio Generation | Music, speech and sound | MuAPI |
+| Local Models, Hugging Face, Civitai, LoRA Manager, Downloads | The Model Library | Local |
+| Generation Queue | What waits or runs, and cloud requests that were never confirmed | |
+| History | Everything you made | |
+
+Video and sound need a MuAPI key and use credits. There is no local video engine. Local editing needs a Stable Diffusion 1.x or SDXL checkpoint. It re-encodes the whole picture, so unpainted parts can change very slightly, and seams can show where new meets old.
+
+A file that you choose stays in the `uploads` folder of your library until you start a cloud model with it. Only then is it sent to MuAPI. Files that no history entry uses are deleted after a day.
+
+The cloud catalogue comes from Open Generative AI (MIT). See [MERGE-REPORT.md](MERGE-REPORT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [MIGRATION.md](MIGRATION.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Ubuntu desktop app
 
@@ -16,8 +35,8 @@ For Ubuntu 24.04 on 64-bit Intel or AMD (`amd64`). The installed app needs no te
 
 ```bash
 npm install
-npm run desktop:deb                                             # writes release/azulejo-studio_0.4.9_amd64.deb
-sudo apt install ./release/azulejo-studio_0.4.9_amd64.deb       # install or upgrade
+npm run desktop:deb                                             # writes release/azulejo-studio_0.5.0_amd64.deb
+sudo apt install ./release/azulejo-studio_0.5.0_amd64.deb       # install or upgrade
 sudo apt remove azulejo-studio                                  # uninstall; your images stay
 ```
 
@@ -106,9 +125,9 @@ Electron starts the bundled Next.js server on a free port that only this compute
 
 ```bash
 npm run desktop:dev                                             # builds and opens it, with a separate profile in .desktop-dev/
-npm run desktop:smoke -- release/azulejo-studio_0.4.9_amd64.deb              # tests the extracted package offline
-npm run desktop:smoke -- release/azulejo-studio_0.4.9_amd64.deb --installed  # really installs it, in a disposable Ubuntu container
-npm run desktop:smoke -- release/azulejo-studio_0.4.9_amd64.deb --model /path/to/sdxl.safetensors --lora /path/to/lora.safetensors  # also makes real local images
+npm run desktop:smoke -- release/azulejo-studio_0.5.0_amd64.deb              # tests the extracted package offline
+npm run desktop:smoke -- release/azulejo-studio_0.5.0_amd64.deb --installed  # really installs it, in a disposable Ubuntu container
+npm run desktop:smoke -- release/azulejo-studio_0.5.0_amd64.deb --model /path/to/sdxl.safetensors --lora /path/to/lora.safetensors  # also makes real local images
 ```
 
 The build needs `unzip` and, the first time, internet. The smoke tests need `bubblewrap` and `xvfb`, or Docker for `--installed`. `--model` takes an SDXL checkpoint, which is only read. Neither installs anything on this computer or opens your library. For a new release, raise `version` in `package.json` first. The code is in `desktop/`, and the build scripts are in `scripts/`.

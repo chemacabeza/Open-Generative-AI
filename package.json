@@ -1,6 +1,6 @@
 {
   "name": "azulejo-studio",
-  "version": "0.4.9",
+  "version": "0.5.0",
   "private": true,
   "description": "A local, single-user AI image studio that never pays for the same request twice.",
   "engines": {

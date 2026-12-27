@@ -559,7 +559,7 @@ main() {
     gpu|cpu) start "$command" ;;
     stop) stop ;;
     restart) prepare; local mode="$MODE"; [[ "$(state)" == missing ]] && mode=auto; if is_running; then stop; fi; start "$mode" ;;
-    status) status ;;
+    status) status || exit 1 ;;
     logs) quiet check_docker; [[ "$(state)" != missing ]] || die "There is no container yet." "Start it with: $ROOT/run.sh"; exec docker logs --follow --tail 100 "$CONTAINER" ;;
     build) prepare; lock; build_if_needed ;;
     rebuild) prepare; lock; build --no-cache ;;
