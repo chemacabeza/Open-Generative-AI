@@ -581,12 +581,13 @@ state = json.load(sys.stdin)
 if state["problem"]: print("Problem:", state["problem"])
 print("Trainer:", state["engine"]["state"])
 gpu = state["gpu"]
-print("GPU:    ", f"{gpu[\"name\"]}, {gpu[\"busy\"]}% busy, {gpu[\"usedMb\"]} of {gpu[\"totalMb\"]} MiB, {gpu[\"temperature\"]} C" if gpu else "not found")
+print("GPU:    ", "{name}, {busy}% busy, {usedMb} of {totalMb} MiB, {temperature} C".format(**gpu) if gpu else "not found")
 print("Datasets:", len(state["datasets"]), "of which approved:", sum(each["approved"] for each in state["datasets"]))
 if state["task"]: print("Working: ", state["task"]["label"], state["task"]["done"], "of", state["task"]["total"])
 for job in state["jobs"]:
-    line = f"  {job[\"status\"]:<12}{job[\"name\"]}  step {job[\"step\"]} of {job[\"steps\"]}"
-    if job["status"] == "training" and job["secondsLeft"] is not None: line += f", about {round(job[\"secondsLeft\"] / 60)} min left, loss {job[\"loss\"]:.4f}"
+    line = "  {status:<12}{name}  step {step} of {steps}".format(**job)
+    if job["status"] == "training" and job["secondsLeft"] is not None: line += ", about {} min left".format(round(job["secondsLeft"] / 60))
+    if job["status"] == "training" and job["loss"] is not None: line += ", loss {:.4f}".format(job["loss"])
     print(line)
     if job["message"]: print("             ", job["message"])
 if not state["jobs"]: print("Nothing has been queued yet.")'
@@ -601,19 +602,21 @@ over = {"done", "failed", "canceled", "interrupted", "waiting"}
 active = [job for job in jobs if job["status"] not in over]
 if sys.argv[1] == "active": jobs = active
 chosen = (active or [job for job in jobs if job["startedAt"]])[-1:]
-print(*(f"{job[\"dataset\"]} {job[\"id\"]}" for job in chosen))' "$1"
+print(*(job["dataset"] + " " + job["id"] for job in chosen))' "$1"
 }
 
 training_logs() {
   need_studio
-  local dataset job; read -r dataset job <<<"$(training_job any)" || true
+  local found dataset job; found="$(training_job any)" || die "The studio didn't answer." "See: $ROOT/run.sh logs"
+  read -r dataset job <<<"$found" || true
   [[ -n "$job" ]] || die "Nothing has been trained yet."
   exec tail -n 60 -F "$STORAGE/LoRA-Training/$dataset/logs/$job.log"
 }
 
 training_stop() {
   need_studio
-  local dataset job; read -r dataset job <<<"$(training_job active)" || true
+  local found dataset job; found="$(training_job active)" || die "The studio didn't answer." "See: $ROOT/run.sh logs"
+  read -r dataset job <<<"$found" || true
   if [[ -z "$job" ]]; then ok "Nothing is being trained."; return; fi
   curl --silent --show-error --fail --max-time 15 -H 'Content-Type: application/json' -d "{\"action\":\"cancel\",\"job\":\"$job\"}" "http://localhost:$PORT/api/training" >/dev/null || die "The training couldn't be stopped." "See: $ROOT/run.sh training-logs"
   ok "Saving and stopping $dataset. Resume it later under Training Queue."
