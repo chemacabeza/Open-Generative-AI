@@ -1,17 +1,39 @@
-import type { Mode } from "./models";
+import type { LocalSettings, Mode } from "./models";
 
-export type JobStatus = "submitting" | "unconfirmed" | "queued" | "processing" | "completed" | "failed";
+export type JobStatus = "submitting" | "unconfirmed" | "queued" | "processing" | "completed" | "failed" | "cancelled";
 
 export interface JobInput {
   mode: Mode;
   model: string;
   prompt: string;
   aspectRatio: string;
+  /** Local models only. */
+  settings?: LocalSettings;
+}
+
+export interface Provenance {
+  file: string;
+  /** Null until the file has been read once. */
+  sha256: string | null;
+  /** Where it was downloaded from, if this app did it. */
+  repo: string | null;
+  revision: string | null;
+  engine: string;
+  /** The backend that the engine itself reported, such as Vulkan1. */
+  backend: string | null;
+  /** Adapters in the order they were applied, with how many weights the engine said it used. */
+  loras?: { sha256: string; file: string; tensors: number | null }[];
 }
 
 /** What the browser sees. */
 export interface JobView extends JobInput {
   id: string;
+  /** The model's name when the image was made, for local models. */
+  modelName: string | null;
+  /** Where a local model ran. */
+  device: string | null;
+  /** Exactly which file made it, for local models. */
+  provenance: Provenance | null;
   status: JobStatus;
   /** Why a job failed, or what a pending job is waiting for. */
   message: string | null;

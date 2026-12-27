@@ -1,0 +1,53 @@
+# Azulejo Studio in Docker. Start it with ./run.sh, which checks the drive first.
+name: azulejo-studio
+
+services:
+  studio:
+    build:
+      context: .
+      target: runtime
+      args:
+        SOURCE_FINGERPRINT: ${AZULEJO_FINGERPRINT:-unknown}
+    image: azulejo-studio:local
+    container_name: azulejo-studio-app
+    # Your own account, so that files on the drive keep belonging to you. Never root.
+    user: "${AZULEJO_UID:-1000}:${AZULEJO_GID:-1000}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 1024
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    ports:
+      - "127.0.0.1:${AZULEJO_PORT:-4311}:4311" # this computer only
+    environment:
+      AZULEJO_REQUIRE_GPU: "0"
+      AZULEJO_MODEL_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Models
+      AZULEJO_LORA_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRAs
+      TZ: ${TZ:-UTC}
+    secrets: [azulejo_keys]
+    volumes:
+      # Models and LoRAs have the same path inside as outside. A folder that is
+      # missing is an error, never a new empty folder on the wrong disk.
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Models", target: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Models", bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRAs", target: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRAs", bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/data", target: /data, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/images", target: /data/images, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/downloads", target: /data/models, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/cache", target: /cache, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/backups", target: /backups, bind: { create_host_path: false } }
+    healthcheck:
+      test: ["CMD", "/app/docker/healthcheck.sh"]
+      interval: 10s
+      timeout: 8s
+      start_period: 60s
+      retries: 3
+    stop_grace_period: 100s # a cloud request that was just sent gets to hear its answer
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+secrets:
+  azulejo_keys:
+    file: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/config/keys.env

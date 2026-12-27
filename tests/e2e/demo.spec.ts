@@ -146,12 +146,18 @@ test("blank and failing prompts are explained and kept", async ({ page, studio }
   await expect(page.getByRole("heading", { name: "This image wasn’t made" })).toBeVisible();
   await expect(preview(page).getByText(/failed on purpose/).first()).toBeVisible();
   await expect(prompt(page)).toHaveValue("a tile [demo:fail]");
-  await expect(page.getByRole("radio", { name: "Live" })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: "MuAPI Cloud" })).toBeDisabled();
   await expect(page.getByText(/add MUAPI_API_KEY to .env.local/)).toBeVisible();
 });
 
 test("works from the keyboard", async ({ page, studio }) => {
   await page.goto(studio.url);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Settings" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Settings" }).getByText("No key yet.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Settings" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Try an example" })).toBeFocused();
   await page.keyboard.press("Enter");

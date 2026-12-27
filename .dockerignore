@@ -1,0 +1,31 @@
+# Everything stays out unless it is needed to build. Secrets, data and models can't slip in.
+*
+!package.json
+!package-lock.json
+!next.config.ts
+!postcss.config.mjs
+!tsconfig.json
+!vitest.config.ts
+!eslint.config.mjs
+!playwright.config.ts
+!playwright.desktop.config.ts
+!src
+!public
+!resources
+!scripts
+!desktop
+!docker
+!tests
+desktop/.stage
+# The pinned engine archive may be reused. The build checks its checksum either way.
+desktop/.cache/*
+!desktop/.cache/*.zip
+**/.env*
+**/*.db
+**/*.db-*
+**/*.safetensors
+**/*.ckpt
+**/*.gguf
+**/*.log
+**/__pycache__
+**/node_modules

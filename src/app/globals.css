@@ -53,6 +53,26 @@
   .motif-working {
     animation: lay-tiles 2.8s ease-in-out infinite alternate;
   }
+  kbd {
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-tile);
+    padding: 0 0.3rem;
+    font-family: inherit;
+    font-size: 0.85em;
+    white-space: nowrap;
+  }
+  progress {
+    appearance: none;
+    overflow: hidden;
+    border-radius: var(--radius-tile);
+    background: var(--color-line);
+  }
+  progress::-webkit-progress-bar {
+    background: var(--color-line);
+  }
+  progress::-webkit-progress-value {
+    background: var(--color-cobalt);
+  }
   .btn {
     display: inline-flex;
     min-height: 2.5rem;
@@ -65,20 +85,25 @@
     font-size: 0.9rem;
     font-weight: 550;
   }
-  .btn:hover:not(:disabled) {
+  .btn:hover:not(:disabled, [aria-disabled="true"]) {
     border-color: var(--color-cobalt);
     color: var(--color-cobalt);
+  }
+  .btn:disabled:not(.btn-main) {
+    border-color: var(--color-line);
+    color: var(--color-soft);
+    cursor: not-allowed;
   }
   .btn-main {
     border-color: var(--color-cobalt);
     background: var(--color-cobalt);
     color: #fff;
   }
-  .btn-main:hover:not(:disabled) {
+  .btn-main:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--color-cobalt-deep);
     color: #fff;
   }
-  .btn-main:disabled {
+  .btn-main:is(:disabled, [aria-disabled="true"]) {
     border-color: var(--color-soft);
     background: var(--color-soft);
     cursor: not-allowed;

@@ -1,5 +1,4 @@
-import { JobConflict, JobGone } from "./jobService";
-import { ValidationError } from "./validation";
+import { knownStatus } from "./errors";
 
 export const jsonError = (status: number, error: string) => Response.json({ error }, { status });
 
@@ -8,9 +7,8 @@ export async function handle(work: () => Response | Promise<Response>): Promise<
   try {
     return await work();
   } catch (error) {
-    if (error instanceof ValidationError) return jsonError(400, error.message);
-    if (error instanceof JobConflict) return jsonError(409, error.message);
-    if (error instanceof JobGone) return jsonError(410, error.message);
+    const status = knownStatus(error);
+    if (status !== null) return jsonError(status, (error as Error).message);
     console.error("[azulejo] request failed:", error instanceof Error ? error.message : "unknown error");
     return jsonError(500, "Something went wrong in the studio server.");
   }

@@ -11,6 +11,10 @@ interface Props {
   onReuse: (job: JobView) => void;
   onDelete: (job: JobView) => void;
   onRecheck: (job: JobView) => void;
+  onCancel: (job: JobView) => void;
+  onRetry: (job: JobView) => void;
+  /** Null in the web version. */
+  onOpenFolder: (() => void) | null;
 }
 
 const PENDING_TEXT = {
@@ -19,12 +23,12 @@ const PENDING_TEXT = {
   processing: "Your image is being made.",
 };
 
-export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRecheck }: Props) {
+export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRecheck, onCancel, onRetry, onOpenFolder }: Props) {
   const imageUrl = job && `/api/jobs/${job.id}/image`;
   return (
     <section aria-label="Preview" className="min-w-0">
       <div className="relative flex h-[min(68vh,44rem)] min-h-80 items-center justify-center overflow-hidden rounded-tile border border-line bg-[#f1e9d8] max-lg:h-[min(62vh,calc(100vw-2rem))]">
-        <Stage job={job} busy={busy} onRecheck={onRecheck} />
+        <Stage job={job} busy={busy} onRecheck={onRecheck} onCancel={onCancel} onRetry={onRetry} />
       </div>
 
       {/* One place announces changes to screen readers. */}
@@ -60,12 +64,31 @@ export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRechec
               )}
               <CreatedAt job={job} />
             </p>
+            {job.settings && (
+              <p className="mt-1 text-sm break-words text-soft">
+                {job.settings.steps} steps, guidance {job.settings.guidance}, seed {job.settings.seed}
+                {job.settings.sampler && `, sampler ${job.settings.sampler}`}
+                {job.device && `, on ${job.device}`}
+                {job.settings.negativePrompt && `. Avoiding: ${job.settings.negativePrompt}`}
+              </p>
+            )}
+            {job.settings?.loras && (
+              <p className="mt-1 text-sm break-words text-soft">
+                LoRAs: {job.settings.loras.map(({ name, versionName, strength }) => `${name}${versionName ? ` ${versionName}` : ""} at ${strength.toFixed(2)}`).join(", ")}
+              </p>
+            )}
+            {job.provenance && <Exactly job={job} />}
           </div>
           <div className="flex flex-wrap gap-2">
             {job.status === "completed" && (
               <a className="btn" href={`${imageUrl}?download`} download>
                 Download
               </a>
+            )}
+            {onOpenFolder && (
+              <button type="button" className="btn" onClick={onOpenFolder}>
+                Open image folder
+              </button>
             )}
             <button type="button" className="btn" onClick={() => onCopy(job)}>
               {copied ? "Copied" : "Copy prompt"}
@@ -85,7 +108,35 @@ export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRechec
   );
 }
 
-function Stage({ job, busy, onRecheck }: Pick<Props, "job" | "busy" | "onRecheck">) {
+/** Enough to find the very same files again. */
+function Exactly({ job: { provenance, settings } }: { job: JobView }) {
+  const { file, sha256, repo, revision, engine, backend, loras } = provenance!;
+  return (
+    <details className="mt-1 text-sm text-soft">
+      <summary className="cursor-pointer">Files used</summary>
+      <ul className="mt-1 grid gap-1 break-all">
+        <li>
+          Model: {file}
+          {sha256 && `, SHA-256 ${sha256}`}
+          {repo && `, from ${repo} at ${revision}`}
+        </li>
+        {settings?.loras?.map((lora, index) => (
+          <li key={lora.sha256}>
+            LoRA {index + 1}: {lora.name} at {lora.strength.toFixed(2)}
+            {lora.modelId && `, Civitai model ${lora.modelId}, version ${lora.versionId}`}, SHA-256 {lora.sha256}
+            {loras?.[index]?.tensors ? `, ${loras[index].tensors} weights applied` : ""}
+          </li>
+        ))}
+        <li>
+          Engine: {engine}
+          {backend && `, on ${backend}`}
+        </li>
+      </ul>
+    </details>
+  );
+}
+
+function Stage({ job, busy, onRecheck, onCancel, onRetry }: Pick<Props, "job" | "busy" | "onRecheck" | "onCancel" | "onRetry">) {
   if (busy) {
     return (
       <Working title={busy === "sending" ? "Sending" : "Reconnecting"}>
@@ -115,10 +166,11 @@ function Stage({ job, busy, onRecheck }: Pick<Props, "job" | "busy" | "onRecheck
           className="h-full w-full object-contain"
         />
       );
+    case "cancelled":
     case "failed":
     case "unconfirmed":
       return (
-        <Note title={job.status === "failed" ? "This image wasn’t made" : STATUS_LABEL.unconfirmed} tone="problem">
+        <Note title={job.status === "failed" ? "This image wasn’t made" : STATUS_LABEL[job.status]} tone={job.status === "cancelled" ? undefined : "problem"}>
           {job.message}
           {job.status === "unconfirmed" && !job.canRecheck && (
             <>
@@ -132,15 +184,33 @@ function Stage({ job, busy, onRecheck }: Pick<Props, "job" | "busy" | "onRecheck
               Check again (free)
             </button>
           )}
+          {job.mode === "local" && (
+            <button type="button" className="btn mx-auto mt-4 flex" onClick={() => onRetry(job)}>
+              Generate again
+            </button>
+          )}
         </Note>
       );
     default:
       return (
         <Working title={STATUS_LABEL[job.status]}>
-          {job.message ?? PENDING_TEXT[job.status]} You can close or reload this page.
+          <Progress message={job.message} />
+          {job.message ?? PENDING_TEXT[job.status]}{" "}
+          {job.mode === "local" ? "Keep Azulejo Studio open until it’s done." : "You can close or reload this page."}
+          {job.mode === "local" && job.status !== "submitting" && (
+            <button type="button" className="btn mx-auto mt-4 flex" onClick={() => onCancel(job)}>
+              Cancel
+            </button>
+          )}
         </Working>
       );
   }
+}
+
+/** The engine's own step count. Nothing is shown while there is none, such as when the model loads. */
+function Progress({ message }: { message: string | null }) {
+  const [, step, steps] = /^Step (\d+) of (\d+)/.exec(message ?? "") ?? [];
+  return steps ? <progress aria-label="Image progress" className="mt-2 mb-3 block h-2 w-full accent-cobalt" value={Number(step)} max={Number(steps)} /> : null;
 }
 
 function Working({ title, children }: { title: string; children: ReactNode }) {

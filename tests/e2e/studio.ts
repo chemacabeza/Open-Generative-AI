@@ -117,7 +117,7 @@ export const test = base.extend<{ studio: StudioServer; live: { studio: StudioSe
 export { expect };
 
 export const prompt = (page: Page) => page.getByLabel("Prompt", { exact: true });
-export const generate = (page: Page) => page.getByRole("button", { name: /^(Generate|Sending)/ });
+export const generate = (page: Page) => page.getByRole("form").getByRole("button", { name: /^(Generate|Sending)/ });
 export const preview = (page: Page) => page.getByRole("region", { name: "Preview" });
 export const history = (page: Page) => page.getByRole("region", { name: "Recent images" }).getByRole("listitem");
 export const picture = (scope: Locator) => scope.getByRole("img");

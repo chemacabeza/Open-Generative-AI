@@ -1,0 +1,205 @@
+/*
+ * Builds the desktop app into desktop/.stage:
+ *   app/     Electron's entry point (packed into app.asar)
+ *   server/  the production Next.js server, kept as real files
+ *   engine/  stable-diffusion.cpp, pinned in desktop/engine.json
+ *   azulejo/ the Python worker that installs SDXL
+ *   icons/   the app icon in every size Ubuntu asks for
+ * With --deb, it then writes the installer to release/.
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { Arch, build as pack, Platform } from "electron-builder";
+import { build as bundle } from "esbuild";
+import sharp from "sharp";
+
+const root = path.resolve(import.meta.dirname, "..");
+const stage = path.join(root, "desktop/.stage");
+const server = path.join(stage, "server");
+const dist = ".next-desktop";
+const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+const engine = JSON.parse(readFileSync(path.join(root, "desktop/engine.json"), "utf8"));
+const version = (name) => JSON.parse(readFileSync(path.join(root, "node_modules", name, "package.json"), "utf8")).version;
+
+if (process.platform !== "linux" || !engine[process.arch]) throw new Error("The desktop build needs 64-bit Intel or AMD Linux.");
+
+// 1. The production server. Empty values also hide any real key in .env.local.
+process.umask(0o022);
+const next = spawnSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
+  cwd: root,
+  stdio: "inherit",
+  env: { ...process.env, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", AZULEJO_DESKTOP_BUILD: "1", MUAPI_API_KEY: "", MUAPI_BASE_URL: "", AZULEJO_DATA_DIR: "" },
+});
+if (next.status !== 0) process.exit(next.status ?? 1);
+
+// 2. Copy only what the server needs. Anything else Next.js collected stays behind.
+rmSync(stage, { recursive: true, force: true });
+mkdirSync(path.join(stage, "app"), { recursive: true });
+const standalone = path.join(root, dist, "standalone");
+cpSync(path.join(standalone, dist), path.join(server, dist), { recursive: true, verbatimSymlinks: true });
+cpSync(path.join(standalone, "node_modules"), path.join(server, "node_modules"), { recursive: true, dereference: true });
+cpSync(path.join(root, dist, "static"), path.join(server, dist, "static"), { recursive: true });
+cpSync(path.join(root, "public"), path.join(server, "public"), { recursive: true });
+rmSync(path.join(server, "node_modules/@img"), { recursive: true, force: true });
+rmSync(path.join(server, "node_modules/sharp"), { recursive: true, force: true });
+
+// SQLite's library is a Node-API build, so the same file works in Node.js and Electron. Keep this machine's only.
+const prebuilds = path.join(server, "node_modules/better-sqlite3/prebuilds");
+const native = `linux-${process.arch}.node`;
+cpSync(path.join(root, "node_modules/better-sqlite3/prebuilds"), prebuilds, { recursive: true });
+for (const file of readdirSync(prebuilds)) if (file !== native) rmSync(path.join(prebuilds, file));
+if (!existsSync(path.join(prebuilds, native))) throw new Error(`better-sqlite3 has no ${native}.`);
+
+const launcher = readFileSync(path.join(standalone, "server.js"), "utf8");
+const config = /^const nextConfig = (\{.*\})$/m.exec(launcher)?.[1];
+if (!config) throw new Error("Next.js changed its standalone server.js; update scripts/desktop-build.mjs.");
+writeFileSync(path.join(server, "next-config.json"), config);
+rmSync(standalone, { recursive: true, force: true }); // Next.js may have copied data/ and .env files into it
+writeFileSync(path.join(server, "package.json"), JSON.stringify({ name: pkg.name, version: pkg.version, private: true }));
+
+// 3. The desktop code.
+const common = { bundle: true, platform: "node", format: "cjs", target: "node22", logLevel: "warning", absWorkingDir: root };
+await bundle({ ...common, entryPoints: ["desktop/main.ts"], outfile: path.join(stage, "app/main.cjs"), external: ["electron"] });
+await bundle({ ...common, entryPoints: ["desktop/backend.ts"], outfile: path.join(server, "backend.cjs"), external: ["next", "next/*", "better-sqlite3"] });
+writeFileSync(
+  path.join(stage, "app/package.json"),
+  JSON.stringify({
+    name: pkg.name,
+    productName: pkg.name,
+    version: pkg.version,
+    description: "Make, save and reopen images on your own computer.",
+    homepage: "https://localhost/azulejo-studio",
+    author: "Azulejo Studio <azulejo-studio@localhost>",
+    license: "UNLICENSED",
+    main: "main.cjs",
+    desktopName: `${pkg.name}.desktop`,
+  }),
+);
+
+mkdirSync(path.join(stage, "icons"));
+for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
+  await sharp(path.join(root, "desktop/icon.svg"), { density: (72 * size) / 32 }).resize(size, size).png().toFile(path.join(stage, `icons/${size}x${size}.png`));
+}
+cpSync(path.join(stage, "icons/256x256.png"), path.join(server, "icon.png"));
+
+// 4. The local AI engine: the official build, checked against its pinned checksum.
+const cache = path.join(root, "desktop/.cache");
+const archive = path.join(cache, `${engine.release}-${process.arch}.zip`);
+const { url, sha256 } = engine[process.arch];
+const digest = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+mkdirSync(cache, { recursive: true });
+if (!existsSync(archive) || digest(archive) !== sha256) {
+  console.log(`Downloading ${url}`);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`The engine download failed with error ${response.status}.`);
+  writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
+  if (digest(archive) !== sha256) throw new Error("The engine doesn't match the checksum in desktop/engine.json.");
+}
+const engineDir = path.join(stage, "engine");
+// Every library is in the archive under several names. These are the ones that get loaded.
+execFileSync("unzip", ["-q", archive, "sd-cli", "libstable-diffusion.so", "libggml.so.1", "libggml-base.so.1", "libggml-cpu-*.so", "libggml-vulkan.so", "libweb*.so*", "libsharpyuv.so.0", "*.txt", "-d", engineDir]);
+for (const file of ["libwebp.so", "libwebp.so.7.2.0", "libwebpmux.so", "libwebpmux.so.3.1.2", "libwebpdemux.so", "libwebpdemux.so.2.0.17"]) rmSync(path.join(engineDir, file));
+
+// The Python worker stays a real file, because the system's Python runs it.
+mkdirSync(path.join(stage, "azulejo"));
+cpSync(path.join(root, "resources/azulejo/Download-SDXL-Local.py"), path.join(stage, "azulejo/Download-SDXL-Local.py"));
+
+// 5. Licenses of what is bundled. Electron and Chromium bring their own files.
+const notices = [`Third-party software in Azulejo Studio ${pkg.version}\n\nElectron and Chromium: see LICENSE.electron.txt and LICENSES.chromium.html in the installation folder.`];
+const add = (title, file) => notices.push(`${"=".repeat(72)}\n${title}\n${"=".repeat(72)}\n\n${readFileSync(file, "utf8").trim()}`);
+for (const file of readdirSync(engineDir).filter((name) => name.endsWith(".txt"))) {
+  add(`${path.basename(file, ".txt")} (part of ${engine.name} ${engine.release})`, path.join(engineDir, file));
+  rmSync(path.join(engineDir, file));
+}
+const modules = readdirSync(path.join(server, "node_modules")).flatMap((name) =>
+  name.startsWith("@") ? readdirSync(path.join(server, "node_modules", name)).map((child) => `${name}/${child}`) : [name],
+);
+for (const name of [...modules, "tailwindcss", "@fontsource-variable/bricolage-grotesque", "@fontsource-variable/instrument-sans"]) {
+  const folder = path.join(root, "node_modules", name);
+  const file = readdirSync(folder).find((each) => /^licen[cs]e/i.test(each));
+  if (file) add(`${name} ${version(name)}`, path.join(folder, file));
+  else notices.push(`${"=".repeat(72)}\n${name} ${version(name)}\n${"=".repeat(72)}\n\nLicense: ${JSON.parse(readFileSync(path.join(folder, "package.json"), "utf8")).license}`);
+}
+writeFileSync(path.join(stage, "THIRD_PARTY_NOTICES.txt"), notices.join("\n\n\n") + "\n");
+
+// 6. Remove this checkout's path, then refuse to continue if anything private is left.
+const secrets = readdirSync(root)
+  .filter((name) => name.startsWith(".env") && name !== ".env.example")
+  .flatMap((name) => readFileSync(path.join(root, name), "utf8").split("\n"))
+  .filter((line) => /KEY|SECRET|TOKEN/.test(line.split("=")[0]))
+  .map((line) => line.slice(line.indexOf("=") + 1).trim().replace(/^["']|["']$/g, ""))
+  .filter((value) => value.length >= 8);
+for (const entry of readdirSync(stage, { recursive: true, withFileTypes: true })) {
+  const file = path.join(entry.parentPath, entry.name);
+  const shown = path.relative(stage, file);
+  if (entry.isSymbolicLink()) {
+    // Next.js links to its external modules by an alias. Such links must work wherever the app is installed.
+    if (path.isAbsolute(readlinkSync(file)) || !realpathSync(file).startsWith(server + path.sep)) throw new Error(`A link leaves the package: ${shown}`);
+    continue;
+  }
+  if (/^\.env|\.(db|db-wal|db-shm|sqlite|log|safetensors|ckpt|gguf)$/.test(entry.name)) throw new Error(`Private or unexpected file in the package: ${shown}`);
+  chmodSync(file, entry.isDirectory() || entry.name === "sd-cli" ? 0o755 : 0o644); // readable by every user, writable only by root once installed
+  if (!entry.isFile()) continue;
+  const bytes = readFileSync(file);
+  if (secrets.some((secret) => bytes.includes(secret))) throw new Error(`A key from your .env files is in the package: ${shown}`);
+  if (!bytes.includes(root)) continue;
+  if (!/\.(c?js|mjs|json|html|rsc|txt|meta|body)$/.test(entry.name)) throw new Error(`This checkout's path is in ${shown}`);
+  writeFileSync(file, bytes.toString("utf8").replaceAll(root, "/azulejo-studio"));
+}
+
+if (process.argv.includes("--deb")) {
+  const files = await pack({
+    projectDir: root,
+    publish: "never",
+    targets: Platform.LINUX.createTarget("deb", Arch[process.arch]),
+    config: {
+      appId: "studio.azulejo.desktop",
+      productName: pkg.name,
+      electronVersion: version("electron"),
+      directories: { app: "desktop/.stage/app", output: "release", buildResources: "desktop/.stage" },
+      files: ["**/*"],
+      asar: true,
+      beforeBuild: async () => false, // the app needs no modules besides the ones staged in server/
+      extraResources: [
+        { from: "desktop/.stage/server", to: "server", filter: ["**/*"] },
+        { from: "desktop/.stage/engine", to: "engine", filter: ["**/*"] },
+        { from: "desktop/.stage/azulejo", to: "azulejo", filter: ["Download-SDXL-Local.py"] },
+        { from: "desktop/.stage/THIRD_PARTY_NOTICES.txt", to: "THIRD_PARTY_NOTICES.txt" },
+        { from: "desktop/.stage/server/node_modules", to: "server/node_modules", filter: ["**/*"] },
+      ],
+      electronLanguages: ["en-US"],
+      electronFuses: {
+        runAsNode: false,
+        enableNodeOptionsEnvironmentVariable: false,
+        enableNodeCliInspectArguments: false,
+        onlyLoadAppFromAsar: true,
+        enableEmbeddedAsarIntegrityValidation: false, // not supported on Linux
+        enableCookieEncryption: false,
+      },
+      linux: {
+        executableName: pkg.name,
+        icon: "icons",
+        category: "Graphics",
+        synopsis: "Local image studio",
+        maintainer: "Azulejo Studio <azulejo-studio@localhost>",
+        syncDesktopName: true,
+        desktop: { entry: { Name: "Azulejo Studio", Comment: "Make, save and reopen images on this computer", Keywords: "image;art;AI;tile;", StartupNotify: "true" } },
+      },
+      deb: {
+        packageCategory: "graphics",
+        recommends: ["mesa-vulkan-drivers"],
+        artifactName: "${name}_${version}_${arch}.${ext}",
+        depends: [
+          "libasound2t64 | libasound2", "libatk-bridge2.0-0t64 | libatk-bridge2.0-0", "libatk1.0-0t64 | libatk1.0-0", "libatspi2.0-0t64 | libatspi2.0-0",
+          "libc6 (>= 2.34)", "libcairo2", "libcups2t64 | libcups2", "libdbus-1-3", "libexpat1", "libgbm1", "libgcc-s1", "libglib2.0-0t64 | libglib2.0-0", "libgomp1", "libstdc++6", "libvulkan1", "util-linux",
+          "libgtk-3-0t64 | libgtk-3-0", "libnspr4", "libnss3", "libpango-1.0-0", "libudev1", "libx11-6", "libxcb1", "libxcomposite1",
+          "libxdamage1", "libxext6", "libxfixes3", "libxkbcommon0", "libxrandr2", "xdg-utils",
+          "python3 (>= 3.10)", "ca-certificates",
+        ],
+      },
+    },
+  });
+  console.log(files.filter((file) => file.endsWith(".deb")).join("\n"));
+}

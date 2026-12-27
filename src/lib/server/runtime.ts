@@ -1,15 +1,25 @@
 import path from "node:path";
 import { openDb } from "./db";
 import { JobService } from "./jobService";
+import { SdxlWorker } from "./hub/sdxl";
+import { LocalAi } from "./local/localAi";
 import { createDemoProvider } from "./providers/demo";
 import { createMuapiProvider } from "./providers/muapi";
 import { ImageStorage } from "./storage";
 
 const TICK_MS = 250;
+/** Where a scan looks for LoRAs until a folder is added. */
+const LORA_FOLDER = "/media/Shared/Azulejo-Studio/LoRAs";
+/** Suggested for checkpoints until a folder is chosen. */
+const MODEL_FOLDER = "/media/Shared/Azulejo-Studio/Models";
 
 interface Runtime {
   jobs: JobService;
   live: { available: boolean };
+  /** Only the desktop app bundles the engine. */
+  local: LocalAi | null;
+  /** Lets submissions in progress get their answer, then closes the database. */
+  close: () => Promise<void>;
 }
 
 // Next.js may load this module more than once per process; the runtime must exist only once.
@@ -23,11 +33,14 @@ function start(): Runtime {
   const dataDir = path.resolve(/* turbopackIgnore: true */ process.env.AZULEJO_DATA_DIR || "data");
   const db = openDb(dataDir);
   const apiKey = process.env.MUAPI_API_KEY?.trim();
+  const engine = process.env.AZULEJO_ENGINE_DIR;
+  const local = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, loraFolder: process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER, modelFolder: process.env.AZULEJO_MODEL_FOLDER || MODEL_FOLDER, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
   const jobs = new JobService({
     db,
     storage: new ImageStorage(dataDir),
     providers: {
       demo: createDemoProvider(db, Number(process.env.AZULEJO_DEMO_DELAY_MS) || 5000),
+      ...(local && { local: local.engine }),
       ...(apiKey && { live: createMuapiProvider(apiKey, process.env.MUAPI_BASE_URL || undefined) }),
     },
   });
@@ -40,5 +53,14 @@ function start(): Runtime {
     });
   }, TICK_MS);
   timer.unref();
-  return { jobs, live: { available: Boolean(apiKey) } };
+  return {
+    jobs,
+    live: { available: Boolean(apiKey) },
+    local,
+    close: async () => {
+      await Promise.all([jobs.submissionsSettled(), local?.close()]);
+      clearInterval(timer);
+      db.close();
+    },
+  };
 }

@@ -9,6 +9,7 @@ describe("create requests", () => {
   it("accepts a valid request and trims the prompt", () => {
     expect(parseCreateRequest(valid)).toEqual({
       id: valid.requestId,
+      modelName: null,
       input: { mode: "demo", model: "demo-print", prompt: "a tile", aspectRatio: "1:1" },
     });
   });

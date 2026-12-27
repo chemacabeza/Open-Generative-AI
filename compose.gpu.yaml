@@ -1,0 +1,8 @@
+# Adds the NVIDIA card through the Container Device Interface. It needs no
+# privileged container and no change to Docker's own settings.
+services:
+  studio:
+    devices:
+      - nvidia.com/gpu=all
+    environment:
+      AZULEJO_REQUIRE_GPU: "1" # stop with an error instead of quietly using the CPU

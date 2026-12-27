@@ -2,14 +2,16 @@
 
 /* eslint-disable @next/next/no-img-element -- a local SVG needs no optimizing */
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { JobInput, JobList, JobView } from "@/lib/jobs";
-import { findModel, modelsFor } from "@/lib/models";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isPending, type JobInput, type JobList, type JobView } from "@/lib/jobs";
+import { findModel, isActive, localModelInfo, LORA_LIMITS, MODELS, modelsFor, settingsFor, type AppliedLora, type CatalogView, type LocalModel, type LocalState } from "@/lib/models";
 import { addToOutbox, readOutbox, removeFromOutbox, type Outgoing } from "@/lib/outbox";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
-import { Controls } from "./Controls";
+import { adjust, Controls } from "./Controls";
 import { History } from "./History";
+import { ModelLibrary, type Tab } from "./library/ModelLibrary";
 import { Preview } from "./Preview";
+import { Settings } from "./Settings";
 import { useJobs } from "./useJobs";
 
 const DEFAULT_INPUT: JobInput = { mode: "demo", model: modelsFor("demo")[0].id, prompt: "", aspectRatio: "1:1" };
@@ -20,9 +22,30 @@ const LOOKUP_DELAY_MS = 700;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function Studio({ initial, liveAvailable }: { initial: JobList; liveAvailable: boolean }) {
+const localInput = (model: LocalModel): JobInput => ({ ...DEFAULT_INPUT, mode: "local", model: model.id, settings: settingsFor(model.variant) });
+
+/** The model chosen last, or else any that is ready. */
+const firstChoice = ({ models, selected }: LocalState) =>
+  models.find(({ id, available }) => available && id === selected) ?? models.find(({ available }) => available);
+
+interface Props {
+  initial: JobList;
+  liveSetup: string | null;
+  /** Null in the web version, which has no engine. */
+  initialLocal: LocalState | null;
+}
+
+export function Studio({ initial, liveSetup, initialLocal }: Props) {
   const { jobs, total, offline, put, drop, refresh, showMore } = useJobs(initial);
-  const [input, setInput] = useState(DEFAULT_INPUT);
+  const [local, setLocal] = useState(initialLocal);
+  const [catalog, setCatalog] = useState<CatalogView | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tab, setTab] = useState<Tab | null>(null);
+  // Never opens on MuAPI Cloud, so credits are only used after choosing it.
+  const [input, setInput] = useState(() => {
+    const ready = initialLocal && firstChoice(initialLocal);
+    return ready ? localInput(ready) : DEFAULT_INPUT;
+  });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState<"sending" | "recovering" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -31,6 +54,9 @@ export function Studio({ initial, liveAvailable }: { initial: JobList; liveAvail
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const sending = useRef(false); // blocks a second click before React re-renders
   const preview = useRef<HTMLDivElement>(null);
+
+  const models = useMemo(() => [...MODELS, ...(local?.models ?? []).map(localModelInfo)], [local]);
+  const device = local && (local.devices.find(({ id }) => id === local.device)?.name ?? local.automatic);
 
   const selected = jobs.find((job) => job.id === selectedId) ?? jobs[0] ?? null;
 
@@ -81,7 +107,7 @@ export function Studio({ initial, liveAvailable }: { initial: JobList; liveAvail
     void settle(readOutbox());
   }, [reconcile]);
 
-  const send = async () => {
+  const send = async (input: JobInput) => {
     if (sending.current) return;
     sending.current = true;
     setBusy("sending");
@@ -121,30 +147,43 @@ export function Studio({ initial, liveAvailable }: { initial: JobList; liveAvail
     if (input.mode === "live" && jobs.some((job) => job.mode === "live" && job.status === "unconfirmed")) {
       setConfirmation({
         title: "You could be charged twice",
-        body: "An earlier live request is still unconfirmed and may already have been charged. Generating now starts a new, separate request that can also be charged.",
+        body: "An earlier cloud request is still unconfirmed and may already have been charged. Generating now starts a new, separate request that can also be charged.",
         action: "Generate anyway",
         risky: true,
-        onConfirm: () => void send(),
+        onConfirm: () => void send(input),
       });
       return;
     }
-    void send();
+    void send(input);
   };
 
   const reuse = (job: JobView) => {
-    const usable = findModel(job.model) && (job.mode === "demo" || liveAvailable);
+    // A model that was removed and added again is still the same file.
+    const file = local?.models.find(({ id }) => id === job.model) ?? local?.models.find(({ sha256 }) => sha256 !== null && sha256 === job.provenance?.sha256);
+    const model = job.mode === "local" ? (file?.id ?? "") : job.model;
+    const usable = findModel(model, models) && (job.mode !== "live" || liveSetup === null);
+    const was = job.provenance;
+    const missing = [
+      ...(file && !file.available ? [`the model file ${file.path}`] : []),
+      ...(file?.sha256 && was?.sha256 && file.sha256 !== was.sha256 ? [`the exact model file (${file.path} has changed since)`] : []),
+      ...(job.settings?.loras ?? []).filter(({ sha256 }) => !local?.loras.some((lora) => lora.sha256 === sha256)).map(({ name, versionName, sha256 }) => `the LoRA ${name}${versionName ? ` ${versionName}` : ""} (SHA-256 ${sha256.slice(0, 12)})`),
+    ];
     setInput(
       usable
-        ? { mode: job.mode, model: job.model, prompt: job.prompt, aspectRatio: job.aspectRatio }
+        ? { mode: job.mode, model, prompt: job.prompt, aspectRatio: job.aspectRatio, settings: job.settings }
         : { ...DEFAULT_INPUT, prompt: job.prompt },
     );
     setPromptError(null);
     setNotice(
       !usable
-        ? "Live mode isn’t set up, so only the prompt was reused."
+        ? job.mode === "local"
+          ? `The local model ${job.modelName ?? ""}${was ? ` (${was.file})` : ""} isn’t in your list anymore, so only the prompt was reused.`
+          : "MuAPI Cloud isn’t set up, so only the prompt was reused."
         : job.mode === "live"
-          ? "Settings copied, with Live mode on. Generate will use credits."
-          : null,
+          ? "Settings copied, with MuAPI Cloud on. Generate will use credits."
+          : missing.length > 0
+            ? `Settings copied, but this is missing: ${missing.join("; ")}.`
+            : null,
     );
     document.getElementById("prompt")?.focus();
   };
@@ -187,6 +226,77 @@ export function Studio({ initial, liveAvailable }: { initial: JobList; liveAvail
     else setNotice("The studio server isn’t answering. Try again in a moment.");
   };
 
+  const cancel = async (job: JobView) => {
+    const response = await fetch(`/api/jobs/${job.id}/cancel`, { method: "POST" }).catch(() => null);
+    if (response?.ok) put((await response.json()) as JobView);
+    else setNotice("The image couldn’t be canceled. Try again.");
+  };
+
+  /** Only for local images, which cost nothing. Starts a new job with the same settings. */
+  const retry = ({ mode, model, prompt, aspectRatio, settings }: JobView) => {
+    if (findModel(model, models)) void send({ mode, model, prompt, aspectRatio, settings });
+    else setNotice("That local model isn’t in your list anymore. Choose another one, then generate again.");
+  };
+
+  const changeLocal = useCallback((next: LocalState) => {
+    setLocal(next);
+    setInput((now) => {
+      const first = firstChoice(next);
+      if (now.mode !== "local" || next.models.some(({ id }) => id === now.model)) return now;
+      return first ? { ...localInput(first), prompt: now.prompt } : { ...now, model: "" };
+    });
+  }, []);
+
+  /** Starts with this model next time too. If saving fails, only that is lost. */
+  const remember = (model: string) =>
+    void fetch("/api/local/selected", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) }).catch(() => undefined);
+
+  const use = (model: LocalModel) => {
+    setInput((now) => ({ ...localInput(model), prompt: now.prompt, settings: adjust(now.settings, findModel(now.model, models)?.variant, model.variant) }));
+    remember(model.id);
+  };
+
+  /** Adds it to the form, switched off when there was no model to use it with. */
+  const addLora = (lora: AppliedLora) =>
+    setInput((now) => {
+      const model = local && (local.models.find(({ id }) => id === now.model) ?? firstChoice(local));
+      const next = now.mode === "local" || !model ? now : { ...localInput(model), prompt: now.prompt };
+      const loras = next.settings?.loras ?? [];
+      if (!next.settings || loras.length >= LORA_LIMITS.count || loras.some(({ sha256 }) => sha256 === lora.sha256)) return now;
+      return { ...next, settings: { ...next.settings, loras: [...loras, lora] } };
+    });
+
+  /** What the library checked replaces the form's LoRAs. Everything else in the form stays. */
+  const applyLoras = (loras: AppliedLora[], model: LocalModel) =>
+    setInput((now) => {
+      const next = now.mode === "local" && now.model === model.id && now.settings ? now : { ...localInput(model), prompt: now.prompt };
+      return { ...next, settings: { ...next.settings!, loras } };
+    });
+
+  const hasLocal = local !== null;
+  useEffect(() => {
+    if (!hasLocal) return;
+    void fetch("/api/civitai", { cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<CatalogView>) : null))
+      .then((next) => next && setCatalog((now) => now ?? next), () => undefined);
+  }, [hasLocal]);
+
+  // Downloads and file checks go on in the background, whatever is open here.
+  const following = local !== null && (tab !== null || local.checking > 0 || local.downloads.some(isActive));
+  useEffect(() => {
+    if (!following) return;
+    const timer = setInterval(async () => {
+      const response = await fetch("/api/local", { cache: "no-store" }).catch(() => null);
+      if (response?.ok) changeLocal((await response.json()) as LocalState);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [following, changeLocal]);
+
+  const openImages = async () => {
+    const response = await fetch("/desktop/open-images", { method: "POST" }).catch(() => null);
+    if (!response?.ok) setNotice("The image folder couldn’t be opened. Try again.");
+  };
+
   const message = notice ?? (offline ? "The studio server isn’t answering. Trying to reconnect." : null);
 
   return (
@@ -195,6 +305,9 @@ export function Studio({ initial, liveAvailable }: { initial: JobList; liveAvail
         <div className="mx-auto flex max-w-[1500px] items-center gap-3 px-4 py-3 lg:px-8">
           <img src="/icon.svg" alt="" width={32} height={32} />
           <h1 className="font-display text-xl font-bold">Azulejo Studio</h1>
+          <button type="button" className="btn ml-auto" onClick={() => setSettingsOpen(true)}>
+            Settings
+          </button>
         </div>
         <div aria-hidden className="motif motif-strip" />
       </header>
@@ -208,12 +321,20 @@ export function Studio({ initial, liveAvailable }: { initial: JobList; liveAvail
         <div className="grid gap-8 lg:grid-cols-[21rem_minmax(0,1fr)]">
           <Controls
             input={input}
-            liveAvailable={liveAvailable}
+            liveSetup={liveSetup}
+            models={models}
+            device={device}
+            local={local?.models.find(({ id }) => id === input.model)}
+            working={jobs.some((job) => job.mode === "local" && isPending(job.status))}
+            known={local?.loras ?? []}
+            catalog={catalog}
+            onLibrary={setTab}
             busy={busy !== null}
             promptError={promptError}
             onChange={(next) => {
               setInput(next);
               setPromptError(null);
+              if (next.mode === "local" && next.model && next.model !== input.model) remember(next.model);
             }}
             onGenerate={generate}
           />
@@ -226,6 +347,9 @@ export function Studio({ initial, liveAvailable }: { initial: JobList; liveAvail
               onReuse={reuse}
               onDelete={askToDelete}
               onRecheck={recheck}
+              onCancel={cancel}
+              onRetry={retry}
+              onOpenFolder={local ? openImages : null}
             />
           </div>
         </div>
@@ -241,6 +365,35 @@ export function Studio({ initial, liveAvailable }: { initial: JobList; liveAvail
         />
       </main>
 
+      {settingsOpen && (
+        <Settings
+          local={local}
+          liveSetup={liveSetup}
+          onLocal={changeLocal}
+          onLibrary={() => {
+            setSettingsOpen(false);
+            setTab("installed");
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+      {tab && local && (
+        <ModelLibrary
+          tab={tab}
+          local={local}
+          catalog={catalog}
+          model={local.models.find(({ id }) => id === input.model) ?? firstChoice(local)}
+          loras={input.settings?.loras ?? []}
+          onTab={setTab}
+          onLocal={changeLocal}
+          onCatalog={setCatalog}
+          onUse={use}
+          onAddLora={addLora}
+          onApplyLoras={applyLoras}
+          onConfirm={setConfirmation}
+          onClose={() => setTab(null)}
+        />
+      )}
       {confirmation && <ConfirmDialog request={confirmation} onClose={() => setConfirmation(null)} />}
     </>
   );

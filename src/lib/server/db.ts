@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -15,8 +15,9 @@ export function openDb(dataDir: string): Db {
   db.pragma("busy_timeout = 5000");
 
   db.transaction(() => {
-    if ((db.pragma("user_version", { simple: true }) as number) >= SCHEMA_VERSION) return;
-    db.exec(`
+    const version = db.pragma("user_version", { simple: true }) as number;
+    if (version > SCHEMA_VERSION) throw new Error("This library was made by a newer version of Azulejo Studio");
+    if (version < 1) db.exec(`
       CREATE TABLE jobs (
         id              TEXT PRIMARY KEY,   -- the browser's request ID
         input_hash      TEXT NOT NULL,
@@ -55,6 +56,10 @@ export function openDb(dataDir: string): Db {
         ready_at        INTEGER NOT NULL
       );
     `);
+    // Version 2 added local models.
+    if (version < 2) db.exec("ALTER TABLE jobs ADD COLUMN settings TEXT; ALTER TABLE jobs ADD COLUMN model_name TEXT; ALTER TABLE jobs ADD COLUMN device TEXT;");
+    // Version 3 records which model file made an image.
+    if (version < 3) db.exec("ALTER TABLE jobs ADD COLUMN provenance TEXT;");
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }).immediate();
   return db;

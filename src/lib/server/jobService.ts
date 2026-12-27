@@ -1,13 +1,23 @@
 import { isPending, type JobInput, type JobList, type JobStatus, type JobView } from "../jobs";
-import type { Mode } from "../models";
+import { LOCAL_LIMITS, type Mode } from "../models";
+import { randomInt } from "node:crypto";
 import type { Db } from "./db";
+import { KnownError } from "./errors";
 import { inspectImage } from "./image";
 import { CheckFailed, SubmitRejected, type ImageProvider } from "./providers/types";
 import type { ImageStorage } from "./storage";
 import { hashInput, ValidationError } from "./validation";
 
-export class JobConflict extends Error {}
-export class JobGone extends Error {}
+export class JobConflict extends KnownError {
+  constructor(message: string) {
+    super(message, 409);
+  }
+}
+export class JobGone extends KnownError {
+  constructor(message: string) {
+    super(message, 410);
+  }
+}
 
 interface JobRow {
   id: string;
@@ -33,6 +43,10 @@ interface JobRow {
   created_at: number;
   completed_at: number | null;
   deleted_at: number | null;
+  settings: string | null;
+  model_name: string | null;
+  device: string | null;
+  provenance: string | null;
 }
 
 const LEASE_MS = 120_000; // longer than any single check, including the download
@@ -65,6 +79,7 @@ export class JobService {
   private readonly now: () => number;
   private readonly pid: number;
   private readonly isAlive: (pid: number) => boolean;
+  private readonly submissions = new Set<Promise<void>>();
 
   constructor(options: JobServiceOptions) {
     this.db = options.db;
@@ -79,22 +94,33 @@ export class JobService {
    * Records the request, then submits it if this call created the row.
    * `submission` settles once the provider has answered; callers need not wait.
    */
-  create(id: string, input: JobInput): { job: JobView; created: boolean; submission: Promise<void> } {
-    if (!this.providers[input.mode]) throw new ValidationError("Live mode isn't set up on this computer.");
+  create(id: string, input: JobInput, modelName: string | null = null): { job: JobView; created: boolean; submission: Promise<void> } {
+    if (!this.providers[input.mode]) throw new ValidationError(`${input.mode === "local" ? "Local AI" : "MuAPI Cloud"} isn't set up on this computer.`);
     const now = this.now();
     const hash = hashInput(input);
+    // Chosen here, so history can show it and the image can be made again.
+    const settings = input.settings && { ...input.settings, seed: input.settings.seed ?? randomInt(LOCAL_LIMITS.seed[1]) };
     const inserted = this.db
       .prepare(
-        `INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, owner_pid, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'submitting', ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+        `INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, owner_pid, created_at, settings, model_name)
+         VALUES (?, ?, ?, ?, ?, ?, 'submitting', ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
       )
-      .run(id, hash, input.mode, input.model, input.prompt, input.aspectRatio, now, this.pid, now);
+      .run(id, hash, input.mode, input.model, input.prompt, input.aspectRatio, now, this.pid, now, settings ? JSON.stringify(settings) : null, modelName);
 
     const row = this.row(id)!;
-    if (inserted.changes === 1) return { job: view(row), created: true, submission: this.submit(row) };
+    if (inserted.changes === 1) {
+      const submission = this.submit(row).finally(() => this.submissions.delete(submission));
+      this.submissions.add(submission);
+      return { job: view(row), created: true, submission };
+    }
     if (row.deleted_at) throw new JobGone("That image was deleted. Start a new one instead.");
     if (row.input_hash !== hash) throw new JobConflict("That request ID was already used with different settings.");
     return { job: view(row), created: false, submission: Promise.resolve() };
+  }
+
+  /** Resolves when no request is waiting for a provider's first answer. */
+  async submissionsSettled(): Promise<void> {
+    await Promise.allSettled(this.submissions);
   }
 
   get(id: string): JobView | null {
@@ -133,12 +159,28 @@ export class JobService {
     return this.get(id);
   }
 
+  /** Stops an image being made on this computer. Cloud requests can't be taken back. */
+  cancel(id: string): JobView | null {
+    const row = this.row(id);
+    if (!row) return null;
+    const provider = this.providers[row.mode];
+    if (!provider?.cancel) throw new JobConflict("This image can't be canceled once it has been sent.");
+    const cancelled = this.db
+      .prepare(
+        `UPDATE jobs SET status = 'cancelled', message = 'You canceled this image.', owner_pid = NULL, next_check_at = NULL
+         WHERE id = ? AND status IN ('queued', 'processing')`,
+      )
+      .run(id);
+    if (cancelled.changes === 1 && row.provider_job_id) provider.cancel(row.provider_job_id);
+    return this.get(id);
+  }
+
   delete(id: string): boolean {
     const row = this.row(id);
     if (!row || row.deleted_at) return false;
     if (isPending(row.status)) throw new JobConflict("This image is still being made. Delete it once it finishes.");
     this.db
-      .prepare("UPDATE jobs SET deleted_at = ?, prompt = '', message = NULL, next_check_at = NULL WHERE id = ?")
+      .prepare("UPDATE jobs SET deleted_at = ?, prompt = '', settings = NULL, provenance = NULL, message = NULL, next_check_at = NULL WHERE id = ?")
       .run(this.now(), id);
     this.db.prepare("DELETE FROM demo_jobs WHERE request_id = ?").run(id);
     if (row.image_file) this.storage.remove(row.image_file);
@@ -187,9 +229,9 @@ export class JobService {
       this.db
         .prepare(
           `UPDATE jobs SET provider_job_id = ?, status = 'queued', message = NULL, can_recheck = 0, owner_pid = NULL,
-             cost_credits = ?, next_check_at = ? WHERE id = ?`,
+             cost_credits = ?, device = ?, provenance = ?, next_check_at = ? WHERE id = ?`,
         )
-        .run(accepted.providerJobId, accepted.costCredits ?? null, this.now() + 500, row.id);
+        .run(accepted.providerJobId, accepted.costCredits ?? null, accepted.device ?? null, accepted.provenance ? JSON.stringify(accepted.provenance) : null, this.now() + 500, row.id);
     } catch (error) {
       if (error instanceof SubmitRejected) this.fail(row.id, error.message, false);
       else this.markUnconfirmed(row);
@@ -253,23 +295,26 @@ export class JobService {
         return this.fail(row.id, "The provider hasn't finished this image after 24 hours, so checking has stopped.", true);
       }
       this.db
-        .prepare("UPDATE jobs SET status = ?, message = NULL, check_failures = 0 WHERE id = ?")
-        .run(result.state, row.id);
+        .prepare("UPDATE jobs SET status = ?, message = ?, check_failures = 0 WHERE id = ? AND status <> 'cancelled'")
+        .run(result.state, (result.state === "processing" && result.message) || null, row.id);
       return this.schedule(row.id, this.now() + pollDelay(row.mode, age));
     }
 
     const bytes = await result.load();
+    const provenance = await result.identify?.();
     const info = inspectImage(bytes);
     if (!info) throw new CheckFailed("The provider's file isn't a readable image.", { giveUpAfter: 4 });
     // The file name comes from the job ID, so repeating an interrupted save replaces the same file.
     const file = this.storage.save(row.id, info.ext, bytes);
-    this.db
+    const kept = this.db
       .prepare(
         `UPDATE jobs SET status = 'completed', message = NULL, can_recheck = 0, owner_pid = NULL, next_check_at = NULL,
-           image_file = ?, image_mime = ?, width = ?, height = ?, cost_credits = coalesce(?, cost_credits), completed_at = ?
-         WHERE id = ? AND deleted_at IS NULL`,
+           image_file = ?, image_mime = ?, width = ?, height = ?, cost_credits = coalesce(?, cost_credits), provenance = coalesce(?, provenance), completed_at = ?
+         WHERE id = ? AND deleted_at IS NULL AND status <> 'cancelled'`,
       )
-      .run(file, info.mime, info.width, info.height, result.costCredits ?? null, this.now(), row.id);
+      .run(file, info.mime, info.width, info.height, result.costCredits ?? null, provenance ? JSON.stringify(provenance) : null, this.now(), row.id);
+    if (kept.changes === 0) this.storage.remove(file); // canceled while it was being saved
+    this.provider(row.mode).release?.(providerJobId);
   }
 
   private checkFailed(row: JobRow, error: unknown) {
@@ -290,20 +335,21 @@ export class JobService {
   }
 
   private schedule(id: string, at: number | null) {
-    this.db.prepare("UPDATE jobs SET next_check_at = ?, owner_pid = NULL WHERE id = ?").run(at, id);
+    this.db.prepare("UPDATE jobs SET next_check_at = ?, owner_pid = NULL WHERE id = ? AND status <> 'cancelled'").run(at, id);
   }
 
   private fail(id: string, message: string, canRecheck: boolean) {
     this.db
       .prepare(
         `UPDATE jobs SET status = 'failed', message = ?, can_recheck = ?, owner_pid = NULL, next_check_at = NULL
-         WHERE id = ? AND status <> 'completed'`,
+         WHERE id = ? AND status NOT IN ('completed', 'cancelled')`,
       )
       .run(message, canRecheck ? 1 : 0, id);
   }
 
   private provider(mode: Mode): ImageProvider {
     const provider = this.providers[mode];
+    if (!provider && mode === "local") throw new CheckFailed("Local AI isn't available in this version.", { giveUpAfter: 1 });
     if (!provider) throw new CheckFailed("Add MUAPI_API_KEY and restart the studio to keep checking this image.");
     return provider;
   }
@@ -314,7 +360,7 @@ export class JobService {
 }
 
 function pollDelay(mode: Mode, age: number) {
-  if (mode === "demo") return 500;
+  if (mode !== "live") return 500;
   return age < 60_000 ? 2000 : age < 10 * 60_000 ? 5000 : 30_000;
 }
 
@@ -323,11 +369,15 @@ const toInput = (row: JobRow): JobInput => ({
   model: row.model,
   prompt: row.prompt,
   aspectRatio: row.aspect_ratio,
+  ...(row.settings && { settings: JSON.parse(row.settings) as JobInput["settings"] }),
 });
 
 const view = (row: JobRow): JobView => ({
   ...toInput(row),
   id: row.id,
+  modelName: row.model_name,
+  device: row.device,
+  provenance: row.provenance ? (JSON.parse(row.provenance) as JobView["provenance"]) : null,
   status: row.status,
   message: row.message,
   canRecheck: row.can_recheck === 1,

@@ -1,4 +1,4 @@
-import type { JobInput } from "../../jobs";
+import type { JobInput, Provenance } from "../../jobs";
 
 /** The provider definitely did not start a job. */
 export class SubmitRejected extends Error {}
@@ -17,16 +17,21 @@ export class CheckFailed extends Error {
 }
 
 export type CheckResult =
-  | { state: "queued" | "processing" }
+  | { state: "queued" }
+  | { state: "processing"; message?: string }
   | { state: "failed"; message: string }
-  | { state: "completed"; load: () => Promise<Buffer>; costCredits?: number };
+  | { state: "completed"; load: () => Promise<Buffer>; costCredits?: number; identify?: () => Promise<Provenance> };
 
 export interface ImageProvider {
-  submit(requestId: string, input: JobInput): Promise<{ providerJobId: string; costCredits?: number }>;
+  submit(requestId: string, input: JobInput): Promise<{ providerJobId: string; costCredits?: number; device?: string; provenance?: Provenance }>;
   check(providerJobId: string): Promise<CheckResult>;
   /**
    * Finds a job by our request ID, if the provider supports it. `null` means
    * the provider is certain it never received the request.
    */
   findByRequestId?(requestId: string): Promise<string | null>;
+  /** Stops a job. Only for providers that can do so without a charge. */
+  cancel?(providerJobId: string): void;
+  /** Called once a job's result is stored and the provider can forget it. */
+  release?(providerJobId: string): void;
 }

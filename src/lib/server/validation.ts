@@ -1,32 +1,75 @@
 import { createHash } from "node:crypto";
+import { KnownError } from "./errors";
 import type { JobInput } from "../jobs";
-import { findModel, MAX_PROMPT_LENGTH } from "../models";
+import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type LocalSettings, type ModelInfo } from "../models";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-export class ValidationError extends Error {}
+export class ValidationError extends KnownError {}
 
 export const isRequestId = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
 
-export function parseCreateRequest(body: unknown): { id: string; input: JobInput } {
+export function parseCreateRequest(
+  body: unknown,
+  find: (id: string) => ModelInfo | undefined = findModel,
+): { id: string; input: JobInput; modelName: string | null } {
   if (typeof body !== "object" || body === null) throw new ValidationError("Send the request as a JSON object.");
-  const { requestId, mode, model, prompt, aspectRatio } = body as Record<string, unknown>;
+  const { requestId, mode, model, prompt, aspectRatio, settings } = body as Record<string, unknown>;
   if (!isRequestId(requestId)) throw new ValidationError("The request ID is missing or malformed.");
-  if (mode !== "demo" && mode !== "live") throw new ValidationError("Choose Demo or Live mode.");
+  if (mode !== "demo" && mode !== "local" && mode !== "live") throw new ValidationError("Choose Demo, Local AI or MuAPI Cloud.");
   if (typeof prompt !== "string" || !prompt.trim()) throw new ValidationError("Write a prompt first.");
   if (prompt.trim().length > MAX_PROMPT_LENGTH) {
     throw new ValidationError(`Keep the prompt under ${MAX_PROMPT_LENGTH} characters.`);
   }
-  const info = typeof model === "string" ? findModel(model) : undefined;
+  const info = typeof model === "string" ? find(model) : undefined;
   if (!info || info.mode !== mode) throw new ValidationError("That model isn't available in this mode.");
   if (typeof aspectRatio !== "string" || !info.ratios.includes(aspectRatio)) {
     throw new ValidationError(`${info.label} doesn't support that aspect ratio.`);
   }
-  return { id: requestId, input: { mode, model: info.id, prompt: prompt.trim(), aspectRatio } };
+  const input: JobInput = { mode, model: info.id, prompt: prompt.trim(), aspectRatio };
+  if (mode === "local") input.settings = parseSettings(settings, info);
+  return { id: requestId, input, modelName: mode === "local" ? info.label : null };
+}
+
+function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): LocalSettings {
+  const { negativePrompt, steps, guidance, seed, sampler, loras } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
+  const within = (name: keyof typeof LOCAL_LIMITS, number: unknown, whole: boolean): number => {
+    const [low, high] = LOCAL_LIMITS[name];
+    if (typeof number !== "number" || !(number >= low && number <= high) || (whole && !Number.isInteger(number))) {
+      throw new ValidationError(`Choose a ${name === "steps" ? "number of steps" : name} from ${low} to ${high}.`);
+    }
+    return number;
+  };
+  if (typeof negativePrompt !== "string" || negativePrompt.length > MAX_PROMPT_LENGTH) throw new ValidationError("The list of things to avoid is too long.");
+  if (!PRESETS[variant].samplers.some((known) => known === sampler)) throw new ValidationError("That sampler doesn't work with this model.");
+  const applied = parseLoras(loras);
+  return {
+    ...(applied.length > 0 && { loras: applied }),
+    sampler: sampler as string,
+    negativePrompt: negativePrompt.trim(),
+    steps: within("steps", steps, true),
+    guidance: within("guidance", guidance, false),
+    seed: seed === null ? null : within("seed", seed, true),
+  };
+}
+
+/** The shape only. Whether the files exist and fit is checked against the library. */
+export function parseLoras(value: unknown): AppliedLora[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 100) throw new ValidationError("The list of LoRAs is malformed.");
+  const applied = (value as Partial<AppliedLora>[]).filter((each) => each?.enabled !== false);
+  if (applied.length > LORA_LIMITS.count) throw new ValidationError(`Use at most ${LORA_LIMITS.count} LoRAs at a time.`);
+  const [low, high] = LORA_LIMITS.strength;
+  const id = (number: unknown) => (Number.isSafeInteger(number) && (number as number) > 0 ? (number as number) : null);
+  return applied.map((each) => {
+    if (typeof each?.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(each.sha256) || typeof each.name !== "string") throw new ValidationError("The list of LoRAs is malformed.");
+    if (typeof each.strength !== "number" || !(each.strength >= low && each.strength <= high)) throw new ValidationError(`Choose a strength from ${low} to ${high} for ${each.name.slice(0, 80)}.`);
+    return { sha256: each.sha256, name: each.name.slice(0, 100), strength: each.strength, modelId: id(each.modelId), versionId: id(each.versionId), versionName: typeof each.versionName === "string" ? each.versionName.slice(0, 100) : null };
+  });
 }
 
 export function hashInput(input: JobInput) {
   return createHash("sha256")
-    .update(JSON.stringify([input.mode, input.model, input.prompt, input.aspectRatio]))
+    .update(JSON.stringify([input.mode, input.model, input.prompt, input.aspectRatio, ...(input.settings ? [input.settings] : [])]))
     .digest("hex");
 }

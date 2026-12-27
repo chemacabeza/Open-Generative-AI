@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { handle, jsonError } from "@/lib/server/http";
+import { findModel, localModelInfo } from "@/lib/models";
 import { getRuntime } from "@/lib/server/runtime";
 import { parseCreateRequest } from "@/lib/server/validation";
 
@@ -16,9 +17,11 @@ export function POST(request: NextRequest) {
     if (!request.headers.get("content-type")?.startsWith("application/json")) {
       return jsonError(415, "Send the request as JSON.");
     }
-    const { id, input } = parseCreateRequest(await request.json().catch(() => null));
+    const { jobs, local } = getRuntime();
+    const find = (model: string) => findModel(model) ?? local?.registry.list().filter((each) => each.id === model).map(localModelInfo)[0];
+    const { id, input, modelName } = parseCreateRequest(await request.json().catch(() => null), find);
     // Answer once the request is recorded; the submission continues on the server.
-    const { job, created } = getRuntime().jobs.create(id, input);
+    const { job, created } = jobs.create(id, input.mode === "local" && local ? local.prepare(input) : input, modelName);
     return Response.json(job, { status: created ? 201 : 200 });
   });
 }

@@ -6,7 +6,7 @@ test("a temporary status failure recovers without a second charge", async ({ pag
   muapi.plan.check = ["processing", "error", "drop", "completed"];
   await page.goto(studio.url);
   await expect(page.getByRole("radio", { name: "Demo" })).toBeChecked(); // live is never the default
-  await page.getByText("Live", { exact: true }).click();
+  await page.getByRole("form").getByText("MuAPI Cloud", { exact: true }).click();
   await page.getByLabel("Model").selectOption("Imagen 4 Fast");
   await expect(page.getByRole("radio", { name: "21:9" })).toHaveCount(0);
   await page.getByText("16:9", { exact: true }).click();
@@ -26,7 +26,7 @@ test("a temporary status failure recovers without a second charge", async ({ pag
 test("a rejected request fails clearly and never becomes a demo image", async ({ page, live: { studio, muapi } }) => {
   muapi.plan.submit = ["no-credits"];
   await page.goto(studio.url);
-  await page.getByText("Live", { exact: true }).click();
+  await page.getByRole("form").getByText("MuAPI Cloud", { exact: true }).click();
   await prompt(page).fill("a refused tile");
   await generate(page).click();
   await expect(preview(page).getByText(/enough credits/).first()).toBeVisible();
@@ -41,7 +41,7 @@ test("a rejected request fails clearly and never becomes a demo image", async ({
 test("an uncertain submission is never resent, and warns before a new charge", async ({ page, live: { studio, muapi } }) => {
   muapi.plan.submit = ["drop", "accept"];
   await page.goto(studio.url);
-  await page.getByText("Live", { exact: true }).click();
+  await page.getByRole("form").getByText("MuAPI Cloud", { exact: true }).click();
   await prompt(page).fill("a doubtful tile");
   await generate(page).click();
   await expect(page.getByRole("heading", { name: "Submission unconfirmed" })).toBeVisible();
@@ -70,7 +70,7 @@ test("an uncertain submission is never resent, and warns before a new charge", a
 test("a crash while submitting is shown as unconfirmed", async ({ page, live: { studio, muapi } }) => {
   muapi.plan.submit = ["hang"];
   await page.goto(studio.url);
-  await page.getByText("Live", { exact: true }).click();
+  await page.getByRole("form").getByText("MuAPI Cloud", { exact: true }).click();
   await prompt(page).fill("a crashed tile");
   await generate(page).click();
   await expect.poll(() => muapi.seen.submissions.length).toBe(1);
