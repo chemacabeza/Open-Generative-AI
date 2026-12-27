@@ -34,10 +34,14 @@ class Faces:
     def find(self, picture):
         """Faces from large to small, as (box in the picture, numbers that describe the face)."""
         bgr = cv2.cvtColor(np.asarray(picture), cv2.COLOR_RGB2BGR)
-        scale = min(1.0, 1024 / max(bgr.shape[:2]))
-        small = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else bgr
-        self.finder.setInputSize((small.shape[1], small.shape[0]))
-        _, found = self.finder.detect(small)
+        # The finder misses faces that fill a large picture, but sees them when the picture is small.
+        for longest in (1024, 384):
+            scale = min(1.0, longest / max(bgr.shape[:2]))
+            small = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else bgr
+            self.finder.setInputSize((small.shape[1], small.shape[0]))
+            _, found = self.finder.detect(small)
+            if found is not None:
+                break
         faces = []
         for row in found if found is not None else []:
             feature = self.reader.feature(self.reader.alignCrop(small, row)).flatten()
