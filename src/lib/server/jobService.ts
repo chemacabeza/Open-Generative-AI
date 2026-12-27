@@ -405,7 +405,7 @@ const toInput = (row: JobRow): JobInput => ({
 const extras = (row: Pick<JobRow, "extra_files">) => (row.extra_files ? (JSON.parse(row.extra_files) as { file: string; mime: string }[]) : []);
 
 /** The IDs of the files a job was given. */
-const uploadsOf = ({ cloud, settings }: Pick<JobRow, "cloud" | "settings">): string[] => {
+export const uploadsOf = ({ cloud, settings }: Pick<JobRow, "cloud" | "settings">): string[] => {
   const edit = settings ? (JSON.parse(settings) as NonNullable<JobInput["settings"]>).edit : undefined;
   return [...(cloud ? Object.values((JSON.parse(cloud) as NonNullable<JobInput["cloud"]>).files).flat() : []), ...(edit ? [edit.image, ...(edit.mask ? [edit.mask] : [])] : [])];
 };

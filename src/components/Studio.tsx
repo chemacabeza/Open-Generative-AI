@@ -391,7 +391,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
         onSettings={() => setSettingsOpen(true)}
       />
 
-      <main className="mx-auto w-full max-w-[1500px] min-w-0 px-4 pt-6 pb-28 lg:px-8 lg:pb-16">
+      <main tabIndex={-1} className="outline-none mx-auto w-full max-w-[1500px] min-w-0 px-4 pt-6 pb-28 lg:px-8 lg:pb-16">
         {message && (
           <p role="alert" className="mb-5 rounded-tile border border-clay bg-clay-wash px-4 py-3 leading-relaxed">
             {message}

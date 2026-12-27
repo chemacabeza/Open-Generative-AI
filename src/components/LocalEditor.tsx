@@ -111,6 +111,7 @@ export function LocalEditor({ input, models: all, local, device, working, known,
     context.stroke();
     last.current = to;
     setPainted(true);
+    setProblem(null);
   };
 
   /** White is made again, black stays. */
@@ -203,6 +204,7 @@ export function LocalEditor({ input, models: all, local, device, working, known,
             <label key={each} className="choice px-1 text-center leading-tight">
               <input type="radio" name="way" className="sr-only" checked={way === each} onChange={() => {
                 setWay(each);
+                setProblem(null);
                 setStrength(WAYS[each].strength);
               }} />
               {WAYS[each].label}
@@ -225,7 +227,9 @@ export function LocalEditor({ input, models: all, local, device, working, known,
           Prompt
           <textarea rows={4} maxLength={MAX_PROMPT_LENGTH} className="mt-1 block w-full resize-y rounded-tile border border-edge bg-card p-3 font-sans text-base leading-relaxed font-normal" placeholder="Describe the whole picture as it should be" value={input.prompt} onChange={({ target }) => onChange({ ...input, prompt: target.value })} />
         </label>
-        <PromptTools prompt={input.prompt} onChange={(prompt) => onChange({ ...input, prompt })} />
+        <div className="mt-3">
+          <PromptTools prompt={input.prompt} onChange={(prompt) => onChange({ ...input, prompt })} />
+        </div>
       </div>
 
       <label className="text-sm font-semibold">

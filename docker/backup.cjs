@@ -15,15 +15,17 @@ const Database = require("/app/server/node_modules/better-sqlite3");
     live.close();
     // Images are copied after the database, so every image it names is there.
     cpSync("/data/images", path.join(unfinished, "images"), { recursive: true, filter: (file) => !file.endsWith(".tmp") });
+    if (existsSync("/data/uploads")) cpSync("/data/uploads", path.join(unfinished, "uploads"), { recursive: true, filter: (file) => !file.endsWith(".part") });
     for (const file of readdirSync("/data/models")) if (file.endsWith(".json")) cpSync(path.join("/data/models", file), path.join(unfinished, "models", file));
 
     const copy = new Database(path.join(unfinished, "azulejo.db"));
     if (copy.pragma("integrity_check", { simple: true }) !== "ok") throw new Error("The copied database isn't intact.");
     const jobs = copy.prepare("SELECT count(*) AS n FROM jobs WHERE deleted_at IS NULL").get().n;
-    const files = copy.prepare("SELECT image_file FROM jobs WHERE deleted_at IS NULL AND image_file IS NOT NULL").all();
+    const files = copy.prepare("SELECT image_file, extra_files FROM jobs WHERE deleted_at IS NULL AND image_file IS NOT NULL").all()
+      .flatMap(({ image_file, extra_files }) => [image_file, ...(extra_files ? JSON.parse(extra_files).map(({ file }) => file) : [])]);
     copy.pragma("journal_mode = DELETE");
     copy.close();
-    const missing = files.filter(({ image_file }) => !existsSync(path.join(unfinished, "images", image_file)) && existsSync(path.join("/data/images", image_file)));
+    const missing = files.filter((file) => !existsSync(path.join(unfinished, "images", file)) && existsSync(path.join("/data/images", file)));
     if (missing.length > 0) throw new Error(`${missing.length} images weren't copied.`);
     renameSync(unfinished, target);
     console.log(JSON.stringify({ name, jobs, images: files.length }));

@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildRequest, tools } from "@/lib/cloud/catalog/payloads";
 import { startingValues, type CloudRequest } from "@/lib/cloud/tools";
+import { importLibrary } from "../../desktop/library";
 import { parseCloud, requestFor } from "@/lib/server/cloud";
 import { openDb, type Db } from "@/lib/server/db";
 import { JobService } from "@/lib/server/jobService";
@@ -185,6 +186,18 @@ describe("cloud jobs", () => {
     for (let at = 0; at < 3; at++) await finish();
     expect(jobs.get(job.id)?.status).toBe("unconfirmed");
     expect(muapi.seen.submissions).toHaveLength(1);
+  });
+
+  it("moves to the desktop app with every file and what it was made from", async () => {
+    muapi.plan.files = ["/files/1.mp4", "/files/2.png"];
+    const picture = await uploads.save(body(FAKE_PNG));
+    const { job, submission } = create({ tool: animated().id, values: {}, files: { [animated().media[0].key]: [picture.id] } });
+    await submission;
+    await finish();
+    const target = path.join(root, "desktop/data");
+    expect(await importLibrary(root, target)).toEqual({ entries: 1, images: 2 });
+    expect(readdirSync(path.join(target, "images")).sort()).toEqual([`${job.id}-1.png`, `${job.id}.mp4`]);
+    expect(new Uploads(target).find(picture.id)).toMatchObject({ mime: "image/png" });
   });
 
   it("reads what is left on the account", async () => expect(await readBalance(TEST_KEY, muapi.url)).toBe(42));

@@ -41,7 +41,7 @@ let log: number | null = null;
 app.setName("azulejo-studio");
 app.enableSandbox();
 app.commandLine.appendSwitch("disk-cache-dir", profile.cache);
-protocol.registerSchemesAsPrivileged([{ scheme: "azulejo", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: "azulejo", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 const importFrom = process.argv.find((argument) => argument.startsWith(IMPORT_FLAG))?.slice(IMPORT_FLAG.length);
 

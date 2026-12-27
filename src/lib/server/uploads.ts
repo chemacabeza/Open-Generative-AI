@@ -22,9 +22,10 @@ export interface Upload extends MediaInfo {
 export class Uploads {
   private readonly dir: string;
 
-  constructor(dataDir: string) {
+  /** A library that is only read isn't given a folder. */
+  constructor(dataDir: string, create = true) {
     this.dir = path.join(dataDir, "uploads");
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    if (create) mkdirSync(this.dir, { recursive: true, mode: 0o700 });
   }
 
   async save(body: ReadableStream<Uint8Array> | null): Promise<Upload> {
@@ -55,7 +56,7 @@ export class Uploads {
 
   /** Only IDs that `save` made are accepted, so a request can never name another file. */
   find(id: unknown): Upload | null {
-    if (typeof id !== "string" || !ID.test(id)) return null;
+    if (typeof id !== "string" || !ID.test(id) || !existsSync(this.dir)) return null;
     const name = readdirSync(this.dir).find((each) => FILE.exec(each)?.[1] === id);
     if (!name) return null;
     const file = path.join(this.dir, name);

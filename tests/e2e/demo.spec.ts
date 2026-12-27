@@ -152,17 +152,26 @@ test("blank and failing prompts are explained and kept", async ({ page, studio }
 
 test("works from the keyboard", async ({ page, studio }) => {
   await page.goto(studio.url);
+  const skip = page.getByRole("button", { name: "Skip the menu" });
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Settings" })).toBeFocused();
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport({ ratio: 1 });
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Settings" }).getByText("No key yet.")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Settings" })).toBeFocused();
+  await expect(settings).toBeFocused();
+  await skip.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab"); // Studio or cloud models
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Try an example" })).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
   await expect(prompt(page)).toBeFocused();
+  await page.keyboard.press("Tab"); // Improve the prompt
   await page.keyboard.press("Tab");
   await expect(page.getByRole("radio", { name: "Demo" })).toBeFocused();
   await page.keyboard.press("Tab");
@@ -170,6 +179,8 @@ test("works from the keyboard", async ({ page, studio }) => {
   await expect(page.getByRole("radio", { name: "4:3" })).toBeChecked();
   const outline = await page.locator("label", { hasText: "4:3" }).evaluate((node) => getComputedStyle(node).outlineStyle);
   expect(outline).toBe("solid");
+  await page.keyboard.press("Tab"); // Presets
+  await page.keyboard.press("Tab"); // How many
   await page.keyboard.press("Tab");
   await expect(generate(page)).toBeFocused();
   await page.keyboard.press("Enter");

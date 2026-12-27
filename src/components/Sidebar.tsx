@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element -- a local SVG needs no optimizing */
+import { useEffect, useRef } from "react";
 import { LIBRARY_LABEL, SECTION_LABEL, type Section } from "@/lib/sections";
 import type { Tab } from "./library/ModelLibrary";
 
@@ -17,6 +18,12 @@ const link = (active: boolean) =>
 
 /** Links, so that every section has an address, the back button works, and the keyboard needs nothing special. */
 export function Sidebar({ section, library, training, counts, onSettings }: Props) {
+  // On a phone the sections scroll sideways, and the open one can start out of sight.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const [row, open] = [nav.current, nav.current?.querySelector<HTMLElement>("[aria-current=page]")];
+    if (row && open) row.scrollLeft = open.offsetLeft - (row.clientWidth - open.offsetWidth) / 2;
+  }, [section]);
   const place = (name: Section) => (
     <li key={name}>
       <a href={`#/${name}`} aria-current={section === name ? "page" : undefined} className={link(section === name)}>
@@ -33,6 +40,9 @@ export function Sidebar({ section, library, training, counts, onSettings }: Prop
   );
   return (
     <header className="border-line bg-card lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:border-r">
+      <button type="button" className="btn btn-main sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10" onClick={() => document.querySelector("main")?.focus()}>
+        Skip the menu
+      </button>
       <div className="flex items-center gap-3 px-4 py-3 lg:pt-5">
         <img src="/icon.svg" alt="" width={32} height={32} />
         <h1 className="font-display text-xl font-bold">Azulejo Studio</h1>
@@ -41,7 +51,7 @@ export function Sidebar({ section, library, training, counts, onSettings }: Prop
         </button>
       </div>
       <div aria-hidden className="motif motif-strip shrink-0" />
-      <nav aria-label="Sections" className="flex gap-4 overflow-x-auto px-3 py-3 lg:flex-1 lg:flex-col lg:gap-5 lg:py-5">
+      <nav ref={nav} aria-label="Sections" className="relative flex gap-4 overflow-x-auto px-3 py-3 lg:flex-1 lg:flex-col lg:gap-5 lg:py-5">
         {group("Create", (["dashboard", "image", "editing", "video", "audio"] as const).map(place))}
         {library &&
           group(
