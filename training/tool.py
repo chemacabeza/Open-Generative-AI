@@ -257,6 +257,8 @@ def caption(words, trigger, subject):
     kept = {"smiling", "laughing", "wet", "sitting", "standing"}
     before = " ".join(word for word in (match.group(1).split() if match else []) if word in kept)
     rest = re.sub(r"^\s*'?\s*s\s+(?:face|head)\b", " close up", rest)
+    rest = re.sub(r"\bthis is (?:an? |the )?(?:image|picture|photo|portrait|close ?up) of (?:an? |the )?(?:woman|girl|lady|man|boy|person)\b", " ", rest)
+    rest = re.sub(r"\b(?:with|and) (?:an? |her |his )?(?:\w+ ){0,2}(?:breasts?|chest|cleavage)\b", " ", rest)
     rest = re.sub(r"\bthat is\b|\bwho is\b", " ", rest)
     rest = re.sub(r"\b(?:and )?posing for (?:a|the) (?:picture|photo|camera)\b|\bon (?:her|his|their) face\b", " ", rest)
     rest = re.sub(rf"\b(?:with|and|has) {FEATURE}(?: and {FEATURE})*(?= (?:and|with|in|on|at|by|is|wearing|holding|looking|smiling|sitting|standing)\b|\s*,|\s*$)", " ", rest)
