@@ -2,7 +2,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmS
 import path from "node:path";
 import { isRequestId } from "./validation";
 
-const FILE = /^([0-9a-f-]{36})\.(png|jpg|webp)$/;
+const FILE = /^([0-9a-f-]{36})(?:-([1-9]\d?))?\.(png|jpg|webp|mp4|mov|webm|m4a|wav|ogg|flac|mp3)$/;
 const STALE_TEMP_MS = 10 * 60_000;
 
 export class ImageStorage {
@@ -14,8 +14,8 @@ export class ImageStorage {
   }
 
   /** Write, flush, then rename, so a crash leaves either no file or a whole one. */
-  save(id: string, ext: string, bytes: Buffer): string {
-    const name = `${id}.${ext}`;
+  save(id: string, ext: string, bytes: Buffer, part = 0): string {
+    const name = `${id}${part ? `-${part}` : ""}.${ext}`;
     const temp = path.join(this.dir, `.${id}.${process.pid}.tmp`);
     const fd = openSync(temp, "w", 0o600);
     try {

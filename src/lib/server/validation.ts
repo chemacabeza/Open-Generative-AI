@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { KnownError } from "./errors";
+import type { CloudRequest } from "../cloud/tools";
 import type { JobInput } from "../jobs";
-import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type LocalSettings, type ModelInfo } from "../models";
+import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type LocalEdit, type LocalSettings, type ModelInfo } from "../models";
 
+const MAX_CLOUD_PROMPT = 5000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export class ValidationError extends KnownError {}
@@ -12,11 +14,19 @@ export const isRequestId = (value: unknown): value is string => typeof value ===
 export function parseCreateRequest(
   body: unknown,
   find: (id: string) => ModelInfo | undefined = findModel,
+  readCloud?: (value: unknown, prompt: string) => CloudRequest,
 ): { id: string; input: JobInput; modelName: string | null } {
   if (typeof body !== "object" || body === null) throw new ValidationError("Send the request as a JSON object.");
-  const { requestId, mode, model, prompt, aspectRatio, settings } = body as Record<string, unknown>;
+  const { requestId, mode, model, prompt, aspectRatio, settings, cloud } = body as Record<string, unknown>;
   if (!isRequestId(requestId)) throw new ValidationError("The request ID is missing or malformed.");
   if (mode !== "demo" && mode !== "local" && mode !== "live") throw new ValidationError("Choose Demo, Local AI or MuAPI Cloud.");
+  if (cloud !== undefined && cloud !== null) {
+    if (mode !== "live" || !readCloud) throw new ValidationError("Cloud models need MuAPI Cloud.");
+    if (typeof prompt !== "string" || prompt.trim().length > MAX_CLOUD_PROMPT) throw new ValidationError(`Keep the prompt under ${MAX_CLOUD_PROMPT} characters.`);
+    const request = readCloud(cloud, prompt.trim());
+    const ratio = request.values.aspect_ratio;
+    return { id: requestId, input: { mode, model: request.tool, prompt: prompt.trim(), aspectRatio: typeof ratio === "string" ? ratio : "", cloud: request }, modelName: null };
+  }
   if (typeof prompt !== "string" || !prompt.trim()) throw new ValidationError("Write a prompt first.");
   if (prompt.trim().length > MAX_PROMPT_LENGTH) {
     throw new ValidationError(`Keep the prompt under ${MAX_PROMPT_LENGTH} characters.`);
@@ -32,7 +42,7 @@ export function parseCreateRequest(
 }
 
 function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): LocalSettings {
-  const { negativePrompt, steps, guidance, seed, sampler, loras } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
+  const { negativePrompt, steps, guidance, seed, sampler, loras, edit } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
   const within = (name: keyof typeof LOCAL_LIMITS, number: unknown, whole: boolean): number => {
     const [low, high] = LOCAL_LIMITS[name];
     if (typeof number !== "number" || !(number >= low && number <= high) || (whole && !Number.isInteger(number))) {
@@ -50,7 +60,15 @@ function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): Loc
     steps: within("steps", steps, true),
     guidance: within("guidance", guidance, false),
     seed: seed === null ? null : within("seed", seed, true),
+    ...(edit !== undefined && edit !== null && { edit: parseEdit(edit, within) }),
   };
+}
+
+/** The shape only. The local library checks the pictures. */
+function parseEdit(value: unknown, within: (name: "strength", number: unknown, whole: boolean) => number): LocalEdit {
+  const { image, mask, strength } = (typeof value === "object" ? value : {}) as Partial<Record<keyof LocalEdit, unknown>>;
+  if (!isRequestId(image) || (mask !== undefined && !isRequestId(mask))) throw new ValidationError("Choose the picture to change first.");
+  return { image, ...(mask !== undefined && { mask: mask as string }), strength: within("strength", strength, false) };
 }
 
 /** The shape only. Whether the files exist and fit is checked against the library. */
@@ -70,6 +88,6 @@ export function parseLoras(value: unknown): AppliedLora[] {
 
 export function hashInput(input: JobInput) {
   return createHash("sha256")
-    .update(JSON.stringify([input.mode, input.model, input.prompt, input.aspectRatio, ...(input.settings ? [input.settings] : [])]))
+    .update(JSON.stringify([input.mode, input.model, input.prompt, input.aspectRatio, ...(input.settings ? [input.settings] : []), ...(input.cloud ? [input.cloud] : [])]))
     .digest("hex");
 }

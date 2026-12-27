@@ -1,3 +1,4 @@
+import type { CloudRequest, MediaType } from "./cloud/tools";
 import type { LocalSettings, Mode } from "./models";
 
 export type JobStatus = "submitting" | "unconfirmed" | "queued" | "processing" | "completed" | "failed" | "cancelled";
@@ -9,6 +10,8 @@ export interface JobInput {
   aspectRatio: string;
   /** Local models only. */
   settings?: LocalSettings;
+  /** Models from the cloud catalogue only. */
+  cloud?: CloudRequest;
 }
 
 export interface Provenance {
@@ -40,6 +43,10 @@ export interface JobView extends JobInput {
   /** The provider may still have this image: checking again costs nothing. */
   canRecheck: boolean;
   providerJobId: string | null;
+  /** What the result is. */
+  media: MediaType;
+  /** How many files there are, when a model made more than one. */
+  files: number;
   width: number | null;
   height: number | null;
   costCredits: number | null;

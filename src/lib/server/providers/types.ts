@@ -20,7 +20,7 @@ export type CheckResult =
   | { state: "queued" }
   | { state: "processing"; message?: string }
   | { state: "failed"; message: string }
-  | { state: "completed"; load: () => Promise<Buffer>; costCredits?: number; identify?: () => Promise<Provenance> };
+  | { state: "completed"; load: () => Promise<Buffer>; more?: (() => Promise<Buffer>)[]; costCredits?: number; identify?: () => Promise<Provenance> };
 
 export interface ImageProvider {
   submit(requestId: string, input: JobInput): Promise<{ providerJobId: string; costCredits?: number; device?: string; provenance?: Provenance }>;

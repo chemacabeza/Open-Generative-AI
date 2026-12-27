@@ -2,6 +2,9 @@ import type { JobInput } from "@/lib/jobs";
 import { EXAMPLE_PROMPT, findModel, LOCAL_LIMITS, MAX_PROMPT_LENGTH, MODE_LABEL, modelsFor, PRESETS, settingsFor, type CatalogView, type LocalLora, type LocalModel, type LocalSettings, type Mode, type ModelInfo, type Variant } from "@/lib/models";
 import { LocalStatus } from "./LocalStatus";
 import { LoraControls, loraProblem } from "./LoraControls";
+import { Count } from "./LocalEditor";
+import { Presets } from "./Presets";
+import { PromptTools } from "./PromptTools";
 
 interface Props {
   input: JobInput;
@@ -21,10 +24,13 @@ interface Props {
   busy: boolean;
   promptError: string | null;
   onChange: (input: JobInput) => void;
+  /** How many to make at once, for what costs nothing. */
+  count: number;
+  onCount: (count: number) => void;
   onGenerate: () => void;
 }
 
-export function Controls({ input, liveSetup, models: known, known: files, catalog, device, local, working, onLibrary, busy, promptError, onChange, onGenerate }: Props) {
+export function Controls({ input, liveSetup, models: known, known: files, catalog, device, local, working, onLibrary, busy, promptError, count, onCount, onChange, onGenerate }: Props) {
   const models = modelsFor(input.mode, known);
   const chosen = findModel(input.model, known);
   const ratios = chosen?.ratios ?? [];
@@ -92,6 +98,8 @@ export function Controls({ input, liveSetup, models: known, known: files, catalo
           </p>
         )}
       </div>
+
+      <PromptTools prompt={input.prompt} onChange={(prompt) => onChange({ ...input, prompt })} />
 
       <fieldset>
         <legend className="mb-1.5 text-sm font-semibold">Mode</legend>
@@ -196,11 +204,20 @@ export function Controls({ input, liveSetup, models: known, known: files, catalo
 
       {input.settings && chosen && <LocalControls variant={chosen.variant ?? "standard"} settings={input.settings} onChange={(settings) => onChange({ ...input, settings })} />}
 
+      <Presets kind="image" value={input} onUse={(saved) => {
+        const next = saved as JobInput;
+        const mode = next.mode === "live" && liveSetup !== null ? "demo" : next.mode;
+        const model = findModel(next.model, known);
+        if (model?.mode === mode && modes.includes(mode)) onChange({ ...next });
+        else onChange({ ...input, prompt: next.prompt }); // that model isn't here
+      }} />
+      {input.mode !== "live" && <Count value={count} onChange={onCount} />}
+
       {/* Fixed to the bottom of the screen on phones, so it is always within reach. */}
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper p-3 lg:static lg:border-0 lg:p-0">
         {blocked && <p className="mb-2 text-sm font-medium text-clay">Turn off or remove the LoRA that can’t be used.</p>}
         <button type="submit" disabled={busy || !chosen || blocked} className="btn btn-main min-h-12 w-full text-base">
-          {busy ? "Sending…" : input.mode === "live" ? "Generate (uses credits)" : "Generate"}
+          {busy ? "Sending…" : input.mode === "live" ? "Generate (uses credits)" : count > 1 ? `Generate ${count}` : "Generate"}
         </button>
       </div>
     </form>
@@ -211,7 +228,7 @@ export function Controls({ input, liveSetup, models: known, known: files, catalo
 export const adjust = (settings: LocalSettings | undefined, from: Variant | undefined, to: Variant = "standard"): LocalSettings =>
   settings && (from ?? "standard") === to ? settings : { ...settingsFor(to), ...(settings && { negativePrompt: settings.negativePrompt, seed: settings.seed, loras: settings.loras }) };
 
-function LocalControls({ variant, settings, onChange }: { variant: Variant; settings: LocalSettings; onChange: (settings: LocalSettings) => void }) {
+export function LocalControls({ variant, settings, onChange }: { variant: Variant; settings: LocalSettings; onChange: (settings: LocalSettings) => void }) {
   const { samplers, negative } = PRESETS[variant];
   const field = "mt-1 min-h-10 w-full rounded-tile border border-edge bg-card px-3 placeholder:text-soft invalid:border-clay";
   const number = (name: "steps" | "guidance" | "seed", label: string, step: number, placeholder?: string) => (

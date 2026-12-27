@@ -1,5 +1,5 @@
-/* eslint-disable @next/next/no-img-element -- local files, loaded lazily */
 import { isPending, type JobView } from "@/lib/jobs";
+import { Thumbnail } from "./Result";
 import { CreatedAt, ModeBadge, modelLabel, STATUS_LABEL } from "./JobDetails";
 
 interface Props {
@@ -8,16 +8,18 @@ interface Props {
   selectedId: string | null;
   onOpen: (job: JobView) => void;
   onShowMore: () => void;
+  title?: string;
+  empty?: string;
 }
 
-export function History({ jobs, total, selectedId, onOpen, onShowMore }: Props) {
+export function History({ jobs, total, selectedId, onOpen, onShowMore, title = "Recent images", empty = "Images you make are kept here, on this computer." }: Props) {
   return (
     <section aria-labelledby="history" className="mt-10">
       <h2 id="history" className="font-display text-2xl font-semibold">
-        Recent images
+        {title}
       </h2>
       {jobs.length === 0 ? (
-        <p className="mt-2 text-soft">Images you make are kept here, on this computer.</p>
+        <p className="mt-2 text-soft">{empty}</p>
       ) : (
         <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
           {jobs.map((job) => (
@@ -30,16 +32,16 @@ export function History({ jobs, total, selectedId, onOpen, onShowMore }: Props) 
               >
                 <span className="relative flex aspect-square items-center justify-center overflow-hidden rounded-tile border border-line bg-[#f1e9d8] group-hover:border-cobalt group-aria-[current=true]:outline-2 group-aria-[current=true]:outline-offset-2 group-aria-[current=true]:outline-cobalt">
                   {job.status === "completed" ? (
-                    <img src={`/api/jobs/${job.id}/image`} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                    <Thumbnail job={job} />
                   ) : isPending(job.status) ? (
                     <span aria-hidden className="motif motif-working absolute inset-0" />
                   ) : (
-                    <span className="text-sm text-soft">No image</span>
+                    <span className="text-sm text-soft">{job.media === "image" ? "No image" : "No file"}</span>
                   )}
                 </span>
-                <span className="mt-2 line-clamp-2 text-sm leading-snug font-medium break-words">{job.prompt}</span>
+                <span className="mt-2 line-clamp-2 text-sm leading-snug font-medium break-words">{job.prompt || modelLabel(job)}</span>
                 <span className="mt-1 block text-xs leading-relaxed text-soft">
-                  {modelLabel(job)}, {job.aspectRatio}
+                  {modelLabel(job)}{job.aspectRatio && `, ${job.aspectRatio}`}
                   <br />
                   <CreatedAt job={job} />
                 </span>
@@ -56,7 +58,7 @@ export function History({ jobs, total, selectedId, onOpen, onShowMore }: Props) 
       )}
       {total > jobs.length && (
         <button type="button" className="btn mt-6" onClick={onShowMore}>
-          Show older images
+          Show older {title === "Recent images" ? "images" : "entries"}
         </button>
       )}
     </section>

@@ -1,0 +1,71 @@
+/* eslint-disable @next/next/no-img-element -- a local SVG needs no optimizing */
+import { LIBRARY_LABEL, SECTION_LABEL, type Section } from "@/lib/sections";
+import type { Tab } from "./library/ModelLibrary";
+
+interface Props {
+  section: Section;
+  /** Null in the web version, which has no engine and no library. */
+  library: { open: Tab | null; onOpen: (tab: Tab) => void } | null;
+  training: boolean;
+  /** Numbers next to a name: work that is going on. */
+  counts: Partial<Record<Section | Tab, number>>;
+  onSettings: () => void;
+}
+
+const link = (active: boolean) =>
+  `flex min-h-10 items-center justify-between gap-2 rounded-tile px-3 text-sm font-medium whitespace-nowrap ${active ? "bg-cobalt text-white" : "text-ink hover:bg-wash hover:text-cobalt-deep"}`;
+
+/** Links, so that every section has an address, the back button works, and the keyboard needs nothing special. */
+export function Sidebar({ section, library, training, counts, onSettings }: Props) {
+  const place = (name: Section) => (
+    <li key={name}>
+      <a href={`#/${name}`} aria-current={section === name ? "page" : undefined} className={link(section === name)}>
+        {SECTION_LABEL[name]}
+        <Count of={counts[name]} />
+      </a>
+    </li>
+  );
+  const group = (title: string, items: React.ReactNode) => (
+    <div>
+      <h2 className="px-3 pb-1 text-xs font-semibold text-soft max-lg:hidden">{title}</h2>
+      <ul className="flex gap-1 lg:flex-col lg:gap-0.5">{items}</ul>
+    </div>
+  );
+  return (
+    <header className="border-line bg-card lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:border-r">
+      <div className="flex items-center gap-3 px-4 py-3 lg:pt-5">
+        <img src="/icon.svg" alt="" width={32} height={32} />
+        <h1 className="font-display text-xl font-bold">Azulejo Studio</h1>
+        <button type="button" className="btn ml-auto lg:hidden" onClick={onSettings} aria-label="Open settings">
+          Settings
+        </button>
+      </div>
+      <div aria-hidden className="motif motif-strip shrink-0" />
+      <nav aria-label="Sections" className="flex gap-4 overflow-x-auto px-3 py-3 lg:flex-1 lg:flex-col lg:gap-5 lg:py-5">
+        {group("Create", (["dashboard", "image", "editing", "video", "audio"] as const).map(place))}
+        {library &&
+          group(
+            "Models",
+            (Object.keys(LIBRARY_LABEL) as Tab[]).map((tab) => (
+              <li key={tab}>
+                <a href={`#/library/${tab}`} aria-current={library.open === tab ? "true" : undefined} className={link(false)} onClick={(event) => {
+                  event.preventDefault(); // it opens over the current section, which stays
+                  library.onOpen(tab);
+                }}>
+                  {LIBRARY_LABEL[tab]}
+                  <Count of={counts[tab]} />
+                </a>
+              </li>
+            )),
+          )}
+        {training && group("Train", place("training"))}
+        {group("Activity", (["queue", "history"] as const).map(place))}
+        <button type="button" className="btn mt-auto max-lg:hidden" onClick={onSettings}>
+          Settings
+        </button>
+      </nav>
+    </header>
+  );
+}
+
+const Count = ({ of }: { of: number | undefined }) => (of ? <span className="rounded-tile bg-wash px-1.5 text-xs font-semibold text-cobalt-deep">{of}</span> : null);

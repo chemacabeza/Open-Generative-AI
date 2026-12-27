@@ -4,8 +4,10 @@ import { JobService } from "./jobService";
 import { SdxlWorker } from "./hub/sdxl";
 import { LocalAi } from "./local/localAi";
 import { createDemoProvider } from "./providers/demo";
-import { createMuapiProvider } from "./providers/muapi";
+import { createMuapiProvider, readBalance } from "./providers/muapi";
+import { Presets } from "./presets";
 import { ImageStorage } from "./storage";
+import { Uploads } from "./uploads";
 
 const TICK_MS = 250;
 /** Where a scan looks for LoRAs until a folder is added. */
@@ -15,7 +17,9 @@ const MODEL_FOLDER = "/media/Shared/Azulejo-Studio/Models";
 
 interface Runtime {
   jobs: JobService;
-  live: { available: boolean };
+  live: { available: boolean; balance?: () => Promise<number | null> };
+  uploads: Uploads;
+  presets: Presets;
   /** Only the desktop app bundles the engine. */
   local: LocalAi | null;
   /** Lets submissions in progress get their answer, then closes the database. */
@@ -32,16 +36,18 @@ export function getRuntime(): Runtime {
 function start(): Runtime {
   const dataDir = path.resolve(/* turbopackIgnore: true */ process.env.AZULEJO_DATA_DIR || "data");
   const db = openDb(dataDir);
+  const uploads = new Uploads(dataDir);
   const apiKey = process.env.MUAPI_API_KEY?.trim();
   const engine = process.env.AZULEJO_ENGINE_DIR;
-  const local = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, loraFolder: process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER, modelFolder: process.env.AZULEJO_MODEL_FOLDER || MODEL_FOLDER, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
+  const local = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, loraFolder: process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER, modelFolder: process.env.AZULEJO_MODEL_FOLDER || MODEL_FOLDER, uploads, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
   const jobs = new JobService({
     db,
     storage: new ImageStorage(dataDir),
+    uploads,
     providers: {
       demo: createDemoProvider(db, Number(process.env.AZULEJO_DEMO_DELAY_MS) || 5000),
       ...(local && { local: local.engine }),
-      ...(apiKey && { live: createMuapiProvider(apiKey, process.env.MUAPI_BASE_URL || undefined) }),
+      ...(apiKey && { live: createMuapiProvider(apiKey, process.env.MUAPI_BASE_URL || undefined, uploads) }),
     },
   });
 
@@ -55,7 +61,9 @@ function start(): Runtime {
   timer.unref();
   return {
     jobs,
-    live: { available: Boolean(apiKey) },
+    live: { available: Boolean(apiKey), ...(apiKey && { balance: () => readBalance(apiKey, process.env.MUAPI_BASE_URL || undefined) }) },
+    uploads,
+    presets: new Presets(db),
     local,
     close: async () => {
       await Promise.all([jobs.submissionsSettled(), local?.close()]);

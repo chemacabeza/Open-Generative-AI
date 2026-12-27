@@ -15,6 +15,9 @@ RUN node scripts/desktop-build.mjs
 # ---------- Tests: `./run.sh test` runs the unit tests in this stage ----------
 FROM build AS test
 ENV NODE_ENV=test
+# Some tests check what happens without permission, which root always has.
+RUN mkdir -p node_modules/.vite node_modules/.vitest && chown node:node . node_modules/.vite node_modules/.vitest
+USER node
 CMD ["npm", "test"]
 
 # ---------- Runtime: Ubuntu 24.04, because the AI engine is built for it ----------

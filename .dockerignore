@@ -5,7 +5,7 @@
 !next.config.ts
 !postcss.config.mjs
 !tsconfig.json
-!vitest.config.ts
+!vitest.config.*
 !eslint.config.mjs
 !playwright.config.ts
 !playwright.desktop.config.ts

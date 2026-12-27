@@ -3,7 +3,10 @@ import { LOCAL_LIMITS, type Mode } from "../models";
 import { randomInt } from "node:crypto";
 import type { Db } from "./db";
 import { KnownError } from "./errors";
+import type { MediaType } from "../cloud/tools";
 import { inspectImage } from "./image";
+import { inspectMedia } from "./media";
+import type { Uploads } from "./uploads";
 import { CheckFailed, SubmitRejected, type ImageProvider } from "./providers/types";
 import type { ImageStorage } from "./storage";
 import { hashInput, ValidationError } from "./validation";
@@ -47,10 +50,15 @@ interface JobRow {
   model_name: string | null;
   device: string | null;
   provenance: string | null;
+  cloud: string | null;
+  media: MediaType;
+  extra_files: string | null;
 }
 
-const LEASE_MS = 120_000; // longer than any single check, including the download
+const LEASE_MS = 120_000;
+const CLOUD_LEASE_MS = 20 * 60_000; // several large videos may have to be fetched // longer than any single check, including the download
 const SUBMIT_LIMIT_MS = 90_000; // longer than any submission timeout
+const CLOUD_SUBMIT_LIMIT_MS = 30 * 60_000; // files are handed over first
 const TRACK_LIMIT_MS = 24 * 60 * 60_000;
 const MAX_BACKOFF_MS = 60_000;
 
@@ -60,6 +68,7 @@ const UNCONFIRMED =
 export interface JobServiceOptions {
   db: Db;
   storage: ImageStorage;
+  uploads?: Uploads;
   providers: Partial<Record<Mode, ImageProvider>>;
   now?: () => number;
   pid?: number;
@@ -75,6 +84,7 @@ export interface JobServiceOptions {
 export class JobService {
   private readonly db: Db;
   private readonly storage: ImageStorage;
+  private readonly uploads: Uploads | undefined;
   private readonly providers: Partial<Record<Mode, ImageProvider>>;
   private readonly now: () => number;
   private readonly pid: number;
@@ -84,6 +94,7 @@ export class JobService {
   constructor(options: JobServiceOptions) {
     this.db = options.db;
     this.storage = options.storage;
+    this.uploads = options.uploads;
     this.providers = options.providers;
     this.now = options.now ?? Date.now;
     this.pid = options.pid ?? process.pid;
@@ -94,7 +105,7 @@ export class JobService {
    * Records the request, then submits it if this call created the row.
    * `submission` settles once the provider has answered; callers need not wait.
    */
-  create(id: string, input: JobInput, modelName: string | null = null): { job: JobView; created: boolean; submission: Promise<void> } {
+  create(id: string, input: JobInput, modelName: string | null = null, media: MediaType = "image"): { job: JobView; created: boolean; submission: Promise<void> } {
     if (!this.providers[input.mode]) throw new ValidationError(`${input.mode === "local" ? "Local AI" : "MuAPI Cloud"} isn't set up on this computer.`);
     const now = this.now();
     const hash = hashInput(input);
@@ -102,10 +113,10 @@ export class JobService {
     const settings = input.settings && { ...input.settings, seed: input.settings.seed ?? randomInt(LOCAL_LIMITS.seed[1]) };
     const inserted = this.db
       .prepare(
-        `INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, owner_pid, created_at, settings, model_name)
-         VALUES (?, ?, ?, ?, ?, ?, 'submitting', ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+        `INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, owner_pid, created_at, settings, model_name, cloud, media)
+         VALUES (?, ?, ?, ?, ?, ?, 'submitting', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
       )
-      .run(id, hash, input.mode, input.model, input.prompt, input.aspectRatio, now, this.pid, now, settings ? JSON.stringify(settings) : null, modelName);
+      .run(id, hash, input.mode, input.model, input.prompt, input.aspectRatio, now, this.pid, now, settings ? JSON.stringify(settings) : null, modelName, input.cloud ? JSON.stringify(input.cloud) : null, media);
 
     const row = this.row(id)!;
     if (inserted.changes === 1) {
@@ -139,10 +150,12 @@ export class JobService {
     return { jobs: rows.map(view), total };
   }
 
-  image(id: string): { path: string; mime: string; name: string } | null {
+  /** One of the files of a finished job. Most have only the first. */
+  image(id: string, part = 0): { path: string; mime: string; name: string } | null {
     const row = this.row(id);
     if (!row?.image_file || !row.image_mime || row.deleted_at) return null;
-    return { path: this.storage.resolve(row.image_file), mime: row.image_mime, name: row.image_file };
+    const chosen = part === 0 ? { file: row.image_file, mime: row.image_mime } : extras(row)[part - 1];
+    return chosen ? { path: this.storage.resolve(chosen.file), mime: chosen.mime, name: chosen.file } : null;
   }
 
   /** Checks the provider again for a job we lost track of. Never submits. */
@@ -180,10 +193,13 @@ export class JobService {
     if (!row || row.deleted_at) return false;
     if (isPending(row.status)) throw new JobConflict("This image is still being made. Delete it once it finishes.");
     this.db
-      .prepare("UPDATE jobs SET deleted_at = ?, prompt = '', settings = NULL, provenance = NULL, message = NULL, next_check_at = NULL WHERE id = ?")
+      .prepare("UPDATE jobs SET deleted_at = ?, prompt = '', settings = NULL, cloud = NULL, provenance = NULL, message = NULL, next_check_at = NULL WHERE id = ?")
       .run(this.now(), id);
     this.db.prepare("DELETE FROM demo_jobs WHERE request_id = ?").run(id);
     if (row.image_file) this.storage.remove(row.image_file);
+    for (const { file } of extras(row)) this.storage.remove(file);
+    const still = this.uploadsInUse();
+    for (const upload of uploadsOf(row)) if (!still.has(upload)) this.uploads?.remove(upload);
     return true;
   }
 
@@ -197,18 +213,24 @@ export class JobService {
       else this.db.prepare("UPDATE jobs SET owner_pid = NULL, next_check_at = ? WHERE id = ?").run(now, row.id);
     }
     const deleted = this.db
-      .prepare("SELECT image_file FROM jobs WHERE deleted_at IS NOT NULL AND image_file IS NOT NULL")
-      .all() as { image_file: string }[];
-    for (const { image_file } of deleted) this.storage.remove(image_file);
+      .prepare("SELECT image_file, extra_files FROM jobs WHERE deleted_at IS NOT NULL AND image_file IS NOT NULL")
+      .all() as Pick<JobRow, "image_file" | "extra_files">[];
+    for (const row of deleted) for (const file of [row.image_file!, ...extras(row).map((each) => each.file)]) this.storage.remove(file);
+    this.uploads?.prune(this.uploadsInUse(), now);
     this.storage.removeStaleTemps(now);
+  }
+
+  private uploadsInUse() {
+    const rows = this.db.prepare("SELECT cloud, settings FROM jobs WHERE deleted_at IS NULL AND (cloud IS NOT NULL OR settings LIKE '%\"edit\"%')").all() as Pick<JobRow, "cloud" | "settings">[];
+    return new Set(rows.flatMap(uploadsOf));
   }
 
   /** Checks every job that is due. Safe to call from several tabs, timers or processes at once. */
   async tick(): Promise<void> {
     const now = this.now();
     const stale = this.db
-      .prepare("SELECT * FROM jobs WHERE status = 'submitting' AND created_at < ?")
-      .all(now - SUBMIT_LIMIT_MS) as JobRow[];
+      .prepare("SELECT * FROM jobs WHERE status = 'submitting' AND created_at < CASE WHEN cloud IS NULL THEN ? ELSE ? END")
+      .all(now - SUBMIT_LIMIT_MS, now - CLOUD_SUBMIT_LIMIT_MS) as JobRow[];
     for (const row of stale) this.submissionInterrupted(row);
 
     const due = this.db
@@ -258,9 +280,9 @@ export class JobService {
     const now = this.now();
     const claimed = this.db
       .prepare(
-        "UPDATE jobs SET next_check_at = ?, owner_pid = ? WHERE id = ? AND next_check_at <= ? AND deleted_at IS NULL",
+        "UPDATE jobs SET next_check_at = CASE WHEN cloud IS NULL THEN ? ELSE ? END, owner_pid = ? WHERE id = ? AND next_check_at <= ? AND deleted_at IS NULL",
       )
-      .run(now + LEASE_MS, this.pid, id, now);
+      .run(now + LEASE_MS, now + CLOUD_LEASE_MS, this.pid, id, now);
     if (claimed.changes !== 1) return;
     const row = this.row(id)!;
     try {
@@ -302,18 +324,25 @@ export class JobService {
 
     const bytes = await result.load();
     const provenance = await result.identify?.();
-    const info = inspectImage(bytes);
-    if (!info) throw new CheckFailed("The provider's file isn't a readable image.", { giveUpAfter: 4 });
+    const info = row.cloud ? inspectMedia(bytes) : inspectImage(bytes);
+    if (!info) throw new CheckFailed(row.cloud ? "The provider's file isn't one this app can show." : "The provider's file isn't a readable image.", { giveUpAfter: 4 });
+    const more = [];
+    for (const [at, load] of (result.more ?? []).entries()) {
+      const extra = await load();
+      const about = inspectMedia(extra);
+      if (!about) throw new CheckFailed("One of the provider's files isn't one this app can show.", { giveUpAfter: 4 });
+      more.push({ file: this.storage.save(row.id, about.ext, extra, at + 1), mime: about.mime });
+    }
     // The file name comes from the job ID, so repeating an interrupted save replaces the same file.
     const file = this.storage.save(row.id, info.ext, bytes);
     const kept = this.db
       .prepare(
         `UPDATE jobs SET status = 'completed', message = NULL, can_recheck = 0, owner_pid = NULL, next_check_at = NULL,
-           image_file = ?, image_mime = ?, width = ?, height = ?, cost_credits = coalesce(?, cost_credits), provenance = coalesce(?, provenance), completed_at = ?
+           image_file = ?, image_mime = ?, media = ?, extra_files = ?, width = ?, height = ?, cost_credits = coalesce(?, cost_credits), provenance = coalesce(?, provenance), completed_at = ?
          WHERE id = ? AND deleted_at IS NULL AND status <> 'cancelled'`,
       )
-      .run(file, info.mime, info.width, info.height, result.costCredits ?? null, provenance ? JSON.stringify(provenance) : null, this.now(), row.id);
-    if (kept.changes === 0) this.storage.remove(file); // canceled while it was being saved
+      .run(file, info.mime, "type" in info ? info.type : "image", more.length > 0 ? JSON.stringify(more) : null, info.width, info.height, result.costCredits ?? null, provenance ? JSON.stringify(provenance) : null, this.now(), row.id);
+    if (kept.changes === 0) for (const each of [file, ...more.map((extra) => extra.file)]) this.storage.remove(each); // canceled while it was being saved
     this.provider(row.mode).release?.(providerJobId);
   }
 
@@ -370,7 +399,16 @@ const toInput = (row: JobRow): JobInput => ({
   prompt: row.prompt,
   aspectRatio: row.aspect_ratio,
   ...(row.settings && { settings: JSON.parse(row.settings) as JobInput["settings"] }),
+  ...(row.cloud && { cloud: JSON.parse(row.cloud) as JobInput["cloud"] }),
 });
+
+const extras = (row: Pick<JobRow, "extra_files">) => (row.extra_files ? (JSON.parse(row.extra_files) as { file: string; mime: string }[]) : []);
+
+/** The IDs of the files a job was given. */
+const uploadsOf = ({ cloud, settings }: Pick<JobRow, "cloud" | "settings">): string[] => {
+  const edit = settings ? (JSON.parse(settings) as NonNullable<JobInput["settings"]>).edit : undefined;
+  return [...(cloud ? Object.values((JSON.parse(cloud) as NonNullable<JobInput["cloud"]>).files).flat() : []), ...(edit ? [edit.image, ...(edit.mask ? [edit.mask] : [])] : [])];
+};
 
 const view = (row: JobRow): JobView => ({
   ...toInput(row),
@@ -382,6 +420,8 @@ const view = (row: JobRow): JobView => ({
   message: row.message,
   canRecheck: row.can_recheck === 1,
   providerJobId: row.mode === "live" ? row.provider_job_id : null,
+  media: row.media,
+  files: row.image_file ? 1 + extras(row).length : 0,
   width: row.width,
   height: row.height,
   costCredits: row.cost_credits,

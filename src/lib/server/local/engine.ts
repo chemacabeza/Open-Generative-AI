@@ -10,6 +10,7 @@ import { inspectImage } from "../image";
 import { SubmitRejected, type CheckResult, type ImageProvider } from "../providers/types";
 import { ModelError } from "./checkpoint";
 import type { FileHashes } from "./hashes";
+import type { Uploads } from "../uploads";
 import type { LoraLibrary } from "./loras";
 import type { Entry, ModelRegistry } from "./registry";
 
@@ -53,6 +54,7 @@ export class LocalEngine implements ImageProvider {
     private readonly registry: ModelRegistry,
     private readonly hashes: FileHashes,
     private readonly loras: Pick<LoraLibrary, "resolve">,
+    private readonly uploads?: Pick<Uploads, "find">,
   ) {
     this.work = path.join(registry.folder, ".work");
     rmSync(this.work, { recursive: true, force: true }); // left by a crash
@@ -93,6 +95,10 @@ export class LocalEngine implements ImageProvider {
     const variant = model.variant ?? "standard";
     const size = sizesFor(model.family, variant)[input.aspectRatio];
     if (!size) throw new SubmitRejected("That model doesn't support this aspect ratio.");
+    const { edit } = settings;
+    const picture = edit && this.uploads?.find(edit.image);
+    const mask = edit?.mask ? this.uploads?.find(edit.mask) : null;
+    if (edit && (!picture || (edit.mask && !mask))) throw new SubmitRejected("The picture to change isn't here anymore. Choose it again.");
     const devices = await this.listDevices();
     const device = devices.find(({ id }) => id === this.registry.device) ?? (await this.automaticDevice());
 
@@ -106,6 +112,8 @@ export class LocalEngine implements ImageProvider {
       ...(tags ? ["--lora-model-dir", path.join(this.work, id, "loras")] : []),
       "-p", input.prompt + tags,
       ...(settings.negativePrompt && PRESETS[variant].negative ? ["-n", settings.negativePrompt] : []),
+      ...(picture ? ["-i", picture.path, "--strength", String(edit!.strength)] : []),
+      ...(mask ? ["--mask", mask.path] : []),
       "-W", String(size[0]),
       "-H", String(size[1]),
       "--steps", String(settings.steps),

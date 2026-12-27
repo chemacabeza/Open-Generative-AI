@@ -12,6 +12,7 @@ const config: NextConfig = {
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   devIndicators: false,
   poweredByHeader: false,
+  experimental: { proxyClientMaxBodySize: "310mb" }, // a video chosen as input passes through src/proxy.ts
   serverExternalPackages: ["better-sqlite3"],
   turbopack: { root: import.meta.dirname },
   headers: async () => [

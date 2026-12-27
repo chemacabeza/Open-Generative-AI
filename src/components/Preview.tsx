@@ -1,7 +1,7 @@
-/* eslint-disable @next/next/no-img-element -- local files, shown at full quality */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { isPending, type JobView } from "@/lib/jobs";
-import { CreatedAt, imageAlt, ModeBadge, modelLabel, STATUS_LABEL } from "./JobDetails";
+import { Result } from "./Result";
+import { CreatedAt, ModeBadge, modelLabel, STATUS_LABEL } from "./JobDetails";
 
 interface Props {
   job: JobView | null;
@@ -15,6 +15,10 @@ interface Props {
   onRetry: (job: JobView) => void;
   /** Null in the web version. */
   onOpenFolder: (() => void) | null;
+  /** Takes a finished picture to the editor. Null when nothing here can edit. */
+  onEdit: ((job: JobView, part: number) => void) | null;
+  /** What to say before there is anything. */
+  empty?: { title: string; text: string };
 }
 
 const PENDING_TEXT = {
@@ -23,13 +27,24 @@ const PENDING_TEXT = {
   processing: "Your image is being made.",
 };
 
-export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRecheck, onCancel, onRetry, onOpenFolder }: Props) {
+export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRecheck, onCancel, onRetry, onOpenFolder, onEdit, empty }: Props) {
+  const [chosen, setChosen] = useState<{ id: string; part: number } | null>(null);
+  const part = job && chosen?.id === job.id && chosen.part < job.files ? chosen.part : 0;
   const imageUrl = job && `/api/jobs/${job.id}/image`;
   return (
     <section aria-label="Preview" className="min-w-0">
       <div className="relative flex h-[min(68vh,44rem)] min-h-80 items-center justify-center overflow-hidden rounded-tile border border-line bg-[#f1e9d8] max-lg:h-[min(62vh,calc(100vw-2rem))]">
-        <Stage job={job} busy={busy} onRecheck={onRecheck} onCancel={onCancel} onRetry={onRetry} />
+        <Stage job={job} part={part} empty={empty} busy={busy} onRecheck={onRecheck} onCancel={onCancel} onRetry={onRetry} />
       </div>
+      {job && job.files > 1 && !busy && (
+        <div role="group" aria-label="Results" className="mt-2 flex flex-wrap gap-2">
+          {Array.from({ length: job.files }, (_, at) => (
+            <button key={at} type="button" aria-pressed={part === at} className={`btn ${part === at ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setChosen({ id: job.id, part: at })}>
+              {at + 1}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* One place announces changes to screen readers. */}
       <p role="status" className="sr-only">
@@ -46,12 +61,12 @@ export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRechec
         <div className="mt-3 flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
           <div className="min-w-0 flex-1 basis-80">
             <p className="max-h-24 overflow-y-auto leading-relaxed break-words" tabIndex={job.prompt.length > 300 ? 0 : undefined}>
-              {job.prompt}
+              {job.prompt || "No prompt"}
             </p>
             <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-soft">
               <ModeBadge mode={job.mode} />
               <span>{modelLabel(job)}</span>
-              <span>{job.aspectRatio}</span>
+              {job.aspectRatio && <span>{job.aspectRatio}</span>}
               {job.width && (
                 <span>
                   {job.width} × {job.height}
@@ -72,6 +87,12 @@ export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRechec
                 {job.settings.negativePrompt && `. Avoiding: ${job.settings.negativePrompt}`}
               </p>
             )}
+            {job.settings?.edit && <p className="mt-1 text-sm text-soft">Changed from a picture{job.settings.edit.mask && ", in part"}, at strength {job.settings.edit.strength}</p>}
+            {job.cloud && Object.keys(job.cloud.values).length > 0 && (
+              <p className="mt-1 text-sm break-words text-soft">
+                {Object.entries(job.cloud.values).filter(([key, value]) => key !== "aspect_ratio" && typeof value !== "object").map(([key, value]) => `${key.replaceAll("_", " ")} ${value === true ? "on" : value === false ? "off" : value}`).join(", ")}
+              </p>
+            )}
             {job.settings?.loras && (
               <p className="mt-1 text-sm break-words text-soft">
                 LoRAs: {job.settings.loras.map(({ name, versionName, strength }) => `${name}${versionName ? ` ${versionName}` : ""} at ${strength.toFixed(2)}`).join(", ")}
@@ -81,9 +102,14 @@ export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRechec
           </div>
           <div className="flex flex-wrap gap-2">
             {job.status === "completed" && (
-              <a className="btn" href={`${imageUrl}?download`} download>
+              <a className="btn" href={`${imageUrl}?download${part ? `&file=${part}` : ""}`} download>
                 Download
               </a>
+            )}
+            {onEdit && job.status === "completed" && job.media === "image" && (
+              <button type="button" className="btn" onClick={() => onEdit(job, part)}>
+                Edit this picture
+              </button>
             )}
             {onOpenFolder && (
               <button type="button" className="btn" onClick={onOpenFolder}>
@@ -136,7 +162,7 @@ function Exactly({ job: { provenance, settings } }: { job: JobView }) {
   );
 }
 
-function Stage({ job, busy, onRecheck, onCancel, onRetry }: Pick<Props, "job" | "busy" | "onRecheck" | "onCancel" | "onRetry">) {
+function Stage({ job, part, empty, busy, onRecheck, onCancel, onRetry }: Pick<Props, "job" | "empty" | "busy" | "onRecheck" | "onCancel" | "onRetry"> & { part: number }) {
   if (busy) {
     return (
       <Working title={busy === "sending" ? "Sending" : "Reconnecting"}>
@@ -148,29 +174,20 @@ function Stage({ job, busy, onRecheck, onCancel, onRetry }: Pick<Props, "job" | 
     return (
       <>
         <div aria-hidden className="motif absolute inset-0 opacity-25" />
-        <Note title="Your first image will appear here">
-          Write a prompt, or choose “Try an example”, then select Generate. Demo mode is free and works offline.
+        <Note title={empty?.title ?? "Your first image will appear here"}>
+          {empty?.text ?? "Write a prompt, or choose “Try an example”, then select Generate. Demo mode is free and works offline."}
         </Note>
       </>
     );
   }
   switch (job.status) {
     case "completed":
-      return (
-        <img
-          key={job.id}
-          src={`/api/jobs/${job.id}/image`}
-          alt={imageAlt(job)}
-          width={job.width ?? undefined}
-          height={job.height ?? undefined}
-          className="h-full w-full object-contain"
-        />
-      );
+      return <Result job={job} part={part} />;
     case "cancelled":
     case "failed":
     case "unconfirmed":
       return (
-        <Note title={job.status === "failed" ? "This image wasn’t made" : STATUS_LABEL[job.status]} tone={job.status === "cancelled" ? undefined : "problem"}>
+        <Note title={job.status === "failed" ? job.media === "image" ? "This image wasn’t made" : `This ${job.media === "video" ? "video" : "sound"} wasn’t made` : STATUS_LABEL[job.status]} tone={job.status === "cancelled" ? undefined : "problem"}>
           {job.message}
           {job.status === "unconfirmed" && !job.canRecheck && (
             <>
@@ -195,7 +212,7 @@ function Stage({ job, busy, onRecheck, onCancel, onRetry }: Pick<Props, "job" | 
       return (
         <Working title={STATUS_LABEL[job.status]}>
           <Progress message={job.message} />
-          {job.message ?? PENDING_TEXT[job.status]}{" "}
+          {job.message ?? (job.status === "processing" && job.media !== "image" ? `Your ${job.media === "video" ? "video" : "sound"} is being made.` : PENDING_TEXT[job.status])}{" "}
           {job.mode === "local" ? "Keep Azulejo Studio open until it’s done." : "You can close or reload this page."}
           {job.mode === "local" && job.status !== "submitting" && (
             <button type="button" className="btn mx-auto mt-4 flex" onClick={() => onCancel(job)}>

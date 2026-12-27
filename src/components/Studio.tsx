@@ -1,24 +1,45 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element -- a local SVG needs no optimizing */
-
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isPending, type JobInput, type JobList, type JobView } from "@/lib/jobs";
 import { findModel, isActive, localModelInfo, LORA_LIMITS, MODELS, modelsFor, settingsFor, type AppliedLora, type CatalogView, type LocalModel, type LocalState } from "@/lib/models";
 import { addToOutbox, readOutbox, removeFromOutbox, type Outgoing } from "@/lib/outbox";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
+import { isMaking, KINDS, SECTION_LABEL, sectionOf, type Making } from "@/lib/sections";
+import { CloudForm, type CloudDraft } from "./CloudForm";
 import { adjust, Controls } from "./Controls";
+import { Dashboard } from "./Dashboard";
 import { History } from "./History";
 import { ModelLibrary, type Tab } from "./library/ModelLibrary";
+import { LocalEditor } from "./LocalEditor";
 import { Preview } from "./Preview";
+import { Queue } from "./Queue";
 import { Settings } from "./Settings";
+import { Sidebar } from "./Sidebar";
 import { useJobs } from "./useJobs";
+import { replaceRoute, useRoute } from "./useRoute";
 
 const DEFAULT_INPUT: JobInput = { mode: "demo", model: modelsFor("demo")[0].id, prompt: "", aspectRatio: "1:1" };
 
 // How often to look for a request before concluding the server never got it.
 const LOOKUPS = 5;
 const LOOKUP_DELAY_MS = 700;
+
+const EMPTY: Partial<Record<Making, { title: string; text: string }>> = {
+  editing: { title: "Your changed picture will appear here", text: "Choose a picture and describe the result you want." },
+  video: { title: "Your first video will appear here", text: "Choose a model and describe the video. Every video uses MuAPI credits." },
+  audio: { title: "Your first sound will appear here", text: "Choose a model for music, speech or sound. Every one uses MuAPI credits." },
+};
+
+/** Batches differ by seed. A chosen seed is the first of them. */
+const nth = (input: JobInput, at: number): JobInput => (at === 0 || !input.settings || input.settings.seed === null ? input : { ...input, settings: { ...input.settings, seed: (input.settings.seed + at) % 4294967296 } });
+
+const withoutEdit = (input: JobInput): JobInput => {
+  if (!input.settings?.edit) return input;
+  const settings = { ...input.settings };
+  delete settings.edit;
+  return { ...input, settings };
+};
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -31,11 +52,13 @@ const firstChoice = ({ models, selected }: LocalState) =>
 interface Props {
   initial: JobList;
   liveSetup: string | null;
+  /** True in a browser, where the desktop app's own windows and folders can't be opened. */
+  inBrowser: boolean;
   /** Null in the web version, which has no engine. */
   initialLocal: LocalState | null;
 }
 
-export function Studio({ initial, liveSetup, initialLocal }: Props) {
+export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
   const { jobs, total, offline, put, drop, refresh, showMore } = useJobs(initial);
   const [local, setLocal] = useState(initialLocal);
   const [catalog, setCatalog] = useState<CatalogView | null>(null);
@@ -46,6 +69,11 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
     const ready = initialLocal && firstChoice(initialLocal);
     return ready ? localInput(ready) : DEFAULT_INPUT;
   });
+  const { section, id: routed } = useRoute();
+  const [drafts, setDrafts] = useState<Partial<Record<Making, CloudDraft>>>({});
+  const [inCloud, setInCloud] = useState<Partial<Record<Making, boolean>>>({});
+  const [toEdit, setToEdit] = useState<string | null>(null);
+  const [count, setCount] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState<"sending" | "recovering" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -58,7 +86,9 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
   const models = useMemo(() => [...MODELS, ...(local?.models ?? []).map(localModelInfo)], [local]);
   const device = local && (local.devices.find(({ id }) => id === local.device)?.name ?? local.automatic);
 
-  const selected = jobs.find((job) => job.id === selectedId) ?? jobs[0] ?? null;
+  const making = isMaking(section) ? section : null;
+  const mine = useMemo(() => (making ? jobs.filter((job) => sectionOf(job) === making) : []), [jobs, making]);
+  const selected = mine.find((job) => job.id === routed) ?? mine.find((job) => job.id === selectedId) ?? mine[0] ?? null;
 
   const accept = useCallback(
     (job: JobView) => {
@@ -66,6 +96,7 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
       put(job);
       setSelectedId(job.id);
       setNotice(null);
+      replaceRoute(sectionOf(job));
     },
     [put],
   );
@@ -99,7 +130,9 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
     const settle = async (outgoing: Outgoing[]) => {
       if (sending.current || outgoing.length === 0) return;
       sending.current = true;
-      setInput(outgoing[outgoing.length - 1].input);
+      const last = outgoing[outgoing.length - 1].input;
+      if (last.cloud) setDrafts((now) => ({ ...now, [sectionOf(last)]: { ...last.cloud, prompt: last.prompt } }));
+      else setInput(withoutEdit(last));
       for (const { requestId } of outgoing) await reconcile(requestId);
       sending.current = false;
       setBusy(null);
@@ -107,13 +140,22 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
     void settle(readOutbox());
   }, [reconcile]);
 
-  const send = async (input: JobInput) => {
+  const send = async (input: JobInput, times = 1) => {
     if (sending.current) return;
     sending.current = true;
     setBusy("sending");
     setNotice(null);
     preview.current?.scrollIntoView({ block: "nearest" });
+    try {
+      // One after the other, each under its own ID. The first that isn't accepted ends the batch.
+      for (let at = 0; at < times; at++) if (!(await sendOne(nth(input, at)))) break;
+    } finally {
+      sending.current = false;
+      setBusy(null);
+    }
+  };
 
+  const sendOne = async (input: JobInput): Promise<boolean> => {
     const requestId = crypto.randomUUID();
     try {
       addToOutbox({ requestId, input }); // before the network call
@@ -123,18 +165,19 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
         body: JSON.stringify({ requestId, ...input }),
       }).catch(() => null);
 
-      if (response?.ok) accept((await response.json()) as JobView);
-      else if (response && response.status < 500) {
+      if (response?.ok) {
+        accept((await response.json()) as JobView);
+        return true;
+      }
+      if (response && response.status < 500) {
         removeFromOutbox(requestId);
         const { error } = (await response.json().catch(() => ({}))) as { error?: string };
         setNotice(error ?? "The studio couldn’t accept this request. Nothing was charged.");
       } else await reconcile(requestId);
     } catch {
       await reconcile(requestId);
-    } finally {
-      sending.current = false;
-      setBusy(null);
     }
+    return false;
   };
 
   const generate = () => {
@@ -144,20 +187,39 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
       document.getElementById("prompt")?.focus();
       return;
     }
+    make(input, input.mode === "live" ? 1 : count);
+  };
+
+  /** Every way of making something ends here, so none can skip the warning. */
+  const make = (input: JobInput, times: number) => {
+    if (sending.current) return;
     if (input.mode === "live" && jobs.some((job) => job.mode === "live" && job.status === "unconfirmed")) {
       setConfirmation({
         title: "You could be charged twice",
         body: "An earlier cloud request is still unconfirmed and may already have been charged. Generating now starts a new, separate request that can also be charged.",
         action: "Generate anyway",
         risky: true,
-        onConfirm: () => void send(input),
+        onConfirm: () => void send(input, times),
       });
       return;
     }
-    void send(input);
+    void send(input, times);
   };
 
   const reuse = (job: JobView) => {
+    const place = sectionOf(job);
+    if (job.cloud) {
+      setDrafts((now) => ({ ...now, [place]: { ...job.cloud!, prompt: job.prompt } }));
+      setInCloud((now) => ({ ...now, [place]: true }));
+      replaceRoute(place);
+      setSelectedId(job.id);
+      setNotice(liveSetup === null ? "Settings copied. Generate will use credits." : "Settings copied. MuAPI Cloud isn’t set up, so it can’t be made again now.");
+      return;
+    }
+    if (job.settings?.edit) {
+      setInCloud((now) => ({ ...now, editing: false }));
+      setToEdit(`/api/uploads/${job.settings.edit.image}`);
+    }
     // A model that was removed and added again is still the same file.
     const file = local?.models.find(({ id }) => id === job.model) ?? local?.models.find(({ sha256 }) => sha256 !== null && sha256 === job.provenance?.sha256);
     const model = job.mode === "local" ? (file?.id ?? "") : job.model;
@@ -170,7 +232,7 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
     ];
     setInput(
       usable
-        ? { mode: job.mode, model, prompt: job.prompt, aspectRatio: job.aspectRatio, settings: job.settings }
+        ? withoutEdit({ mode: job.mode, model, prompt: job.prompt, aspectRatio: job.aspectRatio, settings: job.settings })
         : { ...DEFAULT_INPUT, prompt: job.prompt },
     );
     setPromptError(null);
@@ -292,6 +354,18 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
     return () => clearInterval(timer);
   }, [following, changeLocal]);
 
+  /** The last model used here, or the first that is ready. */
+  const editInput = (): JobInput => {
+    const ready = local && firstChoice(local);
+    return input.mode === "local" || !ready ? input : { ...localInput(ready), prompt: input.prompt };
+  };
+  const editPicture = (job: JobView, part: number) => {
+    setToEdit(`/api/jobs/${job.id}/image${part ? `?file=${part}` : ""}`);
+    setInCloud((now) => ({ ...now, editing: false }));
+    if (local) setInput({ ...editInput(), prompt: job.prompt.slice(0, 2000) });
+    window.location.hash = "#/editing";
+  };
+
   const openImages = async () => {
     const response = await fetch("/desktop/open-images", { method: "POST" }).catch(() => null);
     if (!response?.ok) setNotice("The image folder couldn’t be opened. Try again.");
@@ -299,70 +373,119 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
 
   const message = notice ?? (offline ? "The studio server isn’t answering. Trying to reconnect." : null);
 
-  return (
-    <>
-      <header>
-        <div className="mx-auto flex max-w-[1500px] items-center gap-3 px-4 py-3 lg:px-8">
-          <img src="/icon.svg" alt="" width={32} height={32} />
-          <h1 className="font-display text-xl font-bold">Azulejo Studio</h1>
-          <button type="button" className="btn ml-auto" onClick={() => setSettingsOpen(true)}>
-            Settings
-          </button>
-        </div>
-        <div aria-hidden className="motif motif-strip" />
-      </header>
+  const pending = (section: Making) => jobs.filter((job) => isPending(job.status) && sectionOf(job) === section).length;
+  const cloud = making !== null && (making === "video" || making === "audio" || (making === "editing" && !local) || inCloud[making] === true);
+  const open = (job: JobView) => {
+    setSelectedId(job.id);
+    replaceRoute(sectionOf(job));
+    preview.current?.scrollIntoView({ block: "nearest" });
+  };
 
-      <main className="mx-auto max-w-[1500px] px-4 pt-6 pb-28 lg:px-8 lg:pb-16">
+  return (
+    <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <Sidebar
+        section={section}
+        library={local && { open: tab, onOpen: setTab }}
+        training={false}
+        counts={{ image: pending("image"), editing: pending("editing"), video: pending("video"), audio: pending("audio"), queue: jobs.filter((job) => isPending(job.status)).length, downloads: local?.downloads.filter(isActive).length }}
+        onSettings={() => setSettingsOpen(true)}
+      />
+
+      <main className="mx-auto w-full max-w-[1500px] min-w-0 px-4 pt-6 pb-28 lg:px-8 lg:pb-16">
         {message && (
           <p role="alert" className="mb-5 rounded-tile border border-clay bg-clay-wash px-4 py-3 leading-relaxed">
             {message}
           </p>
         )}
-        <div className="grid gap-8 lg:grid-cols-[21rem_minmax(0,1fr)]">
-          <Controls
-            input={input}
-            liveSetup={liveSetup}
-            models={models}
-            device={device}
-            local={local?.models.find(({ id }) => id === input.model)}
-            working={jobs.some((job) => job.mode === "local" && isPending(job.status))}
-            known={local?.loras ?? []}
-            catalog={catalog}
-            onLibrary={setTab}
-            busy={busy !== null}
-            promptError={promptError}
-            onChange={(next) => {
-              setInput(next);
-              setPromptError(null);
-              if (next.mode === "local" && next.model && next.model !== input.model) remember(next.model);
-            }}
-            onGenerate={generate}
-          />
-          <div ref={preview} className="min-w-0 scroll-mt-4 scroll-mb-24 lg:scroll-mb-4">
-            <Preview
-              job={selected}
-              busy={busy}
-              copied={selected !== null && copiedId === selected.id}
-              onCopy={copy}
-              onReuse={reuse}
-              onDelete={askToDelete}
-              onRecheck={recheck}
-              onCancel={cancel}
-              onRetry={retry}
-              onOpenFolder={local ? openImages : null}
+        {section === "dashboard" && <Dashboard jobs={jobs} total={total} local={local} device={device} liveSetup={liveSetup} />}
+        {section === "queue" && <Queue jobs={jobs} onCancel={cancel} onRecheck={recheck} />}
+        {section === "history" && <History jobs={jobs} total={total} selectedId={null} title="History" empty="Everything you make is kept here, on this computer." onOpen={open} onShowMore={showMore} />}
+        {making && (
+          <>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-2xl font-semibold">{SECTION_LABEL[making]}</h2>
+              {(making === "image" || (making === "editing" && local)) && (
+                <div role="group" aria-label="Where to make it" className="flex">
+                  {[false, true].map((each) => (
+                    <button key={String(each)} type="button" aria-pressed={cloud === each} className={`btn ${cloud === each ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setInCloud((now) => ({ ...now, [making]: each }))}>
+                      {each ? "All cloud models" : making === "image" ? "Studio" : "On this computer"}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="grid gap-8 lg:grid-cols-[21rem_minmax(0,1fr)]">
+              {cloud ? (
+                <CloudForm key={making} kinds={KINDS[making]} draft={drafts[making] ?? null} liveSetup={liveSetup} busy={busy !== null} onDraft={(draft) => setDrafts((now) => ({ ...now, [making]: draft }))} onGenerate={make} />
+              ) : making === "editing" && local ? (
+                <LocalEditor
+                  input={editInput()}
+                  models={models}
+                  device={device ?? ""}
+                  local={local.models.find(({ id }) => id === editInput().model)}
+                  working={jobs.some((job) => job.mode === "local" && isPending(job.status))}
+                  known={local.loras}
+                  catalog={catalog}
+                  start={toEdit}
+                  busy={busy !== null}
+                  onChange={(next) => {
+                    setInput(next);
+                    if (next.model && next.model !== input.model) remember(next.model);
+                  }}
+                  onLibrary={setTab}
+                  onGenerate={make}
+                />
+              ) : (
+                <Controls
+                  input={input}
+                  liveSetup={liveSetup}
+                  models={models}
+                  device={device}
+                  local={local?.models.find(({ id }) => id === input.model)}
+                  working={jobs.some((job) => job.mode === "local" && isPending(job.status))}
+                  known={local?.loras ?? []}
+                  catalog={catalog}
+                  onLibrary={setTab}
+                  busy={busy !== null}
+                  promptError={promptError}
+                  count={count}
+                  onCount={setCount}
+                  onChange={(next) => {
+                    setInput(next);
+                    setPromptError(null);
+                    if (next.mode === "local" && next.model && next.model !== input.model) remember(next.model);
+                  }}
+                  onGenerate={generate}
+                />
+              )}
+              <div ref={preview} className="min-w-0 scroll-mt-4 scroll-mb-24 lg:scroll-mb-4">
+                <Preview
+                  job={selected}
+                  busy={busy}
+                  copied={selected !== null && copiedId === selected.id}
+                  onCopy={copy}
+                  onReuse={reuse}
+                  onDelete={askToDelete}
+                  onRecheck={recheck}
+                  onCancel={cancel}
+                  onRetry={retry}
+                  onOpenFolder={local && !inBrowser ? openImages : null}
+                  onEdit={local ? editPicture : null}
+                  empty={EMPTY[making]}
+                />
+              </div>
+            </div>
+            <History
+              jobs={mine}
+              total={making === "image" ? total - (jobs.length - mine.length) : mine.length}
+              selectedId={selected?.id ?? null}
+              title={making === "video" ? "Recent videos" : making === "audio" ? "Recent sounds" : "Recent images"}
+              empty={making === "video" || making === "audio" ? "What you make is kept here, on this computer." : undefined}
+              onOpen={open}
+              onShowMore={showMore}
             />
-          </div>
-        </div>
-        <History
-          jobs={jobs}
-          total={total}
-          selectedId={selected?.id ?? null}
-          onOpen={(job) => {
-            setSelectedId(job.id);
-            preview.current?.scrollIntoView({ block: "nearest" });
-          }}
-          onShowMore={showMore}
-        />
+          </>
+        )}
       </main>
 
       {settingsOpen && (
@@ -395,6 +518,6 @@ export function Studio({ initial, liveSetup, initialLocal }: Props) {
         />
       )}
       {confirmation && <ConfirmDialog request={confirmation} onClose={() => setConfirmation(null)} />}
-    </>
+    </div>
   );
 }

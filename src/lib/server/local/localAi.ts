@@ -3,6 +3,7 @@ import { accessSync, constants, createReadStream, existsSync, realpathSync, stat
 import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { sizesFor } from "../../models";
 import type { AppliedLora, CatalogView, DownloadPlan, Folder, ImportOffer, InstallItem, InstallPlan, LocalState, ModelSource, CatalogModel, CatalogRequest, HubCatalogView } from "../../models";
 import { batchBlock } from "../../batch";
 import type { JobInput } from "../../jobs";
@@ -22,6 +23,7 @@ import { FileHashes } from "./hashes";
 import { LoraPreferences } from "./loraPrefs";
 import { LoraLibrary } from "./loras";
 import { ModelRegistry, type Destination } from "./registry";
+import type { Uploads } from "../uploads";
 import { ModelScan, checkFolder, suggestFolders } from "./scan";
 import { FolderWatch } from "./watch";
 
@@ -36,6 +38,7 @@ interface Options {
   loraFolder?: string | null;
   /** Suggested for checkpoints until the user chooses a folder. */
   modelFolder?: string;
+  uploads?: Uploads;
   /** Has the bundled worker for SDXL. */
   worker?: SdxlWorker;
   free?: (folder: string) => number;
@@ -71,6 +74,7 @@ export class LocalAi {
   private suggested: CatalogView["suggested"] = [];
   private readonly hashes: FileHashes;
   private readonly home: string;
+  private readonly uploads: Uploads | undefined;
   private readonly loraFolder: string | null;
   private readonly modelFolder: string;
   private readonly worker: SdxlWorker;
@@ -80,7 +84,7 @@ export class LocalAi {
   constructor(
     dataDir: string,
     engineFolder: string,
-    { token = null, hub, civitaiKey = null, civitai, home = homedir(), loraFolder = null, modelFolder = path.join(dataDir, "models"), worker = new SdxlWorker(null), free, retryMs }: Options = {},
+    { token = null, hub, civitaiKey = null, civitai, home = homedir(), loraFolder = null, modelFolder = path.join(dataDir, "models"), worker = new SdxlWorker(null), uploads, free, retryMs }: Options = {},
   ) {
     this.home = home;
     this.loraFolder = loraFolder;
@@ -89,7 +93,8 @@ export class LocalAi {
     this.registry = new ModelRegistry(path.join(dataDir, "models"));
     this.hashes = new FileHashes(this.registry.folder);
     this.loras = new LoraLibrary(this.registry.folder, this.hashes);
-    this.engine = new LocalEngine(engineFolder, this.registry, this.hashes, this.loras);
+    this.engine = new LocalEngine(engineFolder, this.registry, this.hashes, this.loras, uploads);
+    this.uploads = uploads;
     this.loraPrefs = new LoraPreferences(this.registry.folder);
     this.scan = new ModelScan(this.registry, home, loraFolder, modelFolder);
     this.watch = new FolderWatch(
@@ -160,9 +165,23 @@ export class LocalAi {
   /** Checks a local request against what is really here, and names its adapters. */
   prepare(input: JobInput): JobInput {
     if (LORA_TAG.test(input.prompt)) throw new ModelError(LORA_TAG_PROBLEM);
+    if (input.settings?.edit) this.checkEdit(input);
     const loras = input.settings?.loras;
     if (!input.settings || !loras) return input;
     return { ...input, settings: { ...input.settings, loras: this.checkLoras(input.model, loras) } };
+  }
+
+  /** The engine would stretch a picture of another size, so it has to fit exactly. */
+  private checkEdit({ model, aspectRatio, settings }: JobInput) {
+    const { family, variant } = this.registry.resolve(model);
+    if (family === "flux") throw new ModelError("Changing a picture needs a Stable Diffusion model. Choose another one.");
+    const [width, height] = sizesFor(family, variant ?? "standard")[aspectRatio];
+    const { image, mask } = settings!.edit!;
+    for (const [id, what] of [[image, "picture"], ...(mask ? [[mask, "mask"]] : [])]) {
+      const file = this.uploads?.find(id);
+      if (file?.type !== "image") throw new ModelError(`The ${what} isn't here anymore. Choose it again.`);
+      if (file.width !== width || file.height !== height) throw new ModelError(`The ${what} must be ${width} × ${height} pixels for this model.`);
+    }
   }
 
   /** The same adapters with their published names, if every file is unchanged and fits the model. */

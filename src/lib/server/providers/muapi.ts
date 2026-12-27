@@ -1,4 +1,7 @@
-import { downloadImage } from "./download";
+import { readFile } from "node:fs/promises";
+import { requestFor } from "../cloud";
+import type { Uploads } from "../uploads";
+import { downloadImage, LARGE } from "./download";
 import { CheckFailed, SubmitRejected, SubmitUncertain, type ImageProvider } from "./types";
 
 /*
@@ -14,6 +17,7 @@ import { CheckFailed, SubmitRejected, SubmitUncertain, type ImageProvider } from
 export const MUAPI_URL = "https://api.muapi.ai";
 
 const SUBMIT_TIMEOUT_MS = 60_000;
+const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 const CHECK_TIMEOUT_MS = 20_000;
 const PROVIDER_ID = /^[\w.:-]{1,200}$/;
 
@@ -22,7 +26,7 @@ const NEVER_SENT = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREA
 
 type Json = Record<string, unknown>;
 
-export function createMuapiProvider(apiKey: string, baseUrl = MUAPI_URL): ImageProvider {
+export function createMuapiProvider(apiKey: string, baseUrl = MUAPI_URL, uploads?: Uploads): ImageProvider {
   const base = new URL(baseUrl);
   const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname);
   if (base.protocol !== "https:" && !loopback) throw new Error("MUAPI_BASE_URL must use HTTPS");
@@ -37,16 +41,36 @@ export function createMuapiProvider(apiKey: string, baseUrl = MUAPI_URL): ImageP
       signal: AbortSignal.timeout(timeout),
     });
 
+  /** Hands over the chosen files. Making them available there starts nothing and costs nothing. */
+  const hand = async (ids: readonly string[]) => {
+    const links = new Map<string, string>();
+    for (const id of ids) {
+      if (links.has(id)) continue;
+      const file = uploads?.find(id);
+      if (!file) throw new SubmitRejected("A chosen file isn't here anymore, so nothing was sent. Choose it again.");
+      const form = new FormData();
+      form.set("file", new Blob([new Uint8Array(await readFile(file.path))], { type: file.mime }), `input.${file.ext}`); // never the user's own file name
+      const response = await fetch(new URL("/api/v1/upload_file", base), { method: "POST", headers: { "x-api-key": apiKey }, body: form, redirect: "error", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }).catch(() => null);
+      const data = response && (await readJson(response));
+      if (!response?.ok) throw new SubmitRejected(response ? `MuAPI didn't take a chosen file, so nothing was started or charged${explain(data)}` : "A chosen file couldn't be sent to MuAPI, so nothing was started or charged.");
+      const link = data?.url ?? data?.file_url ?? (data?.data as Json | undefined)?.url;
+      if (typeof link !== "string" || !/^https:\/\//.test(link) && !loopback) throw new SubmitRejected("MuAPI gave no usable address for a chosen file, so nothing was started or charged.");
+      links.set(id, link);
+    }
+    return links;
+  };
+
   const explain = (data: Json | null) => providerMessage(data, apiKey);
 
   return {
     async submit(_requestId, input) {
+      const { cloud } = input;
+      const { endpoint, payload } = cloud
+        ? requestFor(cloud, input.prompt, await hand(Object.values(cloud.files).flat()))
+        : { endpoint: input.model, payload: { prompt: input.prompt, aspect_ratio: input.aspectRatio } };
       let response: Response;
       try {
-        response = await request(`/api/v1/${input.model}`, SUBMIT_TIMEOUT_MS, {
-          prompt: input.prompt,
-          aspect_ratio: input.aspectRatio,
-        });
+        response = await request(`/api/v1/${endpoint}`, SUBMIT_TIMEOUT_MS, payload);
       } catch (error) {
         if (NEVER_SENT.has(errorCode(error))) {
           throw new SubmitRejected("MuAPI couldn't be reached, so the request was never sent. Nothing was charged.");
@@ -96,17 +120,36 @@ export function createMuapiProvider(apiKey: string, baseUrl = MUAPI_URL): ImageP
       if (status === "processing") return { state: "processing" };
       if (status !== "completed") throw new CheckFailed("MuAPI sent an answer the studio doesn't understand.");
 
-      const output = Array.isArray(data?.outputs) ? data.outputs[0] : undefined;
-      if (typeof output !== "string") {
+      const [output, ...others] = resultLinks(data!);
+      if (output === undefined) {
         throw new CheckFailed("MuAPI finished the image but sent no download link.", { giveUpAfter: 4 });
       }
       return {
         state: "completed",
         costCredits: credits(data),
-        load: () => downloadImage(output, loopback ? base.origin : null),
+        load: () => downloadImage(output, loopback ? base.origin : null, LARGE),
+        more: others.map((link) => () => downloadImage(link, loopback ? base.origin : null, LARGE)),
       };
     },
   };
+}
+
+const MAX_RESULTS = 20;
+
+/** Most models answer with a list of links. Some name them differently, or wrap each one. */
+function resultLinks(data: Json): string[] {
+  const wrapped = data.output as Json | undefined;
+  const found = [data.outputs, data.images, wrapped?.images, wrapped?.url, data.url].find((each) => (Array.isArray(each) ? each.length > 0 : typeof each === "string"));
+  const links = (Array.isArray(found) ? found : [found]).map((each) => (typeof each === "string" ? each : (each as Json | undefined)?.url));
+  return [...new Set(links.filter((each): each is string => typeof each === "string" && each !== ""))].slice(0, MAX_RESULTS);
+}
+
+/** Credits left on the account, or null if MuAPI doesn't say. */
+export async function readBalance(apiKey: string, baseUrl = MUAPI_URL): Promise<number | null> {
+  const response = await fetch(new URL("/api/v1/account/balance", baseUrl), { headers: { "x-api-key": apiKey }, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) }).catch(() => null);
+  const data = response?.ok ? await readJson(response) : null;
+  const found = Number(data?.balance ?? data?.credits ?? NaN);
+  return Number.isFinite(found) ? found : null;
 }
 
 function rejection(status: number, detail: string) {

@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -60,6 +60,9 @@ export function openDb(dataDir: string): Db {
     if (version < 2) db.exec("ALTER TABLE jobs ADD COLUMN settings TEXT; ALTER TABLE jobs ADD COLUMN model_name TEXT; ALTER TABLE jobs ADD COLUMN device TEXT;");
     // Version 3 records which model file made an image.
     if (version < 3) db.exec("ALTER TABLE jobs ADD COLUMN provenance TEXT;");
+    // Version 4 added cloud models with files and settings of their own, and results that aren't one image.
+    // Only new columns: every earlier entry keeps its values and stays an image.
+    if (version < 4) db.exec("ALTER TABLE jobs ADD COLUMN cloud TEXT; ALTER TABLE jobs ADD COLUMN media TEXT NOT NULL DEFAULT 'image'; ALTER TABLE jobs ADD COLUMN extra_files TEXT; CREATE TABLE presets (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, created_at INTEGER NOT NULL);");
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }).immediate();
   return db;

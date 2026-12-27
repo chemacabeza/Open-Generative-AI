@@ -4,6 +4,8 @@ import { CheckFailed } from "./types";
 
 const MAX_BYTES = 50 * 1024 * 1024;
 const TIMEOUT_MS = 60_000;
+/** For videos and sounds. Still shorter than the time a check may take. */
+export const LARGE = { bytes: 600 * 1024 * 1024, timeout: 240_000 };
 const MAX_REDIRECTS = 3;
 
 const PRIVATE = new BlockList();
@@ -40,8 +42,8 @@ async function assertAllowed(url: URL, trustedOrigin: string | null) {
 }
 
 /** Downloads a provider's output. The API key is never sent here. */
-export async function downloadImage(link: string, trustedOrigin: string | null): Promise<Buffer> {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+export async function downloadImage(link: string, trustedOrigin: string | null, limit = { bytes: MAX_BYTES, timeout: TIMEOUT_MS }): Promise<Buffer> {
+  const signal = AbortSignal.timeout(limit.timeout);
   let url: URL;
   try {
     url = new URL(link);
@@ -68,7 +70,7 @@ export async function downloadImage(link: string, trustedOrigin: string | null):
       let size = 0;
       for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
         size += chunk.length;
-        if (size > MAX_BYTES) throw refused("file is too large");
+        if (size > limit.bytes) throw refused("file is too large");
         chunks.push(chunk);
       }
       return Buffer.concat(chunks);
