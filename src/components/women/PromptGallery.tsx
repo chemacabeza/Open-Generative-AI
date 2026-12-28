@@ -81,7 +81,7 @@ export function PromptGallery({ cards, progress, act, women, selected, chosen, b
     const hers = each.profile !== null ? women.find(({ id }) => id === each.woman?.id) : undefined;
     return (
       <li key={each.key} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-card transition duration-200 hover:border-cobalt">
-        <div className="relative aspect-[3/4] overflow-hidden bg-mat">
+        <div className={`relative overflow-hidden bg-mat ${each.picture || each.profile === null ? "aspect-[3/4]" : "aspect-[4/3]"}`}>
           <button type="button" aria-label={each.picture ? `Full screen: ${each.title}` : `Details: ${each.title}`} className={`group size-full ${each.picture ? "cursor-zoom-in" : ""}`} onClick={() => (each.picture ? setFull(each.key) : setOpen(each.key))}>
             {each.picture ? <img src={each.picture} alt={`${each.title}${each.analysis ? `: ${each.analysis.clothing || each.analysis.shot}` : ""}`} loading="lazy" decoding="async" className="size-full object-cover object-top transition duration-300 motion-safe:group-hover:scale-105" /> : preset ? <Scene id={preset.drawing} /> : each.profile !== null ? (
               <span className="flex size-full flex-col items-center justify-center gap-3 bg-linear-to-b from-wash to-card px-4 text-center">
