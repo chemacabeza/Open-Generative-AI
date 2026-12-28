@@ -13,7 +13,8 @@
 - A dark appearance, chosen in Settings or taken from the system.
 - Batches of up to 4, named presets, prompt help, reference files, and results with several files.
 - Women Studio, at `/women-studio`: choose a portrait and press Generate Image. The LoRA, its strength and trigger words, the model, the prompt and all settings are filled in. With 18 styles, clothes, places, random looks, favorites and settings remembered for each woman, and new ones from a LoRA here, a file or Civitai.
+- Image Prompt Gallery, inside Women Studio: your published photographs with a prompt for each. Original Civitai prompts stay as they are; for the others, a vision model in Ollama on this computer writes a suggested one, marked as such. “Use This Look” takes everything over to any woman, and shows the reference beside the result. With eight professional presets, filters, favorites and your own templates.
 - Local images wait for enough free graphics memory, and say what they are waiting for.
-- The database is now version 6. See [MIGRATION.md](MIGRATION.md).
+- The database is now version 7. See [MIGRATION.md](MIGRATION.md).
 - Docker: `./run.sh`, on port 4311, with training in a separate optional container, and commands for models, backups and starting after sign-in. See [README-DOCKER.md](README-DOCKER.md).
 - The desktop's web library import and the Docker backup include videos, sounds and chosen files.

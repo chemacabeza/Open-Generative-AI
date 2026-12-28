@@ -118,11 +118,11 @@ check_storage() {
 
 make_folders() {
   local name
-  for name in data images config cache downloads backups run; do mkdir -p -- "$STORAGE/Docker/$name"; done
+  for name in data images config cache downloads backups run vision; do mkdir -p -- "$STORAGE/Docker/$name"; done
   mkdir -p -- "$STORAGE/LoRA-Training"
   # Private pictures and links: nobody else on this computer may look.
   mkdir -p -m 700 -- "$STORAGE/Google-Photos"
-  chmod 700 -- "$STORAGE/Docker/config" "$STORAGE/Docker/data" "$STORAGE/Docker/backups" "$STORAGE/Docker/run"
+  chmod 700 -- "$STORAGE/Docker/config" "$STORAGE/Docker/data" "$STORAGE/Docker/backups" "$STORAGE/Docker/run" "$STORAGE/Docker/vision"
   local keys="$STORAGE/Docker/config/keys.env"
   if [[ ! -e "$keys" ]]; then
     ( umask 077; cat > "$keys" <<'KEYS'
@@ -190,6 +190,20 @@ if not same:
     os.replace(target + ".new", target)
 PY
 }
+
+# ---------- Vision model ----------
+# The Image Prompt Gallery asks a model in Ollama. Ollama stays closed to the network: a small program passes on what
+# the container asks through a socket file. Without Ollama the gallery works too, only without suggested prompts.
+vision_pid() { local pid; pid="$(cat "$STORAGE/Docker/vision/bridge.pid" 2>/dev/null)" || return 1; [[ "$pid" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -qF "docker/vision-bridge.py $STORAGE/Docker/vision/ollama.sock" && echo "$pid"; }
+vision() {
+  if vision_pid >/dev/null; then return 0; fi
+  curl --silent --fail --max-time 3 http://127.0.0.1:11434/api/version >/dev/null || { info "Ollama isn't running, so the Image Prompt Gallery can't suggest prompts. Everything else works."; return 0; }
+  setsid python3 -I "$ROOT/docker/vision-bridge.py" "$STORAGE/Docker/vision/ollama.sock" </dev/null >/dev/null 2>&1 9>&- &
+  echo $! > "$STORAGE/Docker/vision/bridge.pid"
+  for _ in $(seq 20); do [[ -S "$STORAGE/Docker/vision/ollama.sock" ]] && break; sleep 0.1; done
+  if vision_pid >/dev/null; then ok "Vision models of this computer connected"; else warn "The vision model couldn't be connected. Everything else works."; fi
+}
+vision_stop() { local pid; if pid="$(vision_pid)"; then kill "$pid" 2>/dev/null || true; fi; rm -f -- "$STORAGE/Docker/vision/bridge.pid"; }
 
 # Sets GPU_NAME, or GPU_PROBLEM with the exact reason.
 detect_gpu() {
@@ -347,6 +361,7 @@ start() {
   if (( TRAINING )) && [[ "$MODE" != gpu ]]; then warn "The training service needs the NVIDIA card, so it stays off."; quiet docker stop "$TRAINER" 2>/dev/null || true; TRAINING=0; fi
   local services=("$SERVICE"); if (( TRAINING )); then services+=(trainer); fi
   retire_preview
+  vision
   # One fixed project and container name: starting again changes nothing, or replaces it.
   compose up -d --no-build --remove-orphans "${services[@]}" || { show_logs; die "The container couldn't start." "The reason is in the output above." "Check the setup with: $ROOT/run.sh doctor"; }
   remember_mode
@@ -396,6 +411,7 @@ stop() {
   info "Stopping. Unfinished downloads and trainings are kept. Resume them in the studio."
   compose stop "$SERVICE" # first, because it has a running training saved
   if [[ "$(state "$TRAINER")" == running* ]]; then quiet docker stop --time 100 "$TRAINER"; fi
+  [[ "$(state "$PREVIEW")" == running* ]] || vision_stop
   ok "Stopped. Your images, history and models are kept."
 }
 
@@ -638,6 +654,8 @@ Azulejo Studio in Docker
   ./run.sh photos FILE      add the Google Photos links in a text file, and open it
   ./run.sh photos-status    what is in that library, without showing the links
 
+  ./run.sh vision           connect the vision models of Ollama, for the Image Prompt Gallery
+
   ./run.sh preview          run this version separately on port 4312, without touching the main studio
   ./run.sh preview-stop     stop that copy; the next update of the main studio takes over its library
 
@@ -787,6 +805,7 @@ preview() {
   if [[ "$(state "$PREVIEW")" != running* ]]; then
     [[ -z "$(ss -Hltn "sport = :$PREVIEW_PORT")" ]] || die "Port $PREVIEW_PORT is already used by another program." "See which one: ss -ltnp 'sport = :$PREVIEW_PORT'"
   fi
+  vision
   info "Building the separate copy. The main studio keeps running."
   preview_compose build --quiet || die "The copy couldn't be built." "The reason is in the output above. The main studio wasn't touched."
   preview_compose up -d --no-build || die "The copy couldn't start." "The main studio wasn't touched."
@@ -820,6 +839,18 @@ db = sqlite3.connect(sys.argv[1]); db.row_factory = sqlite3.Row
 rows = [dict(row) for row in db.execute("SELECT * FROM women")] if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'women'").fetchone() else []
 if rows:
     with open(os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file: json.dump(rows, file)
+PY
+  fi
+  # Its Image Prompt Gallery: what the vision model saw, and the user's own prompts, hearts and templates.
+  if [[ -f "$home/data/azulejo.db" && ! -e "$STORAGE/Docker/data/prompts.json" ]]; then
+    python3 -I - "$home/data/azulejo.db" "$STORAGE/Docker/data/prompts.json" <<'PY' || info "The prompts made in the copy couldn't be read. They stay in $home/data"
+import json, os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1]); db.row_factory = sqlite3.Row
+if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'image_prompts'").fetchone():
+    found = {table: [dict(row) for row in db.execute(f"SELECT * FROM {table}")] for table in ("image_prompts", "prompt_notes", "prompt_templates")}
+    found["running"] = db.execute("SELECT 1 FROM prompt_settings WHERE key = 'running' AND value = '1'").fetchone() is not None
+    if any(found.values()):
+        with open(os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file: json.dump(found, file)
 PY
   fi
   if [[ -d "$home/Previews/_covers" ]]; then mkdir -p -- "$STORAGE/LoRAs/Previews/_covers"; cp -rn -- "$home/Previews/_covers/." "$STORAGE/LoRAs/Previews/_covers/"; fi
@@ -924,6 +955,7 @@ main() {
     images) images "${2:-}" ;;
     photos) photos "${2:-}" ;;
     photos-status) photos_status || exit 1 ;;
+    vision) prepare; vision; if vision_pid >/dev/null; then ok "The Image Prompt Gallery can use the vision models in Ollama"; else exit 1; fi ;;
     preview) preview ;;
     preview-stop) preview_stop ;;
     launcher) launcher ;;

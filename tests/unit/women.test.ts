@@ -118,12 +118,12 @@ describe("the database", () => {
       const columns = (db: Db) => (db.prepare("SELECT name FROM pragma_table_info('jobs')").all() as { name: string }[]).map(({ name }) => name).sort();
       const fresh = openDb(path.join(root, "new"));
       const wanted = columns(fresh);
-      expect(wanted).toEqual(expect.arrayContaining(["woman", "look"]));
+      expect(wanted).toEqual(expect.arrayContaining(["woman", "look", "reference"]));
       fresh.close();
 
       // As version 5 left it, with an entry, a preset and an album.
       const old = openDb(path.join(root, "old"));
-      old.exec("DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; PRAGMA user_version = 5;");
+      old.exec("DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; PRAGMA user_version = 5;");
       old.prepare("INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, created_at, image_file, settings) VALUES ('a', 'h', 'local', 'm', 'old one', '2:3', 'completed', 1, 1, 'a.png', '{\"steps\":20}')").run();
       old.prepare("INSERT INTO presets (id, kind, name, value, created_at) VALUES ('p', 'image', 'mine', '{}', 1)").run();
       old.prepare("INSERT INTO photo_albums (id, url, added_at) VALUES ('x', 'https://photos.example/x', 1)").run();
@@ -131,9 +131,9 @@ describe("the database", () => {
       old.close();
       for (let time = 0; time < 3; time++) {
         const db = openDb(path.join(root, "old"));
-        expect(db.pragma("user_version", { simple: true })).toBe(6);
+        expect(db.pragma("user_version", { simple: true })).toBe(7);
         expect(columns(db)).toEqual(wanted);
-        expect(db.prepare("SELECT * FROM jobs").all()).toEqual([{ ...before, woman: null, look: null }]);
+        expect(db.prepare("SELECT * FROM jobs").all()).toEqual([{ ...before, woman: null, look: null, reference: null }]);
         expect(db.prepare("SELECT (SELECT count(*) FROM presets) + (SELECT count(*) FROM photo_albums) AS n").get()).toEqual({ n: 2 });
         expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
         if (time === 0) db.prepare("INSERT INTO women (id, favorite, added_at) VALUES ('civitai-1', 1, 1)").run();

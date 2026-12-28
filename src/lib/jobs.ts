@@ -1,6 +1,6 @@
 import type { CloudRequest, MediaType } from "./cloud/tools";
 import type { LocalSettings, Mode } from "./models";
-import type { Look } from "./women";
+import type { Look, Reference } from "./women";
 
 export type JobStatus = "submitting" | "unconfirmed" | "queued" | "processing" | "completed" | "failed" | "cancelled";
 
@@ -14,7 +14,7 @@ export interface JobInput {
   /** Models from the cloud catalogue only. */
   cloud?: CloudRequest;
   /** Whom it shows and with which choices, when it was made in Women Studio. */
-  woman?: { id: string; look: Look };
+  woman?: { id: string; look: Look; /** The photograph or preset it was made after. */ reference?: Reference };
 }
 
 export interface Provenance {

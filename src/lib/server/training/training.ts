@@ -378,6 +378,11 @@ export class Training {
     return null;
   }
 
+  /** Training, or between two trainings: the graphics card isn't free for anything that takes long. */
+  busy(): boolean {
+    return this.stores().some((store) => (store === this.store && this.owned ? this.jobs : store.jobs()).some(({ status }) => isTrainingActive(status) && status !== "paused"));
+  }
+
   /** What other parts of the studio show about datasets. */
   datasets() {
     return this.store.ids().map((id) => { const { images, approved } = this.store.read(id); return { id, images: images.length, approved }; });

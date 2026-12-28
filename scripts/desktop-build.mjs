@@ -43,8 +43,12 @@ cpSync(path.join(standalone, dist), path.join(server, dist), { recursive: true, 
 cpSync(path.join(standalone, "node_modules"), path.join(server, "node_modules"), { recursive: true, dereference: true });
 cpSync(path.join(root, dist, "static"), path.join(server, dist, "static"), { recursive: true });
 cpSync(path.join(root, "public"), path.join(server, "public"), { recursive: true });
-rmSync(path.join(server, "node_modules/@img"), { recursive: true, force: true });
-rmSync(path.join(server, "node_modules/sharp"), { recursive: true, force: true });
+// Makes pictures smaller before the vision model reads them. Only this machine's build of it is needed.
+for (const name of ["sharp", "@img/colour", `@img/sharp-linux-${process.arch}`, `@img/sharp-libvips-linux-${process.arch}`, "detect-libc", "semver"]) {
+  const from = path.join(root, "node_modules", name);
+  if (existsSync(from)) cpSync(from, path.join(server, "node_modules", name), { recursive: true, dereference: true });
+}
+for (const name of readdirSync(path.join(server, "node_modules/@img"))) if (!["colour", `sharp-linux-${process.arch}`, `sharp-libvips-linux-${process.arch}`].includes(name)) rmSync(path.join(server, "node_modules/@img", name), { recursive: true });
 
 // Next.js only warns when it can't copy something, for example because another build runs. A page would then fail in the app.
 const built = path.join(server, dist, "server");

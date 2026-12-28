@@ -30,6 +30,7 @@ services:
       AZULEJO_TRAINED_FOLDER: ${AZULEJO_STORAGE}/LoRA-Training # what the main studio trained, only to read
       AZULEJO_IMAGES_FOLDER: ${AZULEJO_STORAGE}/Docker/preview/data/images
       AZULEJO_PHOTOS_FOLDER: ${AZULEJO_STORAGE}/Google-Photos
+      AZULEJO_VISION: ${AZULEJO_STORAGE}/Docker/vision/ollama.sock
       TZ: ${TZ:-UTC}
     volumes:
       - { type: bind, source: "${AZULEJO_STORAGE}/Models", target: "${AZULEJO_STORAGE}/Models", read_only: true, bind: { create_host_path: false } }
@@ -40,6 +41,7 @@ services:
       - { type: bind, source: "${AZULEJO_STORAGE}/Google-Photos", target: "${AZULEJO_STORAGE}/Google-Photos", bind: { create_host_path: false } }
       - { type: bind, source: "${AZULEJO_STORAGE}/Docker/preview/data", target: /data, bind: { create_host_path: false } }
       - { type: bind, source: "${AZULEJO_STORAGE}/Docker/preview/cache", target: /cache, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE}/Docker/vision", target: "${AZULEJO_STORAGE}/Docker/vision", bind: { create_host_path: false } }
     healthcheck:
       test: ["CMD", "/app/docker/healthcheck.sh"]
       interval: 10s

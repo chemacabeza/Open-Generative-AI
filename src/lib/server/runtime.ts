@@ -11,6 +11,9 @@ import { Previews } from "./previews/previews";
 import { ImageStorage } from "./storage";
 import { Training } from "./training/training";
 import { Uploads } from "./uploads";
+import { Prompts } from "./prompts/prompts";
+import { Vision } from "./prompts/vision";
+import { readGpu } from "./local/gpu";
 import { Women } from "./women/women";
 
 const TICK_MS = 250;
@@ -35,6 +38,8 @@ interface Runtime {
   photos: Photos;
   /** Women Studio. It needs the engine. */
   women: Women | null;
+  /** Its Image Prompt Gallery. */
+  prompts: Prompts | null;
   /** Lets submissions in progress get their answer, then closes the database. */
   close: () => Promise<void>;
 }
@@ -96,6 +101,21 @@ function start(): Runtime {
   const trainingTimer = setInterval(() => void training.tick(), 1000);
   trainingTimer.unref();
 
+  const women = local && new Women({ db, local, previews, training, jobs, images: process.env.AZULEJO_IMAGES_FOLDER || path.join(dataDir, "images"), handover: path.join(dataDir, "women.json") });
+  const separate = process.env.AZULEJO_REQUIRE_GPU === "separate"; // the main studio decides what the graphics card does
+  const prompts = women && new Prompts({
+    db,
+    previews,
+    women: () => women.view().women,
+    vision: new Vision(process.env.AZULEJO_VISION || "http://127.0.0.1:11434"),
+    model: process.env.AZULEJO_VISION_MODEL || undefined,
+    busy: () => (separate || training.busy() ? "training" : jobs.waitingLocally() ? "picture" : null),
+    gpu: () => readGpu(),
+    handover: path.join(dataDir, "prompts.json"),
+  });
+  const promptsTimer = setInterval(() => void prompts?.tick(), 1000);
+  promptsTimer.unref();
+
   // The server follows pending jobs by itself, so images are saved even with no page open.
   jobs.recover();
   const timer = setInterval(() => {
@@ -113,12 +133,14 @@ function start(): Runtime {
     training,
     previews,
     photos,
-    women: local && new Women({ db, local, previews, training, jobs, images: process.env.AZULEJO_IMAGES_FOLDER || path.join(dataDir, "images"), handover: path.join(dataDir, "women.json") }),
+    women,
+    prompts,
     close: async () => {
       clearInterval(trainingTimer);
       clearInterval(previewTimer);
       clearInterval(photosTimer);
-      await Promise.all([jobs.submissionsSettled(), training.close(), previews.close(), photos.close(), local?.close()]);
+      clearInterval(promptsTimer);
+      await Promise.all([jobs.submissionsSettled(), training.close(), previews.close(), photos.close(), prompts?.close(), local?.close()]);
       clearInterval(timer);
       db.close();
     },

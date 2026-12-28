@@ -1,7 +1,9 @@
+/* eslint-disable @next/next/no-img-element -- the user's own pictures */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isPending, type JobInput, type JobView } from "@/lib/jobs";
 import type { LocalModel, LocalState } from "@/lib/models";
-import { AUTO_LOOK, change, CHOICE_LABEL, CHOICES, configure, describeLook, NEW_PREFS, randomLocation, randomOutfit, randomStyle, requestFor, surprise, type Candidate, type Choice, type Look, type StyleId, type Woman, type WomanPrefs } from "@/lib/women";
+import { applyLook, type PromptCard } from "@/lib/prompts";
+import { AUTO_LOOK, change, CHOICE_LABEL, CHOICES, configure, describeLook, forWoman, NEW_PREFS, randomLocation, randomOutfit, randomStyle, requestFor, surprise, type Candidate, type Choice, type Look, type Reference, type Scene, type StyleId, type Woman, type WomanPrefs } from "@/lib/women";
 import type { Confirmation } from "../ConfirmDialog";
 import { Gallery } from "../library/Gallery";
 import { FIELD } from "../library/shared";
@@ -12,12 +14,16 @@ import { AddWoman } from "./AddWoman";
 import { Advanced } from "./Advanced";
 import { EditWoman } from "./EditWoman";
 import { Portrait, Portraits } from "./Portraits";
+import { CHANGE_LABEL, PromptGallery, type Change } from "./PromptGallery";
 import { imageOf, Stage } from "./Stage";
 import { StyleCards } from "./StyleCards";
+import { usePrompts } from "./usePrompts";
 import { useHistory, useWomen } from "./useWomen";
 
 const LAST = "azulejo.woman";
 const NO_MODELS: LocalModel[] = [];
+const PART: Record<Choice, keyof Scene> = { clothing: "clothing", location: "location", expression: "expression", pose: "pose", camera: "camera", lighting: "lighting" };
+const keyOf = (reference: Reference) => ("image" in reference ? `photo-${reference.image}` : "preset" in reference ? `preset-${reference.preset}` : `template-${reference.template}`);
 
 interface Props {
   local: LocalState | null;
@@ -52,7 +58,11 @@ export function WomenStudio(props: Props) {
   // What was changed here counts at once. The server hears about it a moment later.
   const [edited, setEdited] = useState<Record<string, WomanPrefs>>({});
   const unsaved = useRef(new Map<string, WomanPrefs>());
-  const [open, setOpen] = useState<{ kind: "add"; start: Candidate | null } | { kind: "edit" | "gallery"; id: string } | { kind: "folder" } | null>(null);
+  const [open, setOpen] = useState<{ kind: "add"; start: Candidate | null } | { kind: "edit" | "gallery"; id: string } | { kind: "folder" } | { kind: "change"; what: Change } | { kind: "template" } | null>(null);
+  const [tab, setTab] = useState<"studio" | "gallery">("studio");
+  const { cards, progress, act: actPrompts } = usePrompts(setNotice, tab === "gallery");
+  // What a woman had before a look replaced it.
+  const [undo, setUndo] = useState<{ id: string; prefs: WomanPrefs } | null>(null);
 
   const women = useMemo(() => state?.women ?? [], [state]);
   const woman = women.find(({ id }) => id === chosen) ?? women.find(({ favorite }) => favorite) ?? women[0] ?? null;
@@ -109,6 +119,29 @@ export function WomenStudio(props: Props) {
     onGenerate(requestFor(who, wanted, setup), times);
   };
 
+  const wear = (card: PromptCard, who: Woman): WomanPrefs => {
+    const words = (configure(who, NEW_PREFS, models)?.lora ?? who.loras[0])?.words ?? [];
+    const next = applyLook(card, words);
+    setUndo({ id: who.id, prefs: prefsOf(who) });
+    select(who);
+    write(who.id, next);
+    setTab("studio");
+    window.scrollTo({ top: 0 });
+    return next;
+  };
+  /** The same photograph once more, with other chances. */
+  const again = ({ mode, model, prompt, aspectRatio, settings, woman: shownWoman }: JobView, times: number) => {
+    if (busy || !settings) return;
+    setShown(null);
+    onGenerate({ mode, model, prompt, aspectRatio, settings: { ...settings, seed: null }, woman: shownWoman }, times);
+  };
+  const pictureOf = (reference: Reference | null | undefined, own?: string) => {
+    if (!reference) return null;
+    const card = cards?.find(({ key }) => key === keyOf(reference));
+    // A preset may show the very photograph that is on the stage.
+    return card?.picture && card.picture !== own ? { src: card.picture, label: card.title } : null;
+  };
+
   if (!local) return <p className="rounded-2xl bg-wash p-6 leading-relaxed">Women Studio makes its pictures with Local AI, which is part of the desktop app and of the Docker version.</p>;
   if (!state) return <p role="status" className="p-6 text-soft">{notice ?? "Looking for the women in your LoRA library."}</p>;
 
@@ -120,6 +153,7 @@ export function WomenStudio(props: Props) {
   const saved = woman?.looks.some((look) => describeLook(look) === describeLook(prefs.look)) ?? false;
   const editing = open?.kind === "edit" || open?.kind === "gallery" ? women.find(({ id }) => id === open.id) : undefined;
   const button = "btn rounded-xl px-2";
+  const source = prefs.reference && cards?.find(({ key }) => key === keyOf(prefs.reference!));
 
   return (
     <div>
@@ -135,7 +169,18 @@ export function WomenStudio(props: Props) {
           </p>
         )}
       </div>
+      <div role="tablist" aria-label="Women Studio" className="mb-5 inline-flex max-w-full gap-1 rounded-2xl border border-line bg-card p-1">
+        {([["studio", "Studio"], ["gallery", "Image Prompt Gallery"]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={`min-h-10 rounded-xl px-4 font-semibold transition ${tab === id ? "bg-cobalt text-on-cobalt" : "text-soft hover:bg-wash hover:text-cobalt"}`} onClick={() => setTab(id)}>{label}</button>)}
+      </div>
       {notice && <p role="alert" className="mb-4 rounded-xl border border-clay bg-clay-wash px-4 py-3">{notice}</p>}
+      {tab === "gallery" ? (
+        <PromptGallery
+          cards={cards} progress={progress} act={actPrompts} women={women} selected={woman} blocked={blocked} onConfirm={props.onConfirm}
+          onUse={wear}
+          onSimilar={(card, who) => generate(who, { ...wear(card, who), seed: null })}
+          onChange={(card, who, what) => (wear(card, who), setTimeout(() => setOpen({ kind: "change", what })))}
+        />
+      ) : (
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[20rem_minmax(0,1fr)_21rem]">
         <div className="min-w-0 xl:sticky xl:top-4 xl:h-[calc(100vh-2rem)] xl:*:h-full">
           <Portraits
@@ -160,7 +205,7 @@ export function WomenStudio(props: Props) {
         {woman ? (
           <>
             <Stage
-              woman={woman} job={job} jobs={photographs} total={total} busy={busy}
+              woman={woman} job={job} jobs={photographs} total={total} busy={busy} reference={pictureOf(job ? job.woman?.reference : prefs.reference, job ? imageOf(job) : undefined)}
               onShow={setShown} onMore={more} onCancel={props.onCancel} onRetry={props.onRetry} onRecheck={props.onRecheck}
               actions={(fullScreen) => (
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -168,6 +213,8 @@ export function WomenStudio(props: Props) {
                     <>
                       <a className={button} href={`${imageOf(job)}?download`} download>Download Image</a>
                       <button type="button" className={button} onClick={fullScreen}>Full Screen</button>
+                      <button type="button" className={button} disabled={blocked} onClick={() => again(job, 1)}>Generate Similar</button>
+                      <button type="button" className={button} disabled={blocked} onClick={() => again(job, 4)}>Generate 4 Variations</button>
                       <button type="button" className={button} onClick={() => void act("cover", { id: woman.id, job: job.id })}>Use as cover</button>
                     </>
                   )}
@@ -186,6 +233,17 @@ export function WomenStudio(props: Props) {
                     <p className="truncate text-sm text-soft">{describeLook(prefs.look)}</p>
                   </div>
                 </div>
+                {prefs.reference && (
+                  <div aria-label="Look in use" role="group" className="flex items-center gap-3 rounded-xl bg-wash p-2.5">
+                    {source?.picture && <img src={source.picture} alt="" className="h-20 w-15 shrink-0 rounded-lg object-cover object-top" />}
+                    <div className="min-w-0 text-sm leading-snug">
+                      <p className="font-semibold">Look: {source?.title ?? "a photograph"}</p>
+                      <p className="text-soft">Every setting below comes from it.</p>
+                      <button type="button" className="mt-1 mr-3 font-medium text-cobalt underline underline-offset-4" onClick={() => write(woman.id, { ...NEW_PREFS })}>Stop using it</button>
+                      {undo?.id === woman.id && <button type="button" className="mt-1 font-medium text-cobalt underline underline-offset-4" onClick={() => (write(woman.id, undo.prefs), setUndo(null))}>Undo</button>}
+                    </div>
+                  </div>
+                )}
                 <button type="button" className="btn btn-main min-h-14 rounded-xl text-lg" disabled={blocked || cannot !== null} onClick={() => generate(woman, prefs)}>{busy ? "Sending…" : "Generate Image"}</button>
                 {cannot && <p className="-mt-1 text-sm leading-relaxed text-clay">{cannot}</p>}
                 <div className="grid grid-cols-2 gap-2">
@@ -197,6 +255,9 @@ export function WomenStudio(props: Props) {
 
               <div className="grid grid-cols-1 gap-4 rounded-2xl border border-line bg-card p-4">
                 <div className="grid grid-cols-2 gap-2">
+                  <button type="button" className={`${button} col-span-2`} onClick={() => setTab("gallery")}>Choose a look from a photograph</button>
+                  {(Object.keys(CHANGE_LABEL) as Change[]).map((what) => <button key={what} type="button" className={button} onClick={() => setOpen({ kind: "change", what })}>{CHANGE_LABEL[what]}</button>)}
+                  <button type="button" className={button} disabled={!setup} onClick={() => setOpen({ kind: "template" })}>Save as Template</button>
                   <button type="button" className={`${button} col-span-2 border-cobalt text-cobalt`} onClick={() => dress(surprise(prefs.look))}>Surprise Me</button>
                   <button type="button" className={button} onClick={() => dress(randomOutfit(prefs.look))}>Random Outfit</button>
                   <button type="button" className={button} onClick={() => dress(randomLocation(prefs.look))}>Random Location</button>
@@ -209,7 +270,7 @@ export function WomenStudio(props: Props) {
                     <label key={choice} className="text-sm font-semibold">
                       {CHOICE_LABEL[choice]}
                       <select aria-label={CHOICE_LABEL[choice]} className={`${FIELD} mt-1 rounded-xl font-normal`} value={prefs.look[choice]} onChange={({ target }) => dress({ ...prefs.look, [choice]: target.value })}>
-                        <option value="auto">Automatic</option>
+                        <option value="auto">{prefs.scene?.[PART[choice]] ? "From the photograph" : "Automatic"}</option>
                         {Object.entries(CHOICES[choice]).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
                       </select>
                     </label>
@@ -240,6 +301,7 @@ export function WomenStudio(props: Props) {
           <p className="rounded-2xl bg-wash p-6 leading-relaxed xl:col-span-2">Nobody is here yet. Use “Add Another Woman” to begin with one of your LoRAs. LoRAs whose Civitai pages describe a fictional woman appear by themselves, once their pictures are imported.</p>
         )}
       </div>
+      )}
 
       {open?.kind === "add" && <AddWoman candidates={state.candidates} start={open.start} pictures={pictures} actFor={actFor} onAdded={(id) => (setOpen(null), localStorage.setItem(LAST, id), setChosen(id), setShown(null))} onClose={() => setOpen(null)} />}
       {open?.kind === "edit" && editing && (
@@ -258,6 +320,55 @@ export function WomenStudio(props: Props) {
           onPrompt={props.onPrompt} onReference={props.onReference} onDataset={props.onDataset} onClose={() => setOpen(null)}
         />
       )}
+      {open?.kind === "change" && woman && (
+        <Dialog wide={open.what === "woman"} title={CHANGE_LABEL[open.what]} onClose={() => setOpen(null)}>
+          {(close) => open.what === "woman" ? (
+            <>
+              <p className="mt-2 text-sm text-soft">The clothes, pose, place, light and style stay. Her own LoRA and trigger words are used.</p>
+              <ul aria-label="Women to choose from" className="mt-3 grid max-h-[60vh] grid-cols-3 gap-3 overflow-y-auto p-1 sm:grid-cols-5">
+                {women.filter(({ id }) => id !== woman.id).map((each) => (
+                  <li key={each.id}>
+                    <button type="button" className="block w-full overflow-hidden rounded-xl border border-line transition hover:border-cobalt" onClick={() => {
+                      const theirs = configure(each, NEW_PREFS, models)?.lora ?? each.loras[0];
+                      setUndo({ id: each.id, prefs: prefsOf(each) });
+                      write(each.id, forWoman(prefs, words, theirs?.words ?? []));
+                      select(each);
+                      close();
+                    }}>
+                      <Portrait woman={each} className="aspect-[3/4] w-full" />
+                      <span className="block truncate p-2 text-sm font-medium">{each.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <Options choice={open.what} look={prefs.look} own={prefs.scene?.[open.what] || null} onChoose={(look) => (dress(look), close())} />
+          )}
+        </Dialog>
+      )}
+      {open?.kind === "template" && woman && setup && (
+        <Dialog title="Save as Template" onClose={() => setOpen(null)}>
+          {(close) => (
+            <form className="mt-3 grid gap-3" onSubmit={(event) => {
+              event.preventDefault();
+              const starts = setup.lora.words.join(", ");
+              const { steps, guidance, sampler, negativePrompt } = setup.settings;
+              void actPrompts("save", {
+                name: new FormData(event.currentTarget).get("name"),
+                value: { prompt: starts && setup.prompt.startsWith(starts) ? setup.prompt.slice(starts.length).replace(/^[\s,]+/, "") : setup.prompt, negative: negativePrompt, scene: prefs.scene, look: prefs.look, settings: { ratio: setup.ratio, steps, guidance, sampler, seed: prefs.seed }, kinds: source?.kinds ?? {}, woman: woman.id, from: prefs.reference },
+              }).then((done) => done && close());
+            }}>
+              <label className="text-sm font-semibold">Name<input name="name" autoFocus required maxLength={80} className={`${FIELD} mt-1 rounded-xl font-normal`} defaultValue={source ? `${source.title} look` : describeLook(prefs.look)} /></label>
+              <p className="text-sm leading-relaxed text-soft">The prompt and every setting are kept in the Image Prompt Gallery, and work for every woman.</p>
+              <div className="flex gap-2">
+                <button type="submit" className="btn btn-main rounded-xl">Save</button>
+                <button type="button" className={button} onClick={close}>Cancel</button>
+              </div>
+            </form>
+          )}
+        </Dialog>
+      )}
       {open?.kind === "folder" && (
         <Dialog title="Your image folder" onClose={() => setOpen(null)}>
           {(close) => (
@@ -272,6 +383,16 @@ export function WomenStudio(props: Props) {
           )}
         </Dialog>
       )}
+    </div>
+  );
+}
+
+/** Every choice for one part of the picture, as buttons. */
+function Options({ choice, look, own, onChoose }: { choice: Exclude<Change, "woman">; look: Look; own: string | null; onChoose: (look: Look) => void }) {
+  const all: [string, string][] = [["auto", own ? `As in the photograph: ${own}` : "Automatic"], ...Object.entries(CHOICES[choice]).map(([key, { label }]): [string, string] => [key, label])];
+  return (
+    <div className="mt-4 grid grid-cols-2 gap-2">
+      {all.map(([key, label]) => <button key={key} type="button" aria-pressed={look[choice] === key} className={`btn rounded-xl px-3 ${key === "auto" ? "col-span-2 h-auto py-2" : ""} ${look[choice] === key ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => onChoose({ ...look, [choice]: key })}>{label}</button>)}
     </div>
   );
 }

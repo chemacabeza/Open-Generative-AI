@@ -24,7 +24,7 @@ const SCENES: Record<StyleId, [top: string, bottom: string, figure: string, behi
 };
 
 /** Stands in until there is a photograph in that style. */
-function Scene({ id }: { id: StyleId }) {
+export function Scene({ id }: { id: StyleId }) {
   const [top, bottom, figure, behind] = SCENES[id];
   const whole = id === "full-body" || id === "fashion";
   return (

@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -110,6 +110,36 @@ export function openDb(dataDir: string): Db {
         looks        TEXT,
         added_at     INTEGER NOT NULL
       );
+    `);
+    // Version 7 added the Image Prompt Gallery: what a vision model saw in each picture, and the user's own prompts.
+    if (version < 7) db.exec(`
+      ALTER TABLE jobs ADD COLUMN reference TEXT;
+      CREATE TABLE image_prompts (
+        sha256       TEXT PRIMARY KEY,   -- of the picture, so that the same one is read once
+        state        TEXT NOT NULL,      -- done or failed
+        analysis     TEXT,
+        model        TEXT,
+        device       TEXT,
+        seconds      REAL,
+        tries        INTEGER NOT NULL DEFAULT 0,
+        problem      TEXT,
+        at           INTEGER NOT NULL
+      );
+      CREATE TABLE prompt_notes (        -- what the user did with a card
+        key          TEXT PRIMARY KEY,
+        prompt       TEXT,
+        negative     TEXT,
+        favorite     INTEGER NOT NULL DEFAULT 0,
+        at           INTEGER NOT NULL
+      );
+      CREATE TABLE prompt_templates (
+        id           TEXT PRIMARY KEY,
+        name         TEXT NOT NULL,
+        value        TEXT NOT NULL,      -- prompt, negative, scene, look, settings, kinds, woman, reference
+        created_at   INTEGER NOT NULL,
+        updated_at   INTEGER NOT NULL
+      );
+      CREATE TABLE prompt_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }).immediate();

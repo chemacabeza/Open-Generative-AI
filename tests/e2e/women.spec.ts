@@ -3,10 +3,12 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
+import type { JobList } from "../../src/lib/jobs";
 import type { WomenState } from "../../src/lib/women";
 import { fakeCheckpoint, TENSORS } from "../support/fakeCheckpoint";
 import { fakeEngine } from "../support/fakeEngine";
 import { fakeLora } from "../support/fakeLora";
+import { FakeOllama } from "../support/fakeOllama";
 import { FakeCivitai } from "../support/fakeRemote";
 import { expect, expectLoaded, StudioServer, test } from "./studio";
 
@@ -260,5 +262,172 @@ test("fits a phone and a small window", async ({ page }) => {
     await generate(page).scrollIntoViewIfNeeded();
     await expect(generate(page)).toBeInViewport();
     await shot(page, `women-${width}`);
+  }
+});
+
+// The Image Prompt Gallery, with a stand-in for the vision model.
+
+const openGallery = async (page: Page, cards = 6) => {
+  await open(page);
+  await page.getByRole("tab", { name: "Image Prompt Gallery" }).click();
+  await expect(references(page)).toHaveCount(cards);
+};
+const references = (page: Page) => page.getByRole("list", { name: "Reference photographs" }).getByRole("listitem");
+const reading = (page: Page) => page.getByRole("region", { name: "Reading photographs" });
+const inUse = (page: Page) => settings(page).getByRole("group", { name: "Look in use" });
+
+test.describe("with a vision model", () => {
+  let ollama: FakeOllama;
+  test.beforeEach(async () => {
+    ollama = await new FakeOllama().start();
+    await studio.stop("SIGTERM");
+    studio.set({ AZULEJO_VISION: ollama.url });
+    await studio.launch();
+  });
+  test.afterEach(() => ollama.stop());
+
+  test("reads the photographs here, and makes another one with the look of a photograph, side by side", async ({ page }) => {
+    await openGallery(page);
+    await expectLoaded(references(page).first().getByRole("img"));
+    await expect(references(page).first().getByText("Waiting to be read")).toBeVisible();
+    await expect(references(page).first().getByRole("button", { name: "Use This Look" })).toBeDisabled();
+    await reading(page).getByRole("button", { name: "Start" }).click();
+    await expect(reading(page).getByText("All photographs are read")).toBeVisible({ timeout: 20_000 });
+    await expect(reading(page).getByText("6 of 6, 100 %")).toBeVisible();
+    await expect(page.getByRole("list", { name: "Reference photographs" }).getByText("AI-generated suggested prompt")).toHaveCount(6);
+    await shot(page, "prompt-gallery");
+
+    // Carmen's photograph, with her own LoRA and trigger word.
+    const hers = references(page).filter({ hasText: "Carmen" }).first();
+    await hers.getByRole("button", { name: "Use This Look" }).click();
+    await expect(page.getByRole("button", { name: "Select Carmen" })).toHaveAttribute("aria-pressed", "true");
+    await expect(inUse(page)).toContainText("Look: Carmen");
+    expect(calls()).toHaveLength(0); // nothing is made before it is asked for
+    await settings(page).getByText("Advanced Settings").click();
+    await expect(settings(page).getByLabel("Prompt", { exact: true })).toHaveValue(/^carmenword, A photorealistic half-body portrait of an adult woman, leaning on a railing.*wearing red satin dress, gold earrings/);
+    await expect(settings(page).getByLabel("Size")).toHaveValue("3:4");
+    await expect(settings(page).getByLabel("Clothing", { exact: true }).locator("option:checked")).toHaveText("From the photograph");
+    await generate(page).click();
+    await expectLoaded(stage(page).getByRole("button", { name: "Open full screen" }).getByRole("img"));
+    await expectLoaded(stage(page).getByRole("figure", { name: "Reference" }).getByRole("img", { name: "Carmen" }));
+    expect(calls()).toHaveLength(1);
+    expect(calls()[0]).toContain("carmenword, A photorealistic half-body portrait");
+    await shot(page, "prompt-side-by-side");
+
+    // It is remembered, with its reference.
+    await studio.stop();
+    await studio.launch();
+    await page.reload();
+    await page.getByRole("button", { name: "Select Carmen" }).click();
+    await expectLoaded(stage(page).getByRole("figure", { name: "Reference" }).getByRole("img"));
+    await expect(inUse(page)).toBeVisible();
+    await stage(page).getByRole("button", { name: "Hide the reference" }).click();
+    await expect(stage(page).getByRole("figure", { name: "Reference" })).toHaveCount(0);
+    await stage(page).getByRole("button", { name: "Generate 4 Variations" }).click();
+    await expect(made(page, "Carmen")).toHaveCount(5);
+    await expect.poll(() => calls().length, { timeout: 15_000 }).toBe(5);
+    expect(new Set(calls().map((call) => /--seed\|(\d+)/.exec(call)![1])).size).toBe(5);
+    expect(new Set(calls().map((call) => /\|-p\|([^|]*)/.exec(call)![1])).size).toBe(1);
+  });
+
+  test("keeps the chosen woman, and changes her, her clothes, place, pose and light", async ({ page }) => {
+    await openGallery(page);
+    await reading(page).getByRole("button", { name: "Start" }).click();
+    await expect(reading(page).getByText("All photographs are read")).toBeVisible({ timeout: 20_000 });
+    await page.getByLabel("Who to photograph").selectOption({ label: "Zoya" });
+    await references(page).filter({ hasText: "Carmen" }).first().getByRole("button", { name: "Generate Similar" }).click();
+    await expect(page.getByRole("button", { name: "Select Zoya" })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => calls().length).toBe(1);
+    expect(calls()[0]).toMatch(/\|-p\|A photorealistic half-body portrait.*red satin dress/);
+    const { jobs } = (await (await fetch(`${studio.url}/api/jobs`)).json()) as JobList;
+    expect(jobs[0].settings!.loras!.map(({ name }) => name)).toEqual(["zoya"]);
+    expect(calls()[0]).not.toContain("carmenword");
+
+    await settings(page).getByText("Advanced Settings").click();
+    const prompt = settings(page).getByLabel("Prompt", { exact: true });
+    const dialog = page.getByRole("dialog");
+    for (const [button, choice, text] of [["Change Clothing", "Business suit", "tailored business suit"], ["Change Background", "Paris", "Haussmann"], ["Change Pose", "Sitting", ", sitting,"], ["Change Lighting", "Night photography", "city lights"]]) {
+      await settings(page).getByRole("button", { name: button }).click();
+      await dialog.getByRole("button", { name: choice, exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(prompt).toHaveValue(new RegExp(text));
+    }
+    await expect(prompt).not.toHaveValue(/red satin|balcony|railing/);
+    await settings(page).getByRole("button", { name: "Change Woman" }).click();
+    await dialog.getByRole("button", { name: "Carmen" }).click();
+    await expect(page.getByRole("button", { name: "Select Carmen" })).toHaveAttribute("aria-pressed", "true");
+    await settings(page).getByText("Advanced Settings").click();
+    await expect(prompt).toHaveValue(/^carmenword, .*tailored business suit.*Haussmann/);
+    await inUse(page).getByRole("button", { name: "Undo" }).click();
+    await expect(prompt).toHaveValue(/^carmenword, .*elegant casual clothing/);
+  });
+});
+
+test("edits, finds, saves and reuses prompts, and has the eight presets", async ({ page }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openGallery(page);
+  await expect(reading(page).getByRole("button", { name: "Start" })).toBeVisible();
+  const presets = page.getByRole("region", { name: "Professional presets" });
+  await expect(presets.getByRole("listitem")).toHaveCount(8);
+  const seville = presets.getByRole("listitem").filter({ hasText: "Seville Golden Hour" });
+  await seville.getByRole("button", { name: "Copy Prompt" }).click();
+  await expect(seville.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^A hyperrealistic editorial photograph of an adult woman walking beside the canal/);
+
+  // The user's own words for a photograph that had none.
+  await references(page).filter({ hasText: "Alina" }).first().getByRole("button", { name: "Edit Prompt and more" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Prompt of this look").fill("reading a letter in a quiet library");
+  await dialog.getByRole("button", { name: "Save Prompt" }).click();
+  await expect(dialog.getByText("Saved.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Save as Template" }).click();
+  await expect(dialog.getByLabel("Name of the template")).toHaveValue("Alina template");
+  await dialog.getByLabel("Name of the template").fill("Library");
+  await dialog.getByRole("button", { name: "Rename" }).click();
+  await expect(dialog.getByRole("heading", { name: "Library" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Duplicate" }).click();
+  await expect(dialog.getByRole("heading", { name: "Library (copy)" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Delete Template" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(references(page)).toHaveCount(7);
+  await references(page).filter({ hasText: "Library" }).getByRole("button", { name: "Favorite: Library" }).click();
+  await page.getByRole("button", { name: "Favorites" }).click();
+  await expect(references(page)).toHaveCount(1);
+  await page.getByRole("button", { name: "Show all" }).click();
+  await page.getByLabel("Search prompts").fill("letter library");
+  await expect(references(page)).toHaveCount(2);
+  await page.getByLabel("Kind of prompt").selectOption("My templates");
+  await expect(references(page)).toHaveCount(1);
+
+  // Still there after a restart, and used from there.
+  await studio.stop();
+  await studio.launch();
+  await openGallery(page, 7);
+  await references(page).filter({ has: page.getByRole("heading", { name: "Library" }) }).getByRole("button", { name: "Use This Look" }).click();
+  await generate(page).click();
+  await expect.poll(() => calls().at(-1)).toContain("|-p|reading a letter in a quiet library");
+  await expect(made(page, "Alina").getByRole("button", { name: "Show Automatic" })).toHaveCount(1);
+  await settings(page).getByRole("button", { name: "Save as Template" }).click();
+  await dialog.getByLabel("Name").fill("From the studio");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("tab", { name: "Image Prompt Gallery" }).click();
+  await expect(references(page).filter({ hasText: "From the studio" })).toHaveCount(1);
+  await references(page).filter({ hasText: "Carmen" }).first().getByRole("button", { name: "Full screen: Carmen" }).click();
+  const viewer = page.getByRole("dialog", { name: "Reference photographs, full screen" });
+  await expectLoaded(viewer.getByRole("img"));
+  await viewer.getByRole("button", { name: "Close" }).click();
+});
+
+test("the gallery fits a phone and a small window", async ({ page }) => {
+  for (const [width, height] of [[390, 844], [820, 1100], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await openGallery(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}`).toBeLessThanOrEqual(0);
+    const cut = await page.locator("main button, main select").evaluateAll((all) => all.filter((each) => each.tagName === "BUTTON" && each.scrollWidth > each.clientWidth + 1).map((each) => each.textContent));
+    expect(cut, `${width}`).toEqual([]);
+    await references(page).first().getByRole("button", { name: "Edit Prompt and more" }).click();
+    expect(await page.getByRole("dialog").evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth), `${width}`).toBeLessThanOrEqual(0);
+    await page.keyboard.press("Escape");
+    await shot(page, `prompt-gallery-${width}`);
   }
 });

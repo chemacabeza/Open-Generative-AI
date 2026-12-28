@@ -219,7 +219,7 @@ it("brings a version 3 library up to date, with every entry unchanged", () => {
 
   const db = openDb(root);
   const after = db.prepare("SELECT * FROM jobs ORDER BY created_at").all() as object[];
-  expect(after).toEqual(before.map((row) => ({ ...row, cloud: null, woman: null, look: null, media: "image", extra_files: null })));
+  expect(after).toEqual(before.map((row) => ({ ...row, cloud: null, woman: null, look: null, reference: null, media: "image", extra_files: null })));
   const jobs = new JobService({ db, storage, providers: {} });
   expect(jobs.get(done)).toMatchObject({ status: "completed", media: "image", files: 1, settings });
   expect(existsSync(jobs.image(done)!.path)).toBe(true);

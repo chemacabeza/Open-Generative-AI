@@ -3,7 +3,7 @@ import { KnownError } from "./errors";
 import type { CloudRequest } from "../cloud/tools";
 import type { JobInput } from "../jobs";
 import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type LocalEdit, type LocalSettings, type ModelInfo } from "../models";
-import { readLook } from "../women";
+import { readLook, readReference } from "../women";
 
 /** The IDs that Women Studio makes. */
 export const WOMAN = /^(civitai|training|lora)-[a-z0-9-]{1,80}$/;
@@ -42,9 +42,10 @@ export function parseCreateRequest(
   const input: JobInput = { mode, model: info.id, prompt: prompt.trim(), aspectRatio };
   if (mode === "local") input.settings = parseSettings(settings, info);
   if (woman !== undefined && woman !== null) {
-    const { id, look } = woman as Record<string, unknown>;
+    const { id, look, reference } = woman as Record<string, unknown>;
     if (mode !== "local" || typeof id !== "string" || !WOMAN.test(id)) throw new ValidationError("Women Studio only makes pictures on this computer.");
-    input.woman = { id, look: readLook(look) };
+    const from = readReference(reference);
+    input.woman = { id, look: readLook(look), ...(from && { reference: from }) };
   }
   return { id: requestId, input, modelName: mode === "local" ? info.label : null };
 }

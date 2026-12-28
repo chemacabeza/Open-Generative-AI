@@ -1,6 +1,6 @@
 import { isPending, type JobInput, type JobList, type JobStatus, type JobView } from "../jobs";
 import { LOCAL_LIMITS, type Mode } from "../models";
-import { readLook } from "../women";
+import { readLook, type Reference } from "../women";
 import { randomInt } from "node:crypto";
 import type { Db } from "./db";
 import { KnownError } from "./errors";
@@ -55,6 +55,7 @@ interface JobRow {
   media: MediaType;
   extra_files: string | null;
   woman: string | null;
+  reference: string | null;
   look: string | null;
 }
 
@@ -116,10 +117,10 @@ export class JobService {
     const settings = input.settings && { ...input.settings, seed: input.settings.seed ?? randomInt(LOCAL_LIMITS.seed[1]) };
     const inserted = this.db
       .prepare(
-        `INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, owner_pid, created_at, settings, model_name, cloud, media, woman, look)
-         VALUES (?, ?, ?, ?, ?, ?, 'submitting', ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+        `INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, owner_pid, created_at, settings, model_name, cloud, media, woman, look, reference)
+         VALUES (?, ?, ?, ?, ?, ?, 'submitting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
       )
-      .run(id, hash, input.mode, input.model, input.prompt, input.aspectRatio, now, this.pid, now, settings ? JSON.stringify(settings) : null, modelName, input.cloud ? JSON.stringify(input.cloud) : null, media, input.woman?.id ?? null, input.woman ? JSON.stringify(input.woman.look) : null);
+      .run(id, hash, input.mode, input.model, input.prompt, input.aspectRatio, now, this.pid, now, settings ? JSON.stringify(settings) : null, modelName, input.cloud ? JSON.stringify(input.cloud) : null, media, input.woman?.id ?? null, input.woman ? JSON.stringify(input.woman.look) : null, input.woman?.reference ? JSON.stringify(input.woman.reference) : null);
 
     const row = this.row(id)!;
     if (inserted.changes === 1) {
@@ -164,6 +165,11 @@ export class JobService {
   perWoman(): Record<string, number> {
     const rows = this.db.prepare("SELECT woman, count(*) AS n FROM jobs WHERE woman IS NOT NULL AND deleted_at IS NULL AND status = 'completed' GROUP BY woman").all() as { woman: string; n: number }[];
     return Object.fromEntries(rows.map(({ woman, n }) => [woman, n]));
+  }
+
+  /** A picture that is made on this computer, or waits for its turn. */
+  waitingLocally(): boolean {
+    return this.db.prepare("SELECT 1 FROM jobs WHERE mode = 'local' AND status IN ('submitting', 'queued', 'processing') AND deleted_at IS NULL LIMIT 1").get() !== undefined;
   }
 
   /** One of the files of a finished job. Most have only the first. */
@@ -416,7 +422,7 @@ const toInput = (row: JobRow): JobInput => ({
   aspectRatio: row.aspect_ratio,
   ...(row.settings && { settings: JSON.parse(row.settings) as JobInput["settings"] }),
   ...(row.cloud && { cloud: JSON.parse(row.cloud) as JobInput["cloud"] }),
-  ...(row.woman && { woman: { id: row.woman, look: readLook(row.look && JSON.parse(row.look)) } }),
+  ...(row.woman && { woman: { id: row.woman, look: readLook(row.look && JSON.parse(row.look)), ...(row.reference && { reference: JSON.parse(row.reference) as Reference }) } }),
 });
 
 const extras = (row: Pick<JobRow, "extra_files">) => (row.extra_files ? (JSON.parse(row.extra_files) as { file: string; mime: string }[]) : []);

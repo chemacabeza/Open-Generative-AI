@@ -234,6 +234,15 @@ export class Previews {
     };
   }
 
+  /** Every picture of every model that may be shown, with its file here, if there is one. */
+  references(): (Pick<PreviewImage, "id" | "versionId" | "width" | "height" | "prompt" | "negative" | "details" | "createdAt" | "page"> & { model: number; name: string; file: string | null; sha256: string | null })[] {
+    return [...this.all()].flatMap(([folder, saved]) => saved.blocked ? [] : saved.images.map((image) => {
+      const { id, versionId, width, height, prompt, negative, details, createdAt } = image;
+      const here = this.stored(folder, saved, image);
+      return { id, versionId, width, height, prompt, negative, details, createdAt, page: `https://civitai.com/images/${id}`, model: saved.modelId, name: saved.name, file: here?.file ?? null, sha256: here?.sha256 ?? null };
+    }));
+  }
+
   /** The file of one picture. The page names it by number, never by path. */
   file(model: unknown, image: unknown): string {
     const { name, saved } = this.find(model);

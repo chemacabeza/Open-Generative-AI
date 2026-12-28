@@ -1,7 +1,8 @@
 /* eslint-disable @next/next/no-img-element -- the user's own pictures */
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { isPending, type JobView } from "@/lib/jobs";
 import { describeLook, type Woman } from "@/lib/women";
+import { FullScreen } from "./FullScreen";
 import { Portrait } from "./Portraits";
 
 export const imageOf = (job: JobView) => `/api/jobs/${job.id}/image`;
@@ -28,11 +29,15 @@ interface Props {
   actions: (fullScreen: () => void) => ReactNode;
   /** Something is being sent. */
   busy: boolean;
+  /** The photograph whose look this one has, to compare them. */
+  reference: { src: string; label: string } | null;
 }
 
 /** The large picture, or what it is waiting for, with everything made of her below it. */
-export function Stage({ woman, job, jobs, total, onShow, onMore, onCancel, onRetry, onRecheck, actions, busy }: Props) {
+export function Stage({ woman, job, jobs, total, onShow, onMore, onCancel, onRetry, onRecheck, actions, busy, reference }: Props) {
   const [full, setFull] = useState(false);
+  const [beside, setBeside] = useState(true);
+  const compared = beside ? reference : null;
   const finished = jobs.filter(({ status }) => status === "completed");
   const at = job ? jobs.findIndex(({ id }) => id === job.id) : -1;
   const go = (step: number) => jobs[at + step] && onShow(jobs[at + step].id);
@@ -40,8 +45,15 @@ export function Stage({ woman, job, jobs, total, onShow, onMore, onCancel, onRet
   const progress = job && progressOf(job);
   return (
     <section aria-label="Photograph" className="min-w-0">
+      <div className={`grid h-[min(72vh,52rem)] min-h-96 gap-2 ${compared ? "grid-cols-2" : "grid-cols-1"}`}>
+      {compared && (
+        <figure aria-label="Reference" className="relative min-h-0 min-w-0 overflow-hidden rounded-2xl border border-line bg-mat">
+          <img src={compared.src} alt={compared.label} className="size-full object-contain" />
+          <figcaption className="absolute inset-x-0 top-0 truncate bg-linear-to-b from-black/75 to-transparent px-4 pt-3 pb-8 text-sm text-white">Reference: {compared.label}</figcaption>
+        </figure>
+      )}
       <div
-        className="relative flex h-[min(72vh,52rem)] min-h-96 items-center justify-center overflow-hidden rounded-2xl border border-line bg-mat"
+        className="relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-mat"
         onKeyDown={(event) => {
           if (event.key === "ArrowLeft") go(-1);
           else if (event.key === "ArrowRight") go(1);
@@ -90,6 +102,8 @@ export function Stage({ woman, job, jobs, total, onShow, onMore, onCancel, onRet
           </>
         )}
       </div>
+      </div>
+      {reference && <button type="button" aria-pressed={beside} className="btn mt-3 rounded-xl px-2" onClick={() => setBeside(!beside)}>{beside ? "Hide the reference" : "Show the reference beside it"}</button>}
       <p role="status" className="sr-only">{busy ? "Sending." : job ? (job.status === "completed" ? "The photograph is ready." : (job.message ?? "Waiting.")) : ""}</p>
       {actions(() => setFull(true))}
       {jobs.length > 0 && (
@@ -107,44 +121,7 @@ export function Stage({ woman, job, jobs, total, onShow, onMore, onCancel, onRet
           </ul>
         </div>
       )}
-      {full && job?.status === "completed" && <FullScreen woman={woman} jobs={finished} start={job.id} onShow={onShow} onClose={() => setFull(false)} />}
+      {full && job?.status === "completed" && <FullScreen title={`Photographs of ${woman.name}`} pictures={finished.map((each) => ({ id: each.id, src: imageOf(each), alt: altOf(woman, each), download: `${imageOf(each)}?download` }))} start={job.id} onShow={onShow} onClose={() => setFull(false)} />}
     </section>
-  );
-}
-
-function FullScreen({ woman, jobs, start, onShow, onClose }: { woman: Woman; jobs: JobView[]; start: string; onShow: (id: string) => void; onClose: () => void }) {
-  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
-  const [shown, setShown] = useState(start);
-  useEffect(() => {
-    dialog?.showModal();
-    void dialog?.requestFullscreen?.().catch(() => undefined); // it still covers the whole window
-  }, [dialog]);
-  const at = Math.max(0, jobs.findIndex(({ id }) => id === shown));
-  const job = jobs[at];
-  const go = (step: number) => {
-    const next = jobs[(at + step + jobs.length) % jobs.length];
-    setShown(next.id);
-    onShow(next.id);
-  };
-  const press = (event: KeyboardEvent) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    go(event.key === "ArrowLeft" ? -1 : 1);
-  };
-  if (!job) return null;
-  const round = "absolute flex items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/30";
-  return (
-    <dialog ref={setDialog} aria-label={`Photographs of ${woman.name}, full screen`} onKeyDown={press} onClose={onClose} className="m-0 h-screen max-h-none w-screen max-w-none bg-black text-white backdrop:bg-black">
-      <img key={job.id} src={imageOf(job)} alt={altOf(woman, job)} className="size-full object-contain" />
-      <p className="absolute top-5 left-5 rounded-full bg-black/50 px-3 py-1 text-sm" aria-live="polite">{at + 1} of {jobs.length}</p>
-      <a href={`${imageOf(job)}?download`} download className={`${round} top-4 right-20 h-12 px-4 text-sm`}>Download</a>
-      <button type="button" autoFocus aria-label="Close" className={`${round} top-4 right-4 size-12 text-2xl`} onClick={() => dialog?.close()}>×</button>
-      {jobs.length > 1 && (
-        <>
-          <button type="button" aria-label="Previous" className={`${round} top-1/2 left-4 size-14 -translate-y-1/2 text-3xl`} onClick={() => go(-1)}>‹</button>
-          <button type="button" aria-label="Next" className={`${round} top-1/2 right-4 size-14 -translate-y-1/2 text-3xl`} onClick={() => go(1)}>›</button>
-        </>
-      )}
-    </dialog>
   );
 }

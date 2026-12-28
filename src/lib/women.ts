@@ -177,24 +177,38 @@ const IMPROVEMENTS = "subtle catchlights in the eyes, fine natural skin pores, i
 /** The parts of a prompt under fixed names, so that one choice can be exchanged in a text that was edited by hand. */
 type Parts = [name: string, text: string][];
 
-export function promptParts(words: readonly string[], look: Look, improved: boolean): Parts {
+/** What a photograph or a preset decides about a prompt, by part. An empty text leaves that part out. Every choice of the user counts more. */
+const SCENE = ["subject", "pose", "expression", "hair", "clothing", "location", "lighting", "camera", "color", "composition", "finish"] as const;
+export type Scene = Partial<Record<(typeof SCENE)[number], string>>;
+export function readScene(value: unknown): Scene | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const scene = Object.fromEntries(SCENE.flatMap((part) => (typeof raw[part] === "string" ? [[part, (raw[part] as string).slice(0, 500)]] : [])));
+  return Object.keys(scene).length > 0 ? scene : null;
+}
+
+export function promptParts(words: readonly string[], look: Look, improved: boolean, scene: Scene | null = null): Parts {
   const style = styleOf(look.style);
-  const pick = (choice: "clothing" | "location" | "lighting") => known(choice, look[choice]) ?? known(choice, style[choice] ?? "");
-  const camera = CAMERA[look.camera] ?? CAMERA[style.camera ?? "professional"];
+  const pick = (choice: "clothing" | "location" | "lighting") => (known(choice, look[choice]) ?? known(choice, style[choice] ?? ""))?.text ?? scene?.[choice];
+  const wanted = CAMERA[look.camera] ?? CAMERA[style.camera ?? ""];
+  const camera = wanted ?? CAMERA.professional;
+  const seen = look.style === "auto" ? scene : null; // another style brings its own colors and finish
   return [
     ["words", words.join(", ")],
-    ["subject", `A photorealistic ${camera.shot} of an adult woman`],
-    ["pose", known("pose", look.pose)?.text ?? ""],
-    ["expression", known("expression", look.expression)?.text ?? EXPRESSION.natural.text],
+    ["subject", (wanted ? undefined : scene?.subject) ?? `A photorealistic ${camera.shot} of an adult woman`],
+    ["pose", known("pose", look.pose)?.text ?? scene?.pose ?? ""],
+    ["expression", known("expression", look.expression)?.text ?? scene?.expression ?? EXPRESSION.natural.text],
+    ["hair", scene?.hair ?? ""],
     ["skin", "realistic skin texture, beautifully detailed eyes"],
-    ["clothing", pick("clothing")?.text ?? "elegant casual clothing"],
+    ["clothing", pick("clothing") ?? "elegant casual clothing"],
     ["body", "natural proportions"],
-    ["location", pick("location")?.text ?? ""],
-    ["lighting", pick("lighting")?.text ?? LIGHTING.cinematic.text],
-    ["camera", camera.text],
+    ["location", pick("location") ?? ""],
+    ["lighting", pick("lighting") ?? LIGHTING.cinematic.text],
+    ["camera", (wanted ? undefined : scene?.camera) ?? camera.text],
     ["shadows", "realistic shadows"],
-    ["color", style.color ?? "natural colors"],
-    ["finish", style.finish ?? "sophisticated composition, highly detailed editorial photography"],
+    ["color", style.color ?? (seen?.color || "natural colors")],
+    ["composition", scene?.composition ?? ""],
+    ["finish", style.finish ?? (seen?.finish ? `${seen.finish}, highly detailed` : null) ?? "sophisticated composition, highly detailed editorial photography"],
     ["improved", improved ? IMPROVEMENTS : ""],
   ];
 }
@@ -211,6 +225,17 @@ export function revise(text: string, before: Parts, after: Parts): string {
     else if (is && !next.includes(is)) next = at === 0 ? `${is}, ${next}` : `${next.trimEnd().replace(/[.,]$/, "")}, ${is}.`;
   }
   return next.trim();
+}
+
+/** Which picture a look was taken from. It is kept with every photograph made from it. */
+export type Reference = { model: number; image: number } | { preset: string } | { template: string };
+
+export function readReference(value: unknown): Reference | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { model, image, preset, template } = value as Record<string, unknown>;
+  if (Number.isSafeInteger(model) && Number.isSafeInteger(image) && Number(model) > 0 && Number(image) > 0) return { model: Number(model), image: Number(image) };
+  if (typeof preset === "string" && /^[a-z]{1,20}$/.test(preset)) return { preset };
+  return typeof template === "string" && /^[0-9a-f-]{36}$/.test(template) ? { template } : null;
 }
 
 const automaticNegative = (look: Look) => {
@@ -241,6 +266,10 @@ export interface WomanLora {
 export interface WomanPrefs {
   look: Look;
   improved: boolean;
+  /** What a reference photograph or a preset decides, wherever nothing else is chosen. */
+  scene: Scene | null;
+  /** Which one that is. */
+  reference: Reference | null;
   /** The user's own text, instead of the automatic one. */
   prompt: string | null;
   negative: string | null;
@@ -257,7 +286,7 @@ export interface WomanPrefs {
 }
 export const QUALITIES = { draft: { label: "Draft", steps: 20 }, high: { label: "High", steps: 30 }, best: { label: "Best", steps: 40 } } as const;
 export type Quality = keyof typeof QUALITIES;
-export const NEW_PREFS: WomanPrefs = { look: AUTO_LOOK, improved: false, prompt: null, negative: null, lora: null, model: null, strength: null, ratio: null, quality: "high", steps: null, guidance: null, sampler: null, seed: null };
+export const NEW_PREFS: WomanPrefs = { look: AUTO_LOOK, improved: false, scene: null, reference: null, prompt: null, negative: null, lora: null, model: null, strength: null, ratio: null, quality: "high", steps: null, guidance: null, sampler: null, seed: null };
 
 export interface Woman {
   id: string;
@@ -366,7 +395,7 @@ export function configure(woman: Pick<Woman, "loras">, prefs: WomanPrefs, all: r
   const standard = model.variant === "standard";
   const sizes = sizesFor(model.family, model.variant);
   const ratio = [prefs.ratio, styleOf(prefs.look.style).ratio, "2:3"].find((each) => each && each in sizes) ?? Object.keys(sizes)[0];
-  const parts = promptParts(lora.words, prefs.look, prefs.improved);
+  const parts = promptParts(lora.words, prefs.look, prefs.improved, prefs.scene);
   const strength = prefs.strength ?? lora.strength;
   const automatic = joinParts(parts);
   return {
@@ -384,13 +413,20 @@ export function configure(woman: Pick<Woman, "loras">, prefs: WomanPrefs, all: r
   };
 }
 
-export const requestFor = (woman: Pick<Woman, "id">, prefs: WomanPrefs, { model, prompt, ratio, settings }: Setup): JobInput => ({ mode: "local", model: model.id, prompt, aspectRatio: ratio, settings, woman: { id: woman.id, look: prefs.look } });
+export const requestFor = (woman: Pick<Woman, "id">, prefs: WomanPrefs, { model, prompt, ratio, settings }: Setup): JobInput => ({ mode: "local", model: model.id, prompt, aspectRatio: ratio, settings, woman: { id: woman.id, look: prefs.look, ...(prefs.reference && { reference: prefs.reference }) } });
 
 /** One choice changed. A text of the user's own gets the change too. */
 export function change(prefs: WomanPrefs, words: readonly string[], next: Partial<Pick<WomanPrefs, "look" | "improved">>): WomanPrefs {
   const changed = { ...prefs, ...next };
   if (!prefs.prompt) return changed;
-  return { ...changed, prompt: revise(prefs.prompt, promptParts(words, prefs.look, prefs.improved), promptParts(words, changed.look, changed.improved)) };
+  return { ...changed, prompt: revise(prefs.prompt, promptParts(words, prefs.look, prefs.improved, prefs.scene), promptParts(words, changed.look, changed.improved, prefs.scene)) };
+}
+
+/** The same picture of another woman. Her own LoRA, its strength and her trigger words take the place of the last one's. */
+export function forWoman(prefs: WomanPrefs, before: readonly string[], words: readonly string[]): WomanPrefs {
+  const [was, is] = [before.join(", "), words.join(", ")];
+  const rest = prefs.prompt && (was && prefs.prompt.startsWith(was) ? prefs.prompt.slice(was.length).replace(/^[\s,]+/, "") : prefs.prompt);
+  return { ...prefs, lora: null, model: null, strength: null, seed: null, prompt: rest && (is ? `${is}, ${rest}` : rest) };
 }
 
 export function readPrefs(value: unknown): WomanPrefs {
@@ -400,6 +436,8 @@ export function readPrefs(value: unknown): WomanPrefs {
   return {
     look: readLook(raw.look),
     improved: raw.improved === true,
+    scene: readScene(raw.scene),
+    reference: readReference(raw.reference),
     prompt: text(raw.prompt, 2000),
     negative: typeof raw.negative === "string" ? raw.negative.slice(0, 2000) : null, // empty means: avoid nothing
     lora: text(raw.lora, 64),
