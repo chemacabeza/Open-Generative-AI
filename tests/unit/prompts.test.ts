@@ -53,6 +53,9 @@ describe("the words for a photograph", () => {
   it("are refused when they leave out what every portrait has", () => {
     expect(readAnalysis({ ...SEEN, hairstyle: "not visible", expression: "not visible" })).toBeNull();
     expect(sceneOf(readAnalysis({ ...SEEN, location: "in a outdoor street" })!).location).toBe("in an outdoor street");
+    expect(sceneOf(readAnalysis({ ...SEEN, location: "city sidewalk" })!).location).toBe("on a city sidewalk");
+    expect(sceneOf(readAnalysis({ ...SEEN, location: "in an outdoor terrace" })!).location).toBe("on an outdoor terrace");
+    expect(sceneOf(readAnalysis({ ...SEEN, location: "in a beach house" })!).location).toBe("in a beach house");
   });
 
   it("always describe an adult, and refuse an answer that says nothing", () => {
