@@ -234,7 +234,7 @@ test("it opens from Women Studio, Image Generation, the LoRA Manager, the histor
   await expect(seat(page, 1)).toContainText("Carmen");
 
   await page.getByRole("link", { name: "Image Generation" }).click();
-  await page.getByRole("form").getByRole("button", { name: "Open in LoRA Mixer" }).click();
+  await page.getByRole("button", { name: "Open in LoRA Mixer", exact: true }).first().click();
   await expect(page).toHaveURL(`${studio.url}/lora-mixer`);
 });
 
@@ -246,5 +246,6 @@ test("it works on a phone, a tablet and a wide screen", async ({ page }) => {
     await page.setViewportSize({ width, height });
     await noSideways(page);
     await expect(generate(page)).toBeVisible();
+    if (process.env.AZULEJO_SHOTS) await page.screenshot({ path: path.join(process.env.AZULEJO_SHOTS, `lora-mixer-${width}.png`) });
   }
 });
