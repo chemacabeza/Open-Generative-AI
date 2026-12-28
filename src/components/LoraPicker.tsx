@@ -487,7 +487,7 @@ function Card({ character, choice, automatic, label, single, place, family, bloc
           {blocked && <p className="text-sm text-clay">{blocked}</p>}
           <div className="mt-auto grid grid-cols-1 gap-2 pt-2">
             <label className="flex items-center gap-2 text-sm">
-              <span className="text-soft">Strength</span>
+              <span className="text-soft max-sm:sr-only">Strength</span>
               <input type="range" className="w-full min-w-0 flex-1 accent-cobalt" aria-label={`${label} strength`} min={low} max={high} step={LORA_LIMITS.step} value={strength} onChange={({ target }) => onStrength(Number(target.value))} />
               <output className="w-9 text-right tabular-nums">{strength.toFixed(2)}</output>
             </label>
