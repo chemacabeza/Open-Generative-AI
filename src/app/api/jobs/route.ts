@@ -8,7 +8,9 @@ import { parseCreateRequest } from "@/lib/server/validation";
 export function GET(request: NextRequest) {
   return handle(() => {
     const limit = Math.trunc(Number(request.nextUrl.searchParams.get("limit"))) || 24;
-    return Response.json(getRuntime().jobs.list(Math.min(Math.max(limit, 1), 500)));
+    const within = Math.min(Math.max(limit, 1), 500);
+    const woman = request.nextUrl.searchParams.get("woman");
+    return Response.json(woman ? getRuntime().jobs.ofWoman(woman, within) : getRuntime().jobs.list(within));
   });
 }
 

@@ -201,6 +201,26 @@ export class Previews {
     };
   }
 
+  /** What the pages of the models say about whom they show, by model. */
+  people(): Map<number, Pick<Saved, "name" | "description" | "subject" | "blocked">> {
+    return new Map([...this.all().values()].map(({ modelId, name, description, subject, blocked }) => [modelId, { name, description, subject, blocked }]));
+  }
+
+  /** Asks Civitai about one model. Stores nothing. */
+  lookUp(id: number) {
+    return this.civitai.one(id);
+  }
+
+  /** Imports the pictures that the maker of one model posted for it. */
+  addModel(id: number) {
+    this.add("Reading a model's page", async (report) => {
+      const found = await this.civitai.one(id);
+      if (!found || found.model.blocked) return;
+      await this.update(found.creator, found.model);
+      await this.download([...this.all()].filter(([, saved]) => saved.modelId === id).map(([name]) => name), report);
+    });
+  }
+
   gallery(id: unknown): PreviewGallery {
     const { name, saved } = this.find(id);
     return {

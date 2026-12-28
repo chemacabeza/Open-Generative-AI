@@ -136,6 +136,17 @@ npm run desktop:smoke -- release/azulejo-studio_0.5.0_amd64.deb --model /path/to
 
 The build needs `unzip` and, the first time, internet. The smoke tests need `bubblewrap` and `xvfb`, or Docker for `--installed`. `--model` takes an SDXL checkpoint, which is only read. Neither installs anything on this computer or opens your library. For a new release, raise `version` in `package.json` first. The code is in `desktop/`, and the build scripts are in `scripts/`.
 
+## Women Studio
+
+**Women Studio** in the sidebar, or `/women-studio`, makes photographs of the characters in your LoRAs. Choose a portrait and press **Generate Image**. Nothing else has to be filled in.
+
+- **Who is there.** Everyone whose Civitai page describes a fictional adult woman and whose LoRA is on this computer. That is decided by the content of the file, not by its name. **+ Add Another Woman** adds others, from a LoRA here, a `.safetensors` file or a Civitai address. A finished training from your own pictures is offered by itself.
+- **What is chosen for you.** The LoRA (one that was trained here and passed its test comes first), its tested or recommended strength or else 0.70, a photographic model that fits it, 832 × 1216, 30 steps, guidance 6.5 and a random seed. Trigger words come only from the training, the file or its page. If none are published, none are used.
+- **What you can change.** Style, clothing, location, expression, pose, camera and light rewrite the prompt. Everything technical is under **Advanced Settings**. Each woman remembers her own settings, favorites and photographs.
+- **When the card is busy.** Photographs wait while a LoRA is trained or another program uses the graphics memory, and then start by themselves. They are never sent to a paid service.
+
+The drawings on the style cards are replaced by your own newest photograph in each style.
+
 ## Google Photos
 
 **Google Photos** in the sidebar is a private library on this computer, kept in `Google-Photos` on the shared drive.

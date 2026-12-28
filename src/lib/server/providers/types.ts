@@ -17,7 +17,8 @@ export class CheckFailed extends Error {
 }
 
 export type CheckResult =
-  | { state: "queued" }
+  /** The message says what it is waiting for, if that is more than its turn. */
+  | { state: "queued"; message?: string }
   | { state: "processing"; message?: string }
   | { state: "failed"; message: string }
   | { state: "completed"; load: () => Promise<Buffer>; more?: (() => Promise<Buffer>)[]; costCredits?: number; identify?: () => Promise<Provenance> };

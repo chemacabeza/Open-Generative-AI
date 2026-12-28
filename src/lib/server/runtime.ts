@@ -11,6 +11,7 @@ import { Previews } from "./previews/previews";
 import { ImageStorage } from "./storage";
 import { Training } from "./training/training";
 import { Uploads } from "./uploads";
+import { Women } from "./women/women";
 
 const TICK_MS = 250;
 /** Where a scan looks for LoRAs until a folder is added. */
@@ -32,6 +33,8 @@ interface Runtime {
   previews: Previews;
   /** The user's Google Photos links, and pictures from them. */
   photos: Photos;
+  /** Women Studio. It needs the engine. */
+  women: Women | null;
   /** Lets submissions in progress get their answer, then closes the database. */
   close: () => Promise<void>;
 }
@@ -68,6 +71,7 @@ function start(): Runtime {
     loraFolder: process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER,
     base: path.join(process.env.AZULEJO_MODEL_FOLDER || MODEL_FOLDER, "sd_xl_base_1.0.safetensors"),
     local,
+    others: process.env.AZULEJO_TRAINED_FOLDER || undefined,
     civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
   });
   training.connect(jobs);
@@ -109,6 +113,7 @@ function start(): Runtime {
     training,
     previews,
     photos,
+    women: local && new Women({ db, local, previews, training, jobs, images: process.env.AZULEJO_IMAGES_FOLDER || path.join(dataDir, "images"), handover: path.join(dataDir, "women.json") }),
     close: async () => {
       clearInterval(trainingTimer);
       clearInterval(previewTimer);

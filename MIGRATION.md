@@ -1,4 +1,4 @@
-# Migration to database version 5
+# Migration to database version 6
 
 Version 0.5.0 updates a version 3 library (0.4.x) the first time it opens it, in one transaction:
 
@@ -6,7 +6,7 @@ Version 0.5.0 updates a version 3 library (0.4.x) the first time it opens it, in
 - A new table `presets`.
 - A new folder `uploads` next to `images`.
 
-No existing column, row or image is changed. Version 5 only adds four empty tables for the Google Photos library (`photo_albums`, `photo_images`, `photo_items` and `photo_datasets`). **Version 0.4.x refuses to open a version 4 or 5 library**, so make a backup first.
+No existing column, row or image is changed. Version 5 only adds four empty tables for the Google Photos library (`photo_albums`, `photo_images`, `photo_items` and `photo_datasets`). Version 6 adds two empty columns to `jobs` (`woman` and `look`) and the empty table `women`, for Women Studio. **An older version refuses to open a newer library**, so make a backup first.
 
 ## Back up
 
@@ -29,4 +29,5 @@ Quit the app. Move the newer `azulejo.db`, `azulejo.db-wal` and `azulejo.db-shm`
 - A copy of a real version 3 library: every row and column identical afterwards, integrity check passed, and the restored backup identical and at version 3 again. The original file's checksum didn't change.
 - `tests/unit/cloud.test.ts`: finished and pending entries, LoRA settings and images.
 - `tests/unit/local.test.ts`: a version 1 library.
+- `tests/unit/women.test.ts`: a new library and a version 5 one, which end up with the same columns, keep every entry, and can be opened repeatedly.
 - The Docker library, after a backup.

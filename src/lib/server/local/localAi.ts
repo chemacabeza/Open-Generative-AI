@@ -18,6 +18,7 @@ import { SdxlWorker } from "../hub/sdxl";
 import { inspectAdapter, isAdapter } from "./adapter";
 import { inspectFile, ModelError, readHeader } from "./checkpoint";
 import { isDisconnected, isLoraFolder, nearest, onRoot, realFolder } from "./drives";
+import { readGpu } from "./gpu";
 import { LocalEngine, LORA_TAG, LORA_TAG_PROBLEM } from "./engine";
 import { FileHashes } from "./hashes";
 import { LoraPreferences } from "./loraPrefs";
@@ -94,6 +95,10 @@ export class LocalAi {
     this.hashes = new FileHashes(this.registry.folder);
     this.loras = new LoraLibrary(this.registry.folder, this.hashes);
     this.engine = new LocalEngine(engineFolder, this.registry, this.hashes, this.loras, uploads);
+    this.engine.memory = async (device) => {
+      const gpu = await readGpu();
+      return gpu?.name === device ? { free: (gpu.totalMb - gpu.usedMb) * 1024 ** 2, total: gpu.totalMb * 1024 ** 2 } : null;
+    };
     this.uploads = uploads;
     this.loraPrefs = new LoraPreferences(this.registry.folder);
     this.scan = new ModelScan(this.registry, home, loraFolder, modelFolder);
@@ -298,6 +303,12 @@ export class LocalAi {
       plan.folder,
       new Date().toISOString(),
     );
+  }
+
+  /** The LoRA here with the same content as a file, if there is one. */
+  async sameLora(file: string): Promise<string | null> {
+    const sha256 = await this.hashes.of(file);
+    return this.loras.list().some((lora) => lora.sha256 === sha256) ? sha256 : null;
   }
 
   /** Adds a file, or finds the entry that already has the same content. */

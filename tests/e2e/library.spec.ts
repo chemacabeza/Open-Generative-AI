@@ -566,6 +566,7 @@ test.describe("without a key", () => {
       await expect(dialog.getByRole("alert")).toHaveText("Paste your key first.");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
+      await expect(page.locator("dialog[aria-labelledby=key-title]")).toHaveCount(0); // hidden comes a moment before gone
       await expect(button).toBeFocused();
       expect(saved).toEqual([]);
 

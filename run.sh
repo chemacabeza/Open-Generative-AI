@@ -812,6 +812,16 @@ retire_preview() {
   [[ "$(state "$PREVIEW")" != missing ]] || return 0
   quiet docker stop --time 20 "$PREVIEW"; quiet docker rm "$PREVIEW"
   if [[ -f "$home/data/google-photos.json" && ! -e "$STORAGE/Docker/data/google-photos.json" ]]; then cp -p -- "$home/data/google-photos.json" "$STORAGE/Docker/data/google-photos.json"; fi
+  # Favorites, names and settings from Women Studio. The main studio reads them once, and keeps its own where it has some.
+  if [[ -f "$home/data/azulejo.db" && ! -e "$STORAGE/Docker/data/women.json" ]]; then
+    python3 -I - "$home/data/azulejo.db" "$STORAGE/Docker/data/women.json" <<'PY' || info "The settings made in the copy's Women Studio couldn't be read. They stay in $home/data"
+import json, os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1]); db.row_factory = sqlite3.Row
+rows = [dict(row) for row in db.execute("SELECT * FROM women")] if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'women'").fetchone() else []
+if rows:
+    with open(os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file: json.dump(rows, file)
+PY
+  fi
   if [[ -d "$home/Previews/_covers" ]]; then mkdir -p -- "$STORAGE/LoRAs/Previews/_covers"; cp -rn -- "$home/Previews/_covers/." "$STORAGE/LoRAs/Previews/_covers/"; fi
   for folder in "$home/data/training"/*/; do
     [[ -f "$folder/dataset.json" && ! -e "$STORAGE/LoRA-Training/$(basename -- "$folder")" ]] || continue

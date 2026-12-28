@@ -12,6 +12,8 @@
 - Google Photos: keeps your shared album links with their titles and covers, imports pictures from files, ZIP downloads or Google’s official picker, and uses them as references, LoRA covers or training datasets. Everything stays on this computer.
 - A dark appearance, chosen in Settings or taken from the system.
 - Batches of up to 4, named presets, prompt help, reference files, and results with several files.
-- The database is now version 5. See [MIGRATION.md](MIGRATION.md).
+- Women Studio, at `/women-studio`: choose a portrait and press Generate Image. The LoRA, its strength and trigger words, the model, the prompt and all settings are filled in. With 18 styles, clothes, places, random looks, favorites and settings remembered for each woman, and new ones from a LoRA here, a file or Civitai.
+- Local images wait for enough free graphics memory, and say what they are waiting for.
+- The database is now version 6. See [MIGRATION.md](MIGRATION.md).
 - Docker: `./run.sh`, on port 4311, with training in a separate optional container, and commands for models, backups and starting after sign-in. See [README-DOCKER.md](README-DOCKER.md).
 - The desktop's web library import and the Docker backup include videos, sounds and chosen files.

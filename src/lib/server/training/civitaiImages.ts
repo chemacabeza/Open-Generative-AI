@@ -71,38 +71,14 @@ export class CivitaiImages {
   }
 
   async profile(creator: string, onPage: (found: number) => void): Promise<ProfileModel[]> {
-    const raw = await this.published(creator, onPage);
-    const names = raw.map(({ name }) => datasetName(text(name, 60)));
-    return raw.flatMap((item, at) => {
-      const id = Number(item.id);
-      if (!Number.isSafeInteger(id) || id <= 0) return [];
-      const versions = list(item.modelVersions).filter((version) => Number.isSafeInteger(version.id));
-      const description = [item.description, ...versions.map((version) => version.description)].map((each) => text(each, 4000)).filter(Boolean).join("\n");
-      return [{
-        id,
-        name: text(item.name, 60) || `Model ${id}`,
-        slug: names.filter((name) => name === names[at]).length > 1 ? `${names[at]}-${id}` : names[at],
-        url: `https://civitai.com/models/${id}`,
-        description: description.slice(0, 2000),
-        subject: subjectOf(description),
-        strength: recommended(description),
-        blocked: refusal(item, description, 1),
-        versions: versions.map((version) => ({
-          id: Number(version.id),
-          name: text(version.name, 60),
-          baseModel: text(version.baseModel, 40),
-          words: wordsOf(version),
-          publishedAt: text(version.publishedAt, 40) || null,
-          files: list(version.files).filter((file) => file.type === "Model").flatMap((file) => {
-            const { SHA256, AutoV3 } = object(file.hashes);
-            const sha256 = text(SHA256, 64).toLowerCase();
-            const weights = text(AutoV3, 64).toLowerCase();
-            return /^[0-9a-f]{64}$/.test(sha256) ? [{ name: text(file.name, 200), sha256, weights: /^[0-9a-f]{12}$/.test(weights) ? weights : null }] : [];
-          }),
-          images: list(version.images).filter(usable).map((image) => posted(image, Number(version.id))).filter((image) => image !== null),
-        })),
-      }];
-    });
+    return profiles(await this.published(creator, onPage));
+  }
+
+  /** One model, whoever made it. */
+  async one(id: number): Promise<{ creator: string; model: ProfileModel } | null> {
+    const raw = object(await this.ask(`/api/v1/models/${id}`, {}));
+    const [model] = raw.type === "LORA" ? profiles([raw]) : [];
+    return model ? { creator: text(object(raw.creator).username, 60), model } : null;
   }
 
   /** The pictures that the creator posted for one version, with the prompts that Civitai has. Other people's posts are left out. */
@@ -192,6 +168,40 @@ export class CivitaiImages {
       }
     }
   }
+}
+
+function profiles(raw: Raw[]): ProfileModel[] {
+  const names = raw.map(({ name }) => datasetName(text(name, 60)));
+  return raw.flatMap((item, at) => {
+    const id = Number(item.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return [];
+    const versions = list(item.modelVersions).filter((version) => Number.isSafeInteger(version.id));
+    const description = [item.description, ...versions.map((version) => version.description)].map((each) => text(each, 4000)).filter(Boolean).join("\n");
+    return [{
+      id,
+      name: text(item.name, 60) || `Model ${id}`,
+      slug: names.filter((name) => name === names[at]).length > 1 ? `${names[at]}-${id}` : names[at],
+      url: `https://civitai.com/models/${id}`,
+      description: description.slice(0, 2000),
+      subject: subjectOf(description),
+      strength: recommended(description),
+      blocked: refusal(item, description, 1),
+      versions: versions.map((version) => ({
+        id: Number(version.id),
+        name: text(version.name, 60),
+        baseModel: text(version.baseModel, 40),
+        words: wordsOf(version),
+        publishedAt: text(version.publishedAt, 40) || null,
+        files: list(version.files).filter((file) => file.type === "Model").flatMap((file) => {
+          const { SHA256, AutoV3 } = object(file.hashes);
+          const sha256 = text(SHA256, 64).toLowerCase();
+          const weights = text(AutoV3, 64).toLowerCase();
+          return /^[0-9a-f]{64}$/.test(sha256) ? [{ name: text(file.name, 200), sha256, weights: /^[0-9a-f]{12}$/.test(weights) ? weights : null }] : [];
+        }),
+        images: list(version.images).filter(usable).map((image) => posted(image, Number(version.id))).filter((image) => image !== null),
+      })),
+    }];
+  });
 }
 
 /** Lists say 1, 2 or 4. Single pictures say it in words, with the number under another name. */

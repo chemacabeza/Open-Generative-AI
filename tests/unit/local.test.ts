@@ -442,6 +442,37 @@ esac`,
     });
   });
 
+  it("waits for a training, and for enough graphics memory, and says so", async () => {
+    let held = true;
+    let free = 1e9;
+    engine.hold = () => held;
+    engine.memory = async (device) => (device === "NVIDIA Test" ? { free, total: 16e9 } : null);
+    vi.useFakeTimers({ toFake: ["setTimeout"], shouldAdvanceTime: true });
+    try {
+      await create(1, "a vase");
+      const said = async (text: string) => vi.waitFor(async () => {
+        db.prepare("UPDATE jobs SET next_check_at = 0 WHERE next_check_at IS NOT NULL").run();
+        await jobs.tick();
+        expect(jobs.get(uuid(1))).toMatchObject({ status: "queued", message: expect.stringContaining(text) });
+      }, 5000);
+      await said("a LoRA is being trained");
+      held = false;
+      engine.wake();
+      await said("Waiting for graphics memory: 1.0 GB are free");
+      expect(log()).toEqual([]);
+      free = 9e9;
+      await vi.advanceTimersByTimeAsync(5000);
+      await until(1, "completed");
+      expect(jobs.get(uuid(1))!.message).toBeNull();
+      // Nothing can free more than the card has.
+      engine.memory = async () => ({ free: 1.4e9, total: 1.5e9 });
+      await create(2, "another vase");
+      await until(2, "completed");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("only cancels local images", () => {
     const cloud = new JobService({ db, storage: new ImageStorage(root), providers: { live: { submit: () => new Promise(() => undefined), check: async () => ({ state: "queued" }) } } });
     cloud.create(uuid(9), { mode: "live", model: "nano-banana", prompt: "x", aspectRatio: "1:1" });
@@ -451,7 +482,7 @@ esac`,
 
 it("brings an older library up to date without losing anything", () => {
   const db = openDb(root);
-  db.exec("ALTER TABLE jobs DROP COLUMN settings; ALTER TABLE jobs DROP COLUMN model_name; ALTER TABLE jobs DROP COLUMN device; ALTER TABLE jobs DROP COLUMN provenance; ALTER TABLE jobs DROP COLUMN cloud; ALTER TABLE jobs DROP COLUMN media; ALTER TABLE jobs DROP COLUMN extra_files; DROP TABLE presets; PRAGMA user_version = 1;");
+  db.exec("DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; ALTER TABLE jobs DROP COLUMN settings; ALTER TABLE jobs DROP COLUMN model_name; ALTER TABLE jobs DROP COLUMN device; ALTER TABLE jobs DROP COLUMN provenance; ALTER TABLE jobs DROP COLUMN cloud; ALTER TABLE jobs DROP COLUMN media; ALTER TABLE jobs DROP COLUMN extra_files; DROP TABLE presets; PRAGMA user_version = 1;");
   db.prepare("INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, created_at) VALUES (?, 'h', 'demo', 'demo-print', 'old', '1:1', 'failed', 1, 1)").run(uuid(1));
   db.close();
   const upgraded = openDb(root);

@@ -5,7 +5,7 @@ import { isPending, type JobInput, type JobList, type JobView } from "@/lib/jobs
 import { findModel, isActive, localModelInfo, LORA_LIMITS, MODELS, modelsFor, settingsFor, type AppliedLora, type CatalogView, type LocalModel, type LocalState } from "@/lib/models";
 import { addToOutbox, readOutbox, removeFromOutbox, type Outgoing } from "@/lib/outbox";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
-import { isMaking, KINDS, SECTION_LABEL, sectionOf, type Making } from "@/lib/sections";
+import { isMaking, KINDS, SECTION_LABEL, sectionOf, type Making, type Section } from "@/lib/sections";
 import { CloudForm, type CloudDraft } from "./CloudForm";
 import { adjust, Controls } from "./Controls";
 import { Dashboard } from "./Dashboard";
@@ -21,6 +21,7 @@ import { Queue } from "./Queue";
 import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
 import { TrainingStudio } from "./training/TrainingStudio";
+import { WomenStudio } from "./women/WomenStudio";
 import { useJobs } from "./useJobs";
 import { replaceRoute, useRoute } from "./useRoute";
 
@@ -55,6 +56,8 @@ const firstChoice = ({ models, selected }: LocalState) =>
   models.find(({ id, available }) => available && id === selected) ?? models.find(({ available }) => available);
 
 interface Props {
+  /** The section of the address that was opened. */
+  home: Section;
   initial: JobList;
   liveSetup: string | null;
   /** True in a browser, where the desktop app's own windows and folders can't be opened. */
@@ -63,7 +66,7 @@ interface Props {
   initialLocal: LocalState | null;
 }
 
-export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
+export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Props) {
   const { jobs, total, offline, put, drop, refresh, showMore } = useJobs(initial);
   const [local, setLocal] = useState(initialLocal);
   const [catalog, setCatalog] = useState<CatalogView | null>(null);
@@ -76,7 +79,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
     const ready = initialLocal && firstChoice(initialLocal);
     return ready ? localInput(ready) : DEFAULT_INPUT;
   });
-  const { section, id: routed } = useRoute();
+  const { section, id: routed } = useRoute(home);
   const [drafts, setDrafts] = useState<Partial<Record<Making, CloudDraft>>>({});
   const [inCloud, setInCloud] = useState<Partial<Record<Making, boolean>>>({});
   const [toEdit, setToEdit] = useState<string | null>(null);
@@ -104,7 +107,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
       put(job);
       setSelectedId(job.id);
       setNotice(null);
-      replaceRoute(sectionOf(job));
+      replaceRoute(job.woman ? "women" : sectionOf(job));
     },
     [put],
   );
@@ -140,7 +143,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
       sending.current = true;
       const last = outgoing[outgoing.length - 1].input;
       if (last.cloud) setDrafts((now) => ({ ...now, [sectionOf(last)]: { ...last.cloud, prompt: last.prompt } }));
-      else setInput(withoutEdit(last));
+      else if (!last.woman) setInput(withoutEdit(last));
       for (const { requestId } of outgoing) await reconcile(requestId);
       sending.current = false;
       setBusy(null);
@@ -303,8 +306,8 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
   };
 
   /** Only for local images, which cost nothing. Starts a new job with the same settings. */
-  const retry = ({ mode, model, prompt, aspectRatio, settings }: JobView) => {
-    if (findModel(model, models)) void send({ mode, model, prompt, aspectRatio, settings });
+  const retry = ({ mode, model, prompt, aspectRatio, settings, woman }: JobView) => {
+    if (findModel(model, models)) void send({ mode, model, prompt, aspectRatio, settings, woman });
     else setNotice("That local model isn’t in your list anymore. Choose another one, then generate again.");
   };
 
@@ -408,7 +411,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
         section={section}
         library={local && { open: tab, onOpen: setTab }}
         training
-        counts={{ image: pending("image"), editing: pending("editing"), video: pending("video"), audio: pending("audio"), queue: jobs.filter((job) => isPending(job.status)).length, downloads: local?.downloads.filter(isActive).length }}
+        counts={{ women: jobs.filter((job) => job.woman && isPending(job.status)).length, image: pending("image"), editing: pending("editing"), video: pending("video"), audio: pending("audio"), queue: jobs.filter((job) => isPending(job.status)).length, downloads: local?.downloads.filter(isActive).length }}
         onSettings={() => setSettingsOpen(true)}
       />
 
@@ -437,6 +440,27 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
               applyLoras([{ sha256: job.output!.sha256, name: job.name, strength: 0.8, modelId: null, versionId: null, versionName: null }], model);
               window.location.hash = "#/image";
             }}
+          />
+        )}
+        {section === "women" && (
+          <WomenStudio
+            local={local}
+            device={device ?? ""}
+            jobs={jobs}
+            busy={busy !== null}
+            pictures={pictures}
+            inBrowser={inBrowser}
+            onGenerate={make}
+            onCancel={cancel}
+            onRetry={retry}
+            onRecheck={recheck}
+            onDelete={askToDelete}
+            onOpenFolder={inBrowser ? null : openImages}
+            onLocal={changeLocal}
+            onPrompt={takePrompt}
+            onReference={(url) => editFrom(url)}
+            onDataset={showDataset}
+            onConfirm={setConfirmation}
           />
         )}
         {section === "photos" && <PhotosStudio opened={routed} loras={local?.loras ?? []} inBrowser={inBrowser} onReference={(url) => editFrom(url)} onDataset={showDataset} onConfirm={setConfirmation} />}

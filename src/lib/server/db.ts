@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -93,6 +93,23 @@ export function openDb(dataDir: string): Db {
       );
       CREATE TABLE IF NOT EXISTS photo_items (album TEXT NOT NULL, sha256 TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (album, sha256));
       CREATE TABLE IF NOT EXISTS photo_datasets (id TEXT PRIMARY KEY, added_at INTEGER NOT NULL);
+    `);
+    // Version 6 added Women Studio: whom a picture shows, and what is remembered about each woman.
+    if (version < 6) db.exec(`
+      ALTER TABLE jobs ADD COLUMN woman TEXT;
+      ALTER TABLE jobs ADD COLUMN look TEXT;
+      CREATE INDEX jobs_woman ON jobs (woman, created_at DESC) WHERE woman IS NOT NULL AND deleted_at IS NULL;
+      CREATE TABLE women (
+        id           TEXT PRIMARY KEY,
+        name         TEXT,               -- the user's own
+        loras        TEXT,               -- SHA-256 of files the user added, as a list
+        words        TEXT,               -- trigger words the user entered for those, as a list
+        favorite     INTEGER NOT NULL DEFAULT 0,
+        hidden       INTEGER NOT NULL DEFAULT 0,
+        prefs        TEXT,
+        looks        TEXT,
+        added_at     INTEGER NOT NULL
+      );
     `);
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }).immediate();

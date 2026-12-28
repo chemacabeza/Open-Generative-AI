@@ -3,7 +3,10 @@ import { KnownError } from "./errors";
 import type { CloudRequest } from "../cloud/tools";
 import type { JobInput } from "../jobs";
 import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type LocalEdit, type LocalSettings, type ModelInfo } from "../models";
+import { readLook } from "../women";
 
+/** The IDs that Women Studio makes. */
+export const WOMAN = /^(civitai|training|lora)-[a-z0-9-]{1,80}$/;
 const MAX_CLOUD_PROMPT = 5000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -17,7 +20,7 @@ export function parseCreateRequest(
   readCloud?: (value: unknown, prompt: string) => CloudRequest,
 ): { id: string; input: JobInput; modelName: string | null } {
   if (typeof body !== "object" || body === null) throw new ValidationError("Send the request as a JSON object.");
-  const { requestId, mode, model, prompt, aspectRatio, settings, cloud } = body as Record<string, unknown>;
+  const { requestId, mode, model, prompt, aspectRatio, settings, cloud, woman } = body as Record<string, unknown>;
   if (!isRequestId(requestId)) throw new ValidationError("The request ID is missing or malformed.");
   if (mode !== "demo" && mode !== "local" && mode !== "live") throw new ValidationError("Choose Demo, Local AI or MuAPI Cloud.");
   if (cloud !== undefined && cloud !== null) {
@@ -38,6 +41,11 @@ export function parseCreateRequest(
   }
   const input: JobInput = { mode, model: info.id, prompt: prompt.trim(), aspectRatio };
   if (mode === "local") input.settings = parseSettings(settings, info);
+  if (woman !== undefined && woman !== null) {
+    const { id, look } = woman as Record<string, unknown>;
+    if (mode !== "local" || typeof id !== "string" || !WOMAN.test(id)) throw new ValidationError("Women Studio only makes pictures on this computer.");
+    input.woman = { id, look: readLook(look) };
+  }
   return { id: requestId, input, modelName: mode === "local" ? info.label : null };
 }
 

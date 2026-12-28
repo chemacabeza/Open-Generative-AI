@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- a local SVG needs no optimizing */
 import { useEffect, useRef } from "react";
 import { LIBRARY_LABEL, SECTION_LABEL, type Section } from "@/lib/sections";
+import { WOMEN_PATH } from "./useRoute";
 import type { Tab } from "./library/ModelLibrary";
 
 interface Props {
@@ -26,7 +27,11 @@ export function Sidebar({ section, library, training, counts, onSettings }: Prop
   }, [section]);
   const place = (name: Section) => (
     <li key={name}>
-      <a href={`#/${name}`} aria-current={section === name ? "page" : undefined} className={link(section === name)}>
+      <a href={name === "women" ? WOMEN_PATH : `#/${name}`} onClick={name === "women" ? (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault(); // the same page, so nothing has to be loaded again
+        window.location.hash = "#/women";
+      } : undefined} aria-current={section === name ? "page" : undefined} className={link(section === name)}>
         {SECTION_LABEL[name]}
         <Count of={counts[name]} />
       </a>
@@ -52,7 +57,7 @@ export function Sidebar({ section, library, training, counts, onSettings }: Prop
       </div>
       <div aria-hidden className="motif motif-strip shrink-0" />
       <nav ref={nav} aria-label="Sections" className="relative flex gap-4 overflow-x-auto px-3 py-3 lg:flex-1 lg:flex-col lg:gap-5 lg:py-5">
-        {group("Create", (["dashboard", "image", "editing", "video", "audio"] as const).map(place))}
+        {group("Create", (["dashboard", ...(library ? (["women"] as const) : []), "image", "editing", "video", "audio"] as const).map(place))}
         {library &&
           group(
             "Models",

@@ -102,7 +102,7 @@ processor, and local images wait until it has finished.
 
 `./run.sh photos` opens the Google Photos library. If the running studio is still an older version, it starts a separate copy of the new one on port 4312 instead of interrupting a training or a download. `./run.sh preview` does the same by hand.
 
-The copy has its own history and settings, no graphics card and no keys, and it reads your models and LoRAs without changing them. The Google Photos library is the real one. The next `./run.sh update` of the main studio removes the copy and takes over its library, Google connection, LoRA covers and datasets.
+The copy has its own history and settings, no graphics card and no keys, and it reads your models and LoRAs without changing them. The Google Photos library is the real one. The next `./run.sh update` of the main studio removes the copy and takes over its library, Google connection, LoRA covers, datasets and Women Studio settings.
 
 ## Settings and keys
 

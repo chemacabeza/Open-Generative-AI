@@ -1,0 +1,256 @@
+import type { Page } from "@playwright/test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import sharp from "sharp";
+import type { WomenState } from "../../src/lib/women";
+import { fakeCheckpoint, TENSORS } from "../support/fakeCheckpoint";
+import { fakeEngine } from "../support/fakeEngine";
+import { fakeLora } from "../support/fakeLora";
+import { FakeCivitai } from "../support/fakeRemote";
+import { expect, expectLoaded, StudioServer, test } from "./studio";
+
+// Women Studio: from a portrait to a photograph, with stand-ins for the engine and Civitai.
+
+let root: string;
+let studio: StudioServer;
+let civitai: FakeCivitai;
+const at = (...parts: string[]) => path.join(root, ...parts);
+const calls = () => { try { return readFileSync(at("engine/calls"), "utf8").trim().split("\n"); } catch { return []; } };
+const post = (url: string, body: object, method = "POST") => fetch(`${studio.url}${url}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((response) => response.json());
+
+test.setTimeout(30_000);
+test.use({ actionTimeout: 6000 });
+test.beforeEach(async () => {
+  root = mkdtempSync(path.join(tmpdir(), "azulejo women "));
+  for (const folder of ["loras", "training"]) mkdirSync(at(folder));
+  fakeCheckpoint(at("models/RealVisXL.safetensors"), TENSORS.sdxl);
+  const file = (name: string) => readFileSync(fakeLora(at("loras", `${name}.safetensors`), name));
+  const picture = (id: number, red: number) => sharp({ create: { width: 90, height: 120, channels: 3, background: { r: red, g: 120, b: 150 } } }).png().toBuffer().then((bytes) => ({ id, bytes }));
+  civitai = await new FakeCivitai().start();
+  const person = async (id: number, name: string, bytes: Buffer, words: string[] = []) => ({ id, name, description: "<p>A completely fictional character, portrayed as a woman from Spain and depicted as being 27 years old.</p>", versions: [{ id: id * 10, name: "V1", words, files: [{ id: id * 100, bytes }], images: [await picture(id * 1000, id * 12), await picture(id * 1000 + 1, id * 14)] }] });
+  civitai.models = [await person(11, "alina", file("alina")), await person(12, "carmen", file("carmen"), ["carmenword"]), await person(13, "zoya", file("zoya")), await person(14, "nuria", readFileSync(fakeLora(at("nuria.safetensors"), "nuria")), ["nuriaword"])];
+  civitai.models[3].author = "someone-new";
+  file("lucia_lora");
+  studio = await StudioServer.start({ HOME: root, AZULEJO_ENGINE_DIR: fakeEngine(at("engine")), AZULEJO_LORA_FOLDER: at("loras"), AZULEJO_MODEL_FOLDER: at("models"), AZULEJO_TRAINING_FOLDER: at("training"), AZULEJO_CIVITAI_URL: civitai.url, CIVITAI_API_KEY: civitai.key, HF_TOKEN: "" });
+  // What the user did long ago: scanned the folders, added the model, and imported the pictures.
+  await post("/api/local/scan", {});
+  await expect.poll(async () => ((await (await fetch(`${studio.url}/api/local`)).json()) as { loras: unknown[] }).loras.length).toBe(4);
+  const { found } = (await (await fetch(`${studio.url}/api/local`)).json()) as { found: { id: number; name: string }[] };
+  await post("/api/local/scan", { id: found.find(({ name }) => name === "RealVisXL")!.id }, "PUT");
+  await post("/api/previews", { action: "import", creator: "maker" });
+  await post("/api/local/download-folder", { path: at("loras") }, "PUT");
+  await expect.poll(async () => ((await (await fetch(`${studio.url}/api/women`)).json()) as { women: unknown[] }).women.length).toBe(3);
+});
+test.afterEach(async () => {
+  await studio.dispose();
+  civitai.stop();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const portraits = (page: Page) => page.getByRole("list", { name: "Portraits" }).getByRole("listitem");
+const settings = (page: Page) => page.getByRole("region", { name: "Settings" });
+const stage = (page: Page) => page.getByRole("region", { name: "Photograph" });
+const made = (page: Page, name: string) => page.getByRole("list", { name: `Photographs of ${name}` }).getByRole("listitem");
+const generate = (page: Page) => page.getByRole("button", { name: "Generate Image", exact: true });
+const shot = async (page: Page, name: string) => void (process.env.AZULEJO_SHOTS && (await page.screenshot({ path: path.join(process.env.AZULEJO_SHOTS, `${name}.png`) })));
+const open = async (page: Page) => {
+  await page.goto(`${studio.url}/women-studio`);
+  await expect(portraits(page)).toHaveCount(3);
+};
+
+test("one click on a portrait and one on Generate Image make a photograph", async ({ page }) => {
+  await open(page);
+  await expect(page).toHaveTitle(/Women Studio/);
+  await expect(page.getByRole("link", { name: "Women Studio" })).toHaveAttribute("aria-current", "page");
+  await expectLoaded(portraits(page).first().getByRole("button", { name: "Select Alina" }).locator("img"));
+  await page.getByRole("button", { name: "Select Carmen" }).click();
+  await expect(page.getByRole("button", { name: "Select Carmen" })).toHaveAttribute("aria-pressed", "true");
+  await generate(page).dblclick(); // the second click must not make another one
+  await expectLoaded(stage(page).getByRole("button", { name: "Open full screen" }).getByRole("img", { name: "Carmen: Automatic" }));
+  await expect(made(page, "Carmen")).toHaveCount(1);
+  expect(calls()).toHaveLength(1);
+  const [call] = calls();
+  expect(call).toContain("|-p|carmenword, A photorealistic professional portrait of an adult woman, natural facial expression,");
+  expect(call).toContain(":0.7>|-n|Blurry, low quality,");
+  expect(call).toContain("|-W|832|-H|1216|--steps|30|--cfg-scale|6.5|--sampling-method|euler_a|");
+  expect(call).toContain("RealVisXL.safetensors");
+  await shot(page, "women-studio");
+
+  // It is part of the same studio.
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(page).toHaveURL(`${studio.url}/#/history`);
+  await expect(page.getByRole("region", { name: "History" }).getByRole("listitem")).toHaveCount(1);
+  await page.goBack();
+  await expect(page).toHaveURL(`${studio.url}/women-studio`);
+  await expect(made(page, "Carmen")).toHaveCount(1);
+});
+
+test("styles, clothes and places change the prompt, and are remembered for each woman", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Select Alina" }).click();
+  await settings(page).getByText("Advanced Settings").click();
+  const prompt = settings(page).getByLabel("Prompt", { exact: true });
+  await settings(page).getByText("Elegant evening", { exact: true }).click();
+  await expect(prompt).toHaveValue(/long evening dress.*lobby of a luxury hotel/);
+  await settings(page).getByLabel("Clothing", { exact: true }).selectOption("Jeans and shirt");
+  await settings(page).getByLabel("Location", { exact: true }).selectOption("Plaza de España");
+  await settings(page).getByLabel("Expression", { exact: true }).selectOption("Smiling");
+  await settings(page).getByLabel("Pose", { exact: true }).selectOption("Walking");
+  await settings(page).getByLabel("Camera", { exact: true }).selectOption("Full body");
+  await settings(page).getByLabel("Lighting", { exact: true }).selectOption("Golden hour");
+  await expect(prompt).toHaveValue(/^A photorealistic full-body photograph, head to toe, of an adult woman, walking towards the camera, warm gentle smile, .*blue jeans and a light shirt.*Plaza de España.*golden hour/);
+  await settings(page).getByRole("button", { name: "Improve Prompt" }).click();
+  await expect(prompt).toHaveValue(/catchlights/);
+  await settings(page).getByRole("button", { name: "Save Favorite" }).click();
+  await expect(settings(page).getByRole("list", { name: "Favorite looks" }).getByRole("listitem")).toHaveCount(1);
+  await portraits(page).filter({ hasText: "Alina" }).getByRole("button", { name: "Favorite: Alina" }).click();
+  await generate(page).click();
+  await expect(made(page, "Alina")).toHaveCount(1);
+  await expect.poll(() => calls().at(-1)).toContain("blue jeans and a light shirt");
+  await expectLoaded(stage(page).getByRole("img", { name: /Alina: Elegant evening, Jeans and shirt/ }));
+
+  // Someone else starts from automatic.
+  await page.getByRole("button", { name: "Select Zoya" }).click();
+  await expect(settings(page).getByLabel("Clothing", { exact: true })).toHaveValue("auto");
+  await expect(made(page, "Zoya")).toHaveCount(0);
+
+  // Everything is still there after a crash of the server and in a new page.
+  await expect.poll(async () => ((await (await fetch(`${studio.url}/api/women`)).json()) as WomenState).women[0].prefs.improved).toBe(true);
+  await studio.stop();
+  await studio.launch();
+  await page.reload();
+  await page.getByRole("button", { name: "Only favorites" }).click();
+  await expect(portraits(page)).toHaveCount(1);
+  await page.getByRole("button", { name: "Select Alina" }).click();
+  await expect(settings(page).getByLabel("Location", { exact: true })).toHaveValue("plaza-espana");
+  await expect(made(page, "Alina")).toHaveCount(1);
+  await expect(settings(page).getByRole("list", { name: "Favorite looks" }).getByRole("listitem")).toHaveCount(1);
+  await settings(page).getByRole("button", { name: "Reset Settings" }).click();
+  await expect(settings(page).getByLabel("Location", { exact: true })).toHaveValue("auto");
+  await settings(page).getByRole("list", { name: "Favorite looks" }).getByRole("button").first().click();
+  await expect(settings(page).getByLabel("Location", { exact: true })).toHaveValue("plaza-espana");
+  await page.getByRole("button", { name: "Only favorites" }).click();
+  await page.getByLabel("Search by name").fill("zo");
+  await expect(portraits(page)).toHaveCount(1);
+});
+
+test("makes several, another one, and random looks, and shows them one after the other", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Select Zoya" }).click();
+  await settings(page).getByRole("button", { name: "Surprise Me" }).click();
+  await expect(settings(page).getByLabel("Clothing", { exact: true })).not.toHaveValue("auto");
+  const before = await settings(page).getByLabel("Clothing", { exact: true }).inputValue();
+  await settings(page).getByRole("button", { name: "Random Location" }).click();
+  await expect(settings(page).getByLabel("Clothing", { exact: true })).toHaveValue(before);
+  await settings(page).getByRole("button", { name: "Random Outfit" }).click();
+  await settings(page).getByRole("button", { name: "Random Style" }).click();
+  await expect(settings(page).getByRole("radio", { name: "Automatic" })).not.toBeChecked();
+  await settings(page).getByRole("button", { name: "Reset Settings" }).click();
+  await settings(page).getByRole("button", { name: "Generate 4 Images" }).click();
+  await expect(made(page, "Zoya")).toHaveCount(4);
+  await expect(settings(page).getByRole("button", { name: "Generate Another" })).toBeEnabled();
+  await settings(page).getByRole("button", { name: "Generate Another" }).click();
+  await expect(made(page, "Zoya").getByRole("button", { name: "Show Automatic" })).toHaveCount(5, { timeout: 15_000 });
+  const seeds = calls().map((call) => /--seed\|(\d+)/.exec(call)![1]);
+  expect(new Set(seeds).size).toBe(5);
+
+  await stage(page).getByRole("button", { name: "Next photograph" }).click();
+  await expect(made(page, "Zoya").nth(1).getByRole("button")).toHaveAttribute("aria-current", "true");
+  await stage(page).getByRole("button", { name: "Full Screen", exact: true }).click();
+  const viewer = page.getByRole("dialog", { name: "Photographs of Zoya, full screen" });
+  await expect(viewer.getByText("2 of 5")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer.getByText("3 of 5")).toBeVisible();
+  await viewer.getByRole("button", { name: "Close" }).click();
+  const download = page.waitForEvent("download");
+  await stage(page).getByRole("link", { name: "Download Image" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^azulejo-.*\.png$/);
+  await stage(page).getByRole("button", { name: "Use as cover" }).click();
+  await expect(page.getByRole("button", { name: "Select Zoya" }).locator("img")).toHaveAttribute("src", /lora=/);
+  await stage(page).getByRole("button", { name: "Open Image Folder" }).click();
+  await expect(page.getByRole("dialog", { name: "Your image folder" }).getByText(path.join(studio.dataDir, "images"))).toBeVisible();
+});
+
+test("adds a woman from a LoRA here, from a file and from Civitai, and nobody twice", async ({ page }) => {
+  await open(page);
+  const dialog = page.getByRole("dialog");
+  const add = page.getByRole("button", { name: "+ Add Another Woman" });
+  const agree = () => dialog.getByRole("checkbox", { name: /She is an adult/ }).check();
+  await add.click();
+  await dialog.getByRole("list", { name: "LoRAs to add" }).getByRole("button", { name: /Lucia/ }).click();
+  await expect(dialog.getByText("None are published")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Add her" })).toBeDisabled();
+  await agree();
+  await dialog.getByRole("button", { name: "Add her" }).click();
+  await expect(page.getByRole("button", { name: "Select Lucia" })).toHaveAttribute("aria-pressed", "true");
+  await generate(page).click();
+  await expect(made(page, "Lucia").getByRole("button", { name: "Show Automatic" })).toHaveCount(1);
+
+  await add.click();
+  await dialog.getByRole("button", { name: "A LoRA file" }).click();
+  writeFileSync(at("clara.safetensors"), readFileSync(fakeLora(at("source.safetensors"), "clara")));
+  await dialog.getByLabel("LoRA file").setInputFiles(at("clara.safetensors"));
+  await dialog.getByLabel("Trigger words, if you know them").fill("claraword");
+  await agree();
+  await dialog.getByRole("button", { name: "Add her" }).click();
+  await expect(portraits(page)).toHaveCount(5);
+  expect(readdirSync(at("loras/Added"))).toEqual(["clara.safetensors"]);
+  await add.click();
+  await dialog.getByRole("button", { name: "A LoRA file" }).click();
+  await dialog.getByLabel("LoRA file").setInputFiles(at("clara.safetensors")); // the same one again
+  await expect(dialog).toHaveCount(0);
+  await expect(portraits(page)).toHaveCount(5);
+
+  await add.click();
+  await dialog.getByRole("button", { name: "From Civitai" }).click();
+  await dialog.getByLabel("Address of the LoRA").fill("https://civitai.com/models/14");
+  await dialog.getByRole("button", { name: "Look it up" }).click();
+  await expect(dialog.getByText("nuriaword")).toBeVisible();
+  await expect(dialog.getByText("27, from Spain")).toBeVisible();
+  await shot(page, "women-add");
+  await agree();
+  await dialog.getByRole("button", { name: "Download and add" }).click();
+  await expect(portraits(page)).toHaveCount(6);
+  await expect(generate(page)).toBeEnabled({ timeout: 15_000 });
+  await expectLoaded(page.getByRole("button", { name: "Select Nuria" }).locator("img"));
+  await generate(page).click();
+  await expect.poll(() => calls().at(-1)).toContain("nuriaword, A photorealistic");
+});
+
+test("edits a profile, opens her gallery, and removes her without losing a file", async ({ page }) => {
+  await open(page);
+  const card = portraits(page).filter({ hasText: "Alina" });
+  await card.getByRole("button", { name: "View gallery: Alina" }).click();
+  const gallery = page.getByRole("dialog", { name: "alina" });
+  await expect(gallery).toBeVisible();
+  await gallery.getByRole("button", { name: "Close", exact: true }).click();
+  await card.getByRole("button", { name: "Edit profile: Alina" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit Alina" });
+  await dialog.getByLabel("Name").fill("Alina Ruiz");
+  await dialog.getByLabel("LoRA strength").fill("0.9");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Select Alina Ruiz" })).toBeVisible();
+  await page.getByRole("button", { name: "Quick Generate: Alina Ruiz" }).click();
+  await expect.poll(() => calls().at(-1)).toContain(":0.9>");
+  await page.getByRole("button", { name: "Edit profile: Alina Ruiz" }).click();
+  await page.getByRole("button", { name: "Remove from Women Studio" }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(portraits(page)).toHaveCount(2);
+  expect(readdirSync(at("loras")).filter((name) => name.endsWith(".safetensors"))).toHaveLength(4);
+});
+
+test("fits a phone and a small window", async ({ page }) => {
+  for (const [width, height] of [[390, 844], [820, 1100], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    // The longest description of a look must not push anything out of the window.
+    for (const [name, value] of [["Clothing", "Jeans and shirt"], ["Location", "Photography studio"], ["Expression", "Confident"], ["Pose", "Looking at camera"], ["Camera", "Professional portrait"], ["Lighting", "Night photography"]]) await settings(page).getByLabel(name, { exact: true }).selectOption(value);
+    await settings(page).getByRole("button", { name: /Save Favorite|Saved/ }).click();
+    await settings(page).getByText("Advanced Settings").click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}`).toBeLessThanOrEqual(0);
+    await generate(page).scrollIntoViewIfNeeded();
+    await expect(generate(page)).toBeInViewport();
+    await shot(page, `women-${width}`);
+  }
+});

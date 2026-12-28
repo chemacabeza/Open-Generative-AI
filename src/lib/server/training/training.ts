@@ -39,6 +39,8 @@ interface Options {
   base: string;
   local: LocalAi | null;
   civitai?: string;
+  /** The folder of a studio that trains elsewhere on this computer. It is only read. */
+  others?: string;
   gpu?: () => Promise<TrainerGpu | null>;
   now?: () => number;
 }
@@ -345,6 +347,35 @@ export class Training {
       this.describePictures([id]);
     }
     return id;
+  }
+
+  private stores() {
+    return [this.store, ...(this.options.others ? [new TrainingStore(this.options.others)] : [])];
+  }
+
+  /** The LoRAs that were trained here, with what is known for certain about each. */
+  trained(): Trained[] {
+    return this.stores().flatMap((store) =>
+      (store === this.store && this.owned ? this.jobs : store.jobs()).flatMap((job): Trained[] => {
+        if (!job.output) return [];
+        const file = store.at(job.dataset, "dataset.json");
+        if (!existsSync(file)) return [];
+        const { name, trigger, subject, source } = store.read(job.dataset);
+        const [face] = job.comparison.map(({ prompt }) => prompt);
+        const tested = job.comparison.flatMap(({ prompt, strength, likeness }) => (prompt === face && strength > 0 && typeof likeness === "number" ? [{ strength, likeness }] : []));
+        return [{ sha256: job.output.sha256, dataset: job.dataset, name, trigger, subject, modelId: source.kind === "civitai" ? source.modelId : null, good: job.verdict?.good ?? null, tested }];
+      }),
+    );
+  }
+
+  /** The training that uses the graphics card now, and how many wait after it. */
+  progress(): { name: string; step: number; steps: number; secondsLeft: number | null; waiting: number } | null {
+    for (const store of this.stores()) {
+      const jobs = store === this.store && this.owned ? this.jobs : store.jobs();
+      const now = jobs.find(({ status }) => isTrainingActive(status) && status !== "waiting" && status !== "paused");
+      if (now) return { name: now.name, step: now.step, steps: now.steps, secondsLeft: now.secondsLeft, waiting: jobs.filter(({ status }) => status === "waiting").length };
+    }
+    return null;
   }
 
   /** What other parts of the studio show about datasets. */
@@ -875,6 +906,19 @@ interface SavedState {
   path: string;
   /** How far the training was when it was saved. */
   step: number;
+}
+
+export interface Trained {
+  sha256: string;
+  dataset: string;
+  name: string;
+  trigger: string;
+  subject: string;
+  modelId: number | null;
+  /** What the test pictures said, or null before that. */
+  good: boolean | null;
+  /** How much the close-ups looked like the training pictures. */
+  tested: { strength: number; likeness: number }[];
 }
 
 /** How long the trainer has been at work since its first step, in milliseconds. */

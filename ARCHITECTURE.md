@@ -18,6 +18,8 @@ The same server runs in the browser version, inside Electron (`desktop/`) and in
 | `src/lib/server/uploads.ts`, `media.ts` | Chosen files, recognized by content and never by name |
 | `src/lib/server/local/` | The local engine, models and LoRAs |
 | `src/lib/server/training/` | LoRA training: import, datasets, the queue, and the lock that keeps two apps from working in one folder |
+| `src/lib/women.ts` | Women Studio's choices, prompt and automatic settings, shared by page and server |
+| `src/lib/server/women/` | Finds the women in the LoRA library, and remembers names, favorites and settings |
 | `src/lib/server/photos/` | Google Photos links, imported pictures stored once by SHA-256, and the official Photos Picker |
 | `src/lib/server/previews/` | Pictures of published LoRAs: synchronization, one folder per model, matching by SHA-256 |
 | `docker/trainer.cjs` | The training service in Docker. The studio runs `tool.py` and `run.py` in it through a socket file, and nothing else |

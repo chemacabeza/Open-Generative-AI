@@ -20,6 +20,8 @@ export interface Device {
 }
 
 interface Run {
+  /** The graphics card it runs on, and the memory it needs there, or null for the processor. */
+  needs: { device: string; bytes: number } | null;
   args: string[];
   size: readonly [number, number];
   result: CheckResult;
@@ -30,6 +32,11 @@ interface Run {
 
 const MAX_LOG = 64 * 1024;
 const HASH_LIMIT_MS = 30_000;
+const LOOK_AGAIN_MS = 5000;
+/** Memory that the engine works in, besides the model itself. */
+const ROOM = 1.5e9;
+const gigabytes = (bytes: number) => (bytes / 1e9).toFixed(1);
+export const HELD = "Waiting for the graphics card: a LoRA is being trained. This image starts by itself afterwards.";
 
 /** The engine reads this in a prompt and loads any path it names, so prompts must never contain it. */
 export const LORA_TAG = /<\s*lora\s*:/i;
@@ -135,7 +142,8 @@ export class LocalEngine implements ImageProvider {
       backend: null,
       ...(loras.length > 0 && { loras: loras.map(({ lora, file }) => ({ sha256: lora.sha256, file, tensors: null })) }),
     };
-    this.runs.set(id, { args, size, model: model.path, provenance, loras: loras.map(({ lora, file }) => ({ file, name: lora.name })), result: { state: "queued" } });
+    const needs = device.id === "CPU" ? null : { device: device.name, bytes: model.size + ROOM };
+    this.runs.set(id, { needs, args, size, model: model.path, provenance, loras: loras.map(({ lora, file }) => ({ file, name: lora.name })), result: { state: "queued" } });
     this.queue.push(id);
     this.next();
     return { providerJobId: id, device: device.name, provenance };
@@ -143,7 +151,9 @@ export class LocalEngine implements ImageProvider {
 
   async check(id: string): Promise<CheckResult> {
     // Runs live in memory only: an unknown one belonged to a session that ended.
-    return this.runs.get(id)?.result ?? { state: "failed", message: INTERRUPTED };
+    const run = this.runs.get(id);
+    if (!run) return { state: "failed", message: INTERRUPTED };
+    return run.result.state === "queued" && this.hold() ? { state: "queued", message: HELD } : run.result;
   }
 
   cancel(id: string) {
@@ -188,7 +198,27 @@ export class LocalEngine implements ImageProvider {
     this.next();
   }
 
+  /** The memory of a graphics card in bytes, or null when that can't be known. */
+  memory: (device: string) => Promise<{ free: number; total: number } | null> = async () => null;
+  private looking = false;
+
   private next() {
+    if (this.active || this.looking || this.hold() || this.queue.length === 0) return;
+    const first = this.runs.get(this.queue[0])!;
+    if (!first.needs) return this.start();
+    const { device, bytes } = first.needs;
+    this.looking = true;
+    void this.memory(device).catch(() => null).then((found) => {
+      this.looking = false;
+      // Another program can take the memory at any time, but starting without enough of it always fails.
+      // A model that never fits is the engine's to refuse, not something to wait for.
+      if (!found || found.free >= Math.min(bytes, found.total * 0.9)) return this.runs.get(this.queue[0]) === first ? this.start() : this.next();
+      first.result = { state: "queued", message: `Waiting for graphics memory: ${gigabytes(found.free)} GB are free, and this model needs about ${gigabytes(bytes)} GB. Another program is using the rest.` };
+      setTimeout(() => this.next(), LOOK_AGAIN_MS).unref();
+    });
+  }
+
+  private start() {
     if (this.active || this.hold()) return;
     const id = this.queue.shift();
     if (!id) return;

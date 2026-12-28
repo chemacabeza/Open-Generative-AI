@@ -26,6 +26,7 @@ services:
       AZULEJO_LORA_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRAs
       AZULEJO_TRAINING_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRA-Training
       AZULEJO_PHOTOS_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Google-Photos
+      AZULEJO_IMAGES_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/images # only shown, so that you can find them
       AZULEJO_TRAINER_SOCKET: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/run/trainer.sock
       AZULEJO_TRAINER_CLIENT: /app/docker/trainer-client.cjs
       AZULEJO_KEY_FILE: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/config/keys.env
