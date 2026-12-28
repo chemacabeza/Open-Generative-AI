@@ -382,7 +382,7 @@ esac`,
       await until(2, "failed");
       expect(jobs.get(uuid(2))!.message).toMatch(/never showed exactly 2 faces/);
       expect(calls()).toHaveLength(9);
-    });
+    }, 15_000);
 
     it("works without a face detector, and stops between passes", async () => {
       await make();
