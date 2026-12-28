@@ -314,7 +314,7 @@ export function buildMix(state: MixState, { women, extras, models }: MixContext)
     return [
       triggersOf(lora).join(", "), ...extraWords(character.id), ...extraWords(null),
       `${close ? "close-up portrait photograph" : photo.lead.replace(/^An? /, "").replace(/,$/, "")} of one adult woman`, ...traits(person),
-      close ? "" : `wearing ${clothing}`, close ? "" : (pick(POSE, character.pose) ?? ""),
+      close ? "" : `(wearing ${clothing.replace(/[()\\:]/g, " ")}:1.3)`, close ? "" : (pick(POSE, character.pose) ?? ""),
       pick(EXPRESSION, character.expression) ?? "natural expression", "looking at the camera",
       close ? "" : scene.place, light, "realistic skin texture, detailed eyes", photoId === "mono" ? "black and white, monochrome" : "natural colors", "sharp focus",
       state.improved ? IMPROVED : "",

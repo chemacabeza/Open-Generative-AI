@@ -79,7 +79,7 @@ test("two photographs, a scene and one button make a picture of both", async ({ 
   expect(calls()).toHaveLength(0); // nothing starts by itself
   await generate(page).dblclick();
   await done(page);
-  expect(calls()).toHaveLength(5);
+  expect(calls()).toHaveLength(6);
   expect(calls()[0]).not.toContain("<lora:");
   expect(calls()[1]).toMatch(/alinaword.*blue dress/);
   expect(calls()[1]).not.toMatch(/carmen/);
@@ -93,8 +93,8 @@ test("two photographs, a scene and one button make a picture of both", async ({ 
   await expect(page.getByText(/faces, hair and clothes can mix/)).toBeVisible();
   await generate(page).click();
   await expect.poll(async () => (await jobs()).filter(({ status }) => status === "completed").length).toBe(3);
-  expect(calls()).toHaveLength(11);
-  expect(calls()[10]).toMatch(/alinaword.*carmenword.*<lora:.*<lora:/);
+  expect(calls()).toHaveLength(13);
+  expect(calls()[12]).toMatch(/alinaword.*carmenword.*<lora:.*<lora:/);
 });
 
 test("each woman has her own clothes, hair and place, and is never there twice", async ({ page }) => {

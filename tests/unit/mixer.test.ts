@@ -156,10 +156,11 @@ describe("passes for each person", () => {
     const part = bodyOf(faces, 0, size, [832, 1216]);
     expect(await sharp(await cut(picture, part, [832, 1216])).metadata()).toMatchObject({ width: 832, height: 1216 });
     const red = await sharp({ create: { width: 832, height: 1216, channels: 3, background: "#ff0000" } }).png().toBuffer();
-    const { data, info } = await sharp(await putBack(picture, red, part, maskOf(part, faces, 0, size))).raw().toBuffer({ resolveWithObject: true });
+    const { data, info } = await sharp(await putBack(picture, red, part, maskOf(part, faces, 0, size, "body"))).raw().toBuffer({ resolveWithObject: true });
     expect(info).toMatchObject({ width: 1216, height: 832, channels: 3 });
     const at = (x: number, y: number) => [...data.subarray((y * 1216 + x) * 3, (y * 1216 + x) * 3 + 3)];
     expect(at(355, 270)).toEqual([255, 0, 0]);
+    expect(at(20, 20)).toEqual([64, 96, 128]); // what is behind her stays
     for (let y = 190; y < 330; y += 7) for (let x = 800; x < 910; x += 7) expect(at(x, y)).toEqual([64, 96, 128]);
   });
 });

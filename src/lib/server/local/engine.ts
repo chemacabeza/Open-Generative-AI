@@ -12,7 +12,7 @@ import { ModelError } from "./checkpoint";
 import type { FileHashes } from "./hashes";
 import type { Uploads } from "../uploads";
 import type { LoraLibrary } from "./loras";
-import { BODY_CHANGE, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, maskOf, putBack, SCENES, type Box } from "./people";
+import { BODY_CHANGE, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, isClose, JOIN_CHANGE, maskFile, maskOf, putBack, SCENES, type Box } from "./people";
 import type { Entry, ModelRegistry } from "./registry";
 
 export interface Device {
@@ -40,12 +40,14 @@ interface Pass {
   prompt: string;
   loras: Adapter[];
   size: readonly [number, number];
+  /** For somebody close to the camera. */
+  wide?: readonly [number, number];
   steps: number;
   seed: number;
   /** A picture to start from, and how much of it may change. */
   from: { file: string; mask: string | null; change: number } | null;
-  /** Whom this pass paints, over the scene. */
-  person: { at: number; name: string; what: "body" | "face" } | null;
+  /** Whom this pass paints, over the scene. "join" goes over the whole picture. */
+  person: { at: number; name: string; what: "body" | "join" | "face" } | null;
 }
 
 interface Active {
@@ -54,6 +56,7 @@ interface Active {
   stopped: boolean;
 }
 
+const CHANGE = { body: BODY_CHANGE, join: JOIN_CHANGE, face: FACE_CHANGE };
 const MAX_LOG = 64 * 1024;
 const HASH_LIMIT_MS = 30_000;
 const LOOK_AGAIN_MS = 5000;
@@ -174,10 +177,10 @@ export class LocalEngine implements ImageProvider {
     const sizes = sizesFor(model.family, variant);
     const passes: Pass[] = [
       { prompt: input.prompt, loras: shared, size, steps: settings.steps, seed, from: picture ? { file: picture.path, mask: mask?.path ?? null, change: edit!.strength } : null, person: null },
-      ...(["body", "face"] as const).flatMap((what) => people.map((person, at): Pass => ({
+      ...(["body", "join", "face"] as const).flatMap((what) => what === "join" ? (people.length > 0 ? [{ prompt: input.prompt, loras: shared, size, steps: settings.steps, seed: (seed + 99) % 4294967296, from: null, person: { at: 0, name: "", what } }] : []) : people.map((person, at): Pass => ({
         prompt: what === "face" ? person.face : person.prompt,
         loras: adapters.filter(({ sha256 }) => sha256 === person.lora || person.extras.includes(sha256) || shared.some((each) => each.sha256 === sha256)),
-        size: what === "face" ? sizes["1:1"] : sizes["2:3"],
+        size: what === "face" ? sizes["1:1"] : sizes["2:3"], wide: sizes["1:1"],
         steps: settings.steps, seed: (seed + 1 + at) % 4294967296, from: null, person: { at, name: person.name, what },
       }))),
     ];
@@ -300,7 +303,7 @@ export class LocalEngine implements ImageProvider {
     const [scene, ...others] = run.passes;
     const people = others.filter(({ person }) => person!.what === "body").length;
     // All steps of all passes as one count, so that the time that is left can be told.
-    const length = (pass: Pass) => (pass.person ? Math.max(1, Math.floor(pass.steps * (pass.person.what === "face" ? FACE_CHANGE : BODY_CHANGE))) : pass.steps);
+    const length = (pass: Pass) => (pass.person ? Math.max(1, Math.floor(pass.steps * CHANGE[pass.person.what])) : pass.steps);
     const total = run.passes.reduce((sum, pass) => sum + length(pass), 0);
     let before = 0;
     let backend: string | null = null;
@@ -329,14 +332,27 @@ export class LocalEngine implements ImageProvider {
     if (!picture || !faces) return { state: "failed", message: `The scene never showed exactly ${people} faces, after ${SCENES} tries. Press Generate again, or choose another scene or Fast Mode.` };
     before = scene.steps;
 
-    for (const pass of others) {
-      const { at, name, what } = pass.person!;
+    for (const planned of others) {
+      const { at, name, what } = planned.person!;
+      const pass = what === "body" && isClose(faces[at], run.size) ? { ...planned, size: planned.wide! } : planned;
+      if (what === "join") {
+        const file = path.join(work, "part.png");
+        writeFileSync(file, picture, { mode: 0o600 });
+        const joined = await paint({ ...pass, from: { file, mask: null, change: JOIN_CHANGE } }, "joining them with the scene");
+        if (!Buffer.isBuffer(joined)) return joined;
+        picture = joined;
+        before += length(pass);
+        continue;
+      }
       const part = (what === "face" ? headOf : bodyOf)(faces, at, run.size, pass.size);
       const file = path.join(work, "part.png");
       writeFileSync(file, await cut(picture, part, pass.size), { mode: 0o600 });
-      const painted = await paint({ ...pass, from: { file, mask: null, change: what === "face" ? FACE_CHANGE : BODY_CHANGE } }, what === "face" ? `${name}'s face` : name);
+      const mask = maskOf(part, faces, at, run.size, what);
+      const outline = path.join(work, "mask.png");
+      writeFileSync(outline, await maskFile(mask, part, pass.size), { mode: 0o600 });
+      const painted = await paint({ ...pass, from: { file, mask: outline, change: CHANGE[what] } }, what === "face" ? `${name}'s face` : name);
       if (!Buffer.isBuffer(painted)) return painted;
-      picture = await putBack(picture, painted, part, maskOf(part, faces, at, run.size));
+      picture = await putBack(picture, painted, part, mask);
       if (active.stopped) return null;
       before += length(pass);
     }

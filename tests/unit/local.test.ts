@@ -364,10 +364,11 @@ esac`,
       await until(1, "completed");
       expect(jobs.get(uuid(1))).toMatchObject({ width: 1216, height: 832 });
       const all = calls();
-      expect(all.map((call) => /\|-p\|(\w+ \w+)/.exec(call)![1])).toEqual(["scene of", "ana whole", "eva whole", "ana close", "eva close"]);
-      expect(all.map((call) => call.match(/<lora:/g)!.length)).toEqual([1, 2, 2, 2, 2]); // the style is for everybody
-      expect(all.map((call) => /\|-W\|(\d+)\|-H\|(\d+)/.exec(call)!.slice(1).join("x"))).toEqual(["1216x832", "832x1216", "832x1216", "1024x1024", "1024x1024"]);
-      expect(all.map((call) => call.includes("|-i|"))).toEqual([false, true, true, true, true]);
+      expect(all.map((call) => /\|-p\|(\w+ \w+)/.exec(call)![1])).toEqual(["scene of", "ana whole", "eva whole", "scene of", "ana close", "eva close"]);
+      expect(all.map((call) => call.match(/<lora:/g)!.length)).toEqual([1, 2, 2, 1, 2, 2]); // the style is for everybody
+      expect(all.map((call) => /\|-W\|(\d+)\|-H\|(\d+)/.exec(call)!.slice(1).join("x"))).toEqual(["1216x832", "832x1216", "832x1216", "1216x832", "1024x1024", "1024x1024"]);
+      expect(all.map((call) => call.includes("|-i|"))).toEqual([false, true, true, true, true, true]);
+      expect(all.map((call) => call.includes("|--mask|"))).toEqual([false, true, true, false, true, true]);
       expect(readdirSync(path.join(root, "several")).some((name) => name.startsWith("part"))).toBe(false);
     });
 
@@ -376,25 +377,25 @@ esac`,
       engine.faces = async () => answers.shift() ?? [];
       await make();
       await until(1, "completed");
-      expect(calls()).toHaveLength(6);
+      expect(calls()).toHaveLength(7);
       expect(new Set(calls().slice(0, 2).map((call) => /--seed\|(\d+)/.exec(call)![1])).size).toBe(2);
       await jobs.create(uuid(2), input, "xl").submission;
       await until(2, "failed");
       expect(jobs.get(uuid(2))!.message).toMatch(/never showed exactly 2 faces/);
-      expect(calls()).toHaveLength(9);
+      expect(calls()).toHaveLength(10);
     }, 15_000);
 
     it("works without a face detector, and stops between passes", async () => {
       await make();
       await until(1, "completed");
-      expect(calls()).toHaveLength(5);
+      expect(calls()).toHaveLength(6);
       await jobs.create(uuid(2), input, "xl").submission;
-      await vi.waitFor(() => expect(calls().length).toBeGreaterThan(5), 3000);
+      await vi.waitFor(() => expect(calls().length).toBeGreaterThan(6), 3000);
       await jobs.cancel(uuid(2));
       const now = calls().length;
       await new Promise((resolve) => setTimeout(resolve, 600));
       expect(calls().length).toBe(now);
-      expect(now).toBeLessThan(10);
+      expect(now).toBeLessThan(12);
     });
   });
 
