@@ -1,4 +1,4 @@
-# Migration to database version 4
+# Migration to database version 5
 
 Version 0.5.0 updates a version 3 library (0.4.x) the first time it opens it, in one transaction:
 
@@ -6,7 +6,7 @@ Version 0.5.0 updates a version 3 library (0.4.x) the first time it opens it, in
 - A new table `presets`.
 - A new folder `uploads` next to `images`.
 
-No existing column, row or image is changed. **Version 0.4.x refuses to open a version 4 library**, so make a backup first.
+No existing column, row or image is changed. Version 5 only adds four empty tables for the Google Photos library (`photo_albums`, `photo_images`, `photo_items` and `photo_datasets`). **Version 0.4.x refuses to open a version 4 or 5 library**, so make a backup first.
 
 ## Back up
 

@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
-readonly ROOT SERVICE=studio CONTAINER=azulejo-studio-app TRAINER=azulejo-studio-trainer IMAGE=azulejo-studio:local
+readonly ROOT SERVICE=studio CONTAINER=azulejo-studio-app TRAINER=azulejo-studio-trainer IMAGE=azulejo-studio:local PREVIEW=azulejo-studio-preview PREVIEW_PORT=4312
 readonly MIN_BUILD_GB=8 MIN_DATA_GB=5 HEALTH_SECONDS=180
 
 STORAGE=/media/Shared/Azulejo-Studio
@@ -120,6 +120,8 @@ make_folders() {
   local name
   for name in data images config cache downloads backups run; do mkdir -p -- "$STORAGE/Docker/$name"; done
   mkdir -p -- "$STORAGE/LoRA-Training"
+  # Private pictures and links: nobody else on this computer may look.
+  mkdir -p -m 700 -- "$STORAGE/Google-Photos"
   chmod 700 -- "$STORAGE/Docker/config" "$STORAGE/Docker/data" "$STORAGE/Docker/backups" "$STORAGE/Docker/run"
   local keys="$STORAGE/Docker/config/keys.env"
   if [[ ! -e "$keys" ]]; then
@@ -344,6 +346,7 @@ start() {
   if [[ "$(state "$TRAINER")" != missing ]]; then TRAINING=1; fi
   if (( TRAINING )) && [[ "$MODE" != gpu ]]; then warn "The training service needs the NVIDIA card, so it stays off."; quiet docker stop "$TRAINER" 2>/dev/null || true; TRAINING=0; fi
   local services=("$SERVICE"); if (( TRAINING )); then services+=(trainer); fi
+  retire_preview
   # One fixed project and container name: starting again changes nothing, or replaces it.
   compose up -d --no-build --remove-orphans "${services[@]}" || { show_logs; die "The container couldn't start." "The reason is in the output above." "Check the setup with: $ROOT/run.sh doctor"; }
   remember_mode
@@ -631,6 +634,13 @@ Azulejo Studio in Docker
   ./run.sh images           download what is new in your Civitai profile, once it was imported
   ./run.sh images NAME      import the LoRA images of this Civitai profile, such as your own
 
+  ./run.sh photos           open your Google Photos library
+  ./run.sh photos FILE      add the Google Photos links in a text file, and open it
+  ./run.sh photos-status    what is in that library, without showing the links
+
+  ./run.sh preview          run this version separately on port 4312, without touching the main studio
+  ./run.sh preview-stop     stop that copy; the next update of the main studio takes over its library
+
   ./run.sh launcher   add "Azulejo Studio Docker" to the applications menu
   ./run.sh autostart on|off open the studio after you sign in, or not
   ./run.sh help       this text
@@ -754,10 +764,130 @@ sys.exit(1 if state["problems"] else 0)
 PY
 }
 
+# ---------- A separate copy, for a new version while the main studio is busy ----------
+preview_compose() {
+  local files=(-f "$ROOT/compose.preview.yaml")
+  [[ -f "$STORAGE/Docker/preview/folders.json" ]] && files+=(-f "$STORAGE/Docker/preview/folders.json")
+  AZULEJO_STORAGE="$STORAGE" AZULEJO_PREVIEW_PORT="$PREVIEW_PORT" AZULEJO_UID="$(id -u)" AZULEJO_GID="$(id -g)" TZ="${TZ:-$(cat /etc/timezone 2>/dev/null || echo UTC)}" \
+    docker compose --project-directory "$ROOT" --env-file /dev/null "${files[@]}" "$@"
+}
+
+preview() {
+  prepare; lock
+  local home="$STORAGE/Docker/preview" waited=0
+  mkdir -p -m 700 -- "$home"
+  mkdir -p -- "$home/data/images" "$home/data/models" "$home/data/training" "$home/cache"
+  # Second names of the same files, so this takes no space. New pictures get files of their own.
+  if [[ ! -d "$home/Previews" ]]; then
+    if [[ -d "$STORAGE/LoRAs/Previews" ]]; then cp -al -- "$STORAGE/LoRAs/Previews" "$home/Previews"; else mkdir -- "$home/Previews"; fi
+  fi
+  [[ -d "$STORAGE/LoRAs/Previews" ]] || mkdir -- "$STORAGE/LoRAs/Previews"
+  [[ -e "$home/data/models/hashes.json" || ! -r "$STORAGE/Docker/downloads/hashes.json" ]] || cp -- "$STORAGE/Docker/downloads/hashes.json" "$home/data/models/hashes.json"
+  python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); json.dump({"services": {"preview": d["services"]["studio"]}}, open(sys.argv[2], "w"))' "$STORAGE/Docker/config/folders.json" "$home/folders.json"
+  if [[ "$(state "$PREVIEW")" != running* ]]; then
+    [[ -z "$(ss -Hltn "sport = :$PREVIEW_PORT")" ]] || die "Port $PREVIEW_PORT is already used by another program." "See which one: ss -ltnp 'sport = :$PREVIEW_PORT'"
+  fi
+  info "Building the separate copy. The main studio keeps running."
+  preview_compose build --quiet || die "The copy couldn't be built." "The reason is in the output above. The main studio wasn't touched."
+  preview_compose up -d --no-build || die "The copy couldn't start." "The main studio wasn't touched."
+  until [[ "$(state "$PREVIEW")" == running/healthy ]]; do
+    if (( waited++ >= HEALTH_SECONDS )); then docker logs --tail 25 "$PREVIEW" >&2 || true; die "The copy didn't become healthy." "The main studio wasn't touched."; fi
+    sleep 1
+  done
+  quiet docker exec "$PREVIEW" node /app/docker/discover.cjs
+  ok "The separate copy is ready: http://localhost:$PREVIEW_PORT"
+  info "It can't make images or train. Stop it with: $ROOT/run.sh preview-stop"
+}
+
+preview_stop() {
+  quiet check_docker
+  if [[ "$(state "$PREVIEW")" == missing ]]; then ok "There is no separate copy"; return; fi
+  preview_compose down
+  ok "Separate copy stopped. Your Google Photos library is kept."
+}
+
+# The main studio has the new version now. It gets what was made in the copy, and nothing is overwritten.
+retire_preview() {
+  local home="$STORAGE/Docker/preview" folder
+  [[ "$(state "$PREVIEW")" != missing ]] || return 0
+  quiet docker stop --time 20 "$PREVIEW"; quiet docker rm "$PREVIEW"
+  if [[ -f "$home/data/google-photos.json" && ! -e "$STORAGE/Docker/data/google-photos.json" ]]; then cp -p -- "$home/data/google-photos.json" "$STORAGE/Docker/data/google-photos.json"; fi
+  if [[ -d "$home/Previews/_covers" ]]; then mkdir -p -- "$STORAGE/LoRAs/Previews/_covers"; cp -rn -- "$home/Previews/_covers/." "$STORAGE/LoRAs/Previews/_covers/"; fi
+  for folder in "$home/data/training"/*/; do
+    [[ -f "$folder/dataset.json" && ! -e "$STORAGE/LoRA-Training/$(basename -- "$folder")" ]] || continue
+    cp -r -- "$folder" "$STORAGE/LoRA-Training/$(basename -- "$folder")"
+  done
+  ok "The separate copy is gone, and the main studio has its Google Photos library"
+}
+
+# ---------- Google Photos ----------
+# The main studio's port, or the separate copy's while the main one still runs a version without the library.
+photos_port() {
+  local port
+  for port in "$PORT" "$PREVIEW_PORT"; do
+    if curl --silent --fail --max-time 15 -o /dev/null "http://localhost:$port/api/photos"; then echo "$port"; return; fi
+  done
+}
+
+# Links go from the file to the studio on this computer. They are never printed.
+photos() {
+  local port
+  quiet check_docker
+  port="$(photos_port)"
+  if [[ -z "$port" ]]; then
+    if is_running; then
+      info "The running version has no Google Photos library yet, and updating it now could interrupt a training or a download."
+      preview; port="$PREVIEW_PORT"
+    else OPEN=0 start auto; port="$PORT"; fi
+  fi
+  PORT="$port"
+  if [[ -n "$1" ]]; then
+    [[ -f "$1" && -r "$1" ]] || die "The file can't be read: $1"
+  python3 -I - "http://localhost:$PORT/api/photos" "$1" <<'PY' || die "The links weren't added." "The reason is above."
+import json, sys, urllib.error, urllib.request
+with open(sys.argv[2], encoding="utf-8", errors="replace") as file: text = file.read(1_000_000)
+request = urllib.request.Request(sys.argv[1], json.dumps({"action": "add-links", "text": text}).encode(), {"Content-Type": "application/json"})
+try:
+    with urllib.request.urlopen(request, timeout=30) as answer: said = json.load(answer)["said"]
+except urllib.error.HTTPError as problem:
+    sys.exit(json.load(problem).get("error", str(problem)))
+except OSError as problem:
+    sys.exit(f"The studio didn't answer: {problem}")
+print("Links added:", said["added"], "  already there:", said["known"])
+PY
+  fi
+  photos_status || exit 1
+  echo; echo "Google Photos: http://localhost:$PORT/#/photos"
+  open_browser "/#/photos"
+}
+
+photos_status() {
+  local answer port; port="$(photos_port)"
+  if [[ -z "$port" ]]; then echo "No studio with a Google Photos library is running. Start it with: $ROOT/run.sh photos"; return 1; fi
+  answer="$(curl --silent --fail --max-time 15 "http://localhost:$port/api/photos")" || return 1
+  echo "Page:      http://localhost:$port/#/photos$([[ "$port" == "$PREVIEW_PORT" ]] && echo "  (separate copy)")"
+  python3 -I -c '
+import collections, json, sys
+state = json.load(sys.stdin)
+albums, images = state["albums"], state["images"]
+words = {"open": "open for anyone with the link", "sign-in": "ask for a Google sign-in", "gone": "expired or no longer shared", "unreachable": "could not be reached", "waiting": "not checked yet"}
+print("Links:    ", len(albums))
+for name, count in collections.Counter(each["state"] for each in albums).most_common(): print("           ", count, words[name])
+print("With imported pictures:", sum(bool(each["images"]) for each in albums), " linked to a LoRA:", sum(bool(each["lora"]) for each in albums))
+print("Pictures: ", len(images), "favorites:", sum(each["favorite"] for each in images), " reference:", sum(each["reference"] for each in images))
+print("Storage:  ", round(state["bytes"] / 1e6, 1), "MB in", state["folder"])
+print("Datasets: ", len(state["datasets"]), "of which approved:", sum(each["approved"] for each in state["datasets"]))
+google = state["google"]
+print("Google:   ", {"connected": "connected", "reconnect": "needs you to connect again", "off": "not connected"}[google["state"]] + ("" if google["configured"] else " (no Google client entered yet; it is optional)"))
+if state["task"]: print("Working:  ", state["task"]["label"], state["task"]["done"], "of", state["task"]["total"])
+if state["problem"]: print("Problem:  ", state["problem"])
+for problem in state["problems"]: print("Problem:  ", problem)' <<<"$answer"
+}
+
 main() {
   if [[ "${1:-}" == --gui ]]; then GUI=1; shift; fi
   local command="${1:-start}"
-  (( $# <= 1 )) || [[ "$command" =~ ^(images|restore|autostart)$ && $# == 2 ]] || die "One command at a time." "See: $ROOT/run.sh help"
+  (( $# <= 1 )) || [[ "$command" =~ ^(images|photos|restore|autostart)$ && $# == 2 ]] || die "One command at a time." "See: $ROOT/run.sh help"
   (( EUID != 0 )) || die "Don't run this as root." "Your own account is enough, and keeps your files yours."
   load_settings
   case "$command" in
@@ -782,6 +912,10 @@ main() {
     restore) restore "${2:-}" ;;
     autostart) autostart "${2:-}" ;;
     images) images "${2:-}" ;;
+    photos) photos "${2:-}" ;;
+    photos-status) photos_status || exit 1 ;;
+    preview) preview ;;
+    preview-stop) preview_stop ;;
     launcher) launcher ;;
     help|-h|--help) usage ;;
     *) die "Unknown command: $command" "See: $ROOT/run.sh help" ;;

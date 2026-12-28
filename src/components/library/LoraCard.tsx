@@ -1,5 +1,6 @@
 import { FAMILY_LABEL, LORA_LIMITS } from "@/lib/models";
-import { LoraPicture } from "../LoraPicture";
+import { LoraPicture, Pictures } from "../LoraPicture";
+import { useContext } from "react";
 import { parentOf, type Shown } from "./describe";
 import { fileSize, PageLink, plural } from "./shared";
 
@@ -49,10 +50,12 @@ export function LoraCard({ lora, grid, used, full, fits, blocked, switchTo, favo
       <output className="w-9 text-right tabular-nums">{strength.toFixed(2)}</output>
     </label>
   );
-  const links = model && (
+  const album = useContext(Pictures)?.albums?.[lora.sha256];
+  const links = (model || album) && (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
       {gallery && <button type="button" className="min-h-8 font-medium text-cobalt underline underline-offset-4" aria-label={`View gallery of ${label}`} onClick={onGallery}>View gallery ({model.here})</button>}
-      <PageLink href={model.url}>Civitai page</PageLink>
+      {model && <PageLink href={model.url}>Civitai page</PageLink>}
+      {album && <a href={`#/photos/${album}`} className="font-medium text-cobalt underline underline-offset-4" onClick={(event) => event.currentTarget.closest("dialog")?.close()}>Google Photos album</a>}
     </div>
   );
   const words = allWords.length > 0 && <p className="text-sm break-words text-soft">Trigger words: {allWords.slice(0, 6).join(", ")}</p>;

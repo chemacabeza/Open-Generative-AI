@@ -25,7 +25,9 @@ const ACTIONS: Record<string, (previews: Previews, body: Body) => void> = {
   dismiss: (previews) => previews.dismiss(),
 };
 
-export const GET = () => handle(() => Response.json(getRuntime().previews.view()));
+const view = () => ({ ...getRuntime().previews.view(), albums: getRuntime().photos.byLora() });
+
+export const GET = () => handle(() => Response.json(view()));
 
 /** Every change names one action, and answers with the whole state. */
 export const POST = (request: Request) =>
@@ -35,5 +37,5 @@ export const POST = (request: Request) =>
     if (!body || !act) return jsonError(400, "That isn't something the picture library can do.");
     const { previews } = getRuntime();
     act(previews, body);
-    return Response.json(previews.view());
+    return Response.json(view());
   });

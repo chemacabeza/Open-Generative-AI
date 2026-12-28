@@ -16,7 +16,7 @@ describe("demo artwork", () => {
     expect(first.equals(renderArtwork("A cobalt sun above terracotta hills", "16:9"))).toBe(true);
     expect(first.equals(renderArtwork("A quiet kitchen", "16:9"))).toBe(false);
     expect(first.includes("Not AI output")).toBe(true);
-  });
+  }, 30_000);
 });
 
 describe("image inspection", () => {

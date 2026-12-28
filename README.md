@@ -136,6 +136,18 @@ npm run desktop:smoke -- release/azulejo-studio_0.5.0_amd64.deb --model /path/to
 
 The build needs `unzip` and, the first time, internet. The smoke tests need `bubblewrap` and `xvfb`, or Docker for `--installed`. `--model` takes an SDXL checkpoint, which is only read. Neither installs anything on this computer or opens your library. For a new release, raise `version` in `package.json` first. The code is in `desktop/`, and the build scripts are in `scripts/`.
 
+## Google Photos
+
+**Google Photos** in the sidebar is a private library on this computer, kept in `Google-Photos` on the shared drive.
+
+- **Links.** Paste one link, or many at once. The studio opens each one like any visitor and keeps its title and cover. A card says whether the link opens, asks for a sign-in or has expired. Repeated links are ignored.
+- **Pictures.** Google lets no app read a shared album, not even your own. Open the album, choose **Download all**, and drop the ZIP file on the album here. You can also drop single pictures. Each picture is stored once, as the unchanged original.
+- **Your Google account (optional).** **Connect Google Photos** explains how to make your own free Google client. You then choose photos on Google's page, and the studio sees only those. The client and the permission stay in a file that only you can read.
+- **Using them.** Use a picture as a reference, make it an album's or a LoRA's cover, or collect pictures into a training dataset. Nothing generates or trains by itself: you review and approve each dataset first.
+- **Google's rules.** Pictures from the picker may only train a model that stays personal to you, so the studio asks you to confirm that.
+
+Removing an album here never changes Google Photos, and its imported pictures stay until you delete them.
+
 ## Web version
 
 Needs Node.js 22.12 or newer.

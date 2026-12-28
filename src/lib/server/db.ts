@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -63,6 +63,37 @@ export function openDb(dataDir: string): Db {
     // Version 4 added cloud models with files and settings of their own, and results that aren't one image.
     // Only new columns: every earlier entry keeps its values and stays an image.
     if (version < 4) db.exec("ALTER TABLE jobs ADD COLUMN cloud TEXT; ALTER TABLE jobs ADD COLUMN media TEXT NOT NULL DEFAULT 'image'; ALTER TABLE jobs ADD COLUMN extra_files TEXT; CREATE TABLE presets (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, created_at INTEGER NOT NULL);");
+    // Version 5 added the Google Photos library: only new tables. The pictures themselves are files on the shared drive.
+    if (version < 5) db.exec(`
+      CREATE TABLE IF NOT EXISTS photo_albums (
+        id           TEXT PRIMARY KEY,
+        url          TEXT NOT NULL UNIQUE,
+        name         TEXT,               -- the user's own
+        title        TEXT,               -- Google's
+        description  TEXT NOT NULL DEFAULT '',
+        state        TEXT NOT NULL DEFAULT 'waiting',
+        checked_at   INTEGER,
+        added_at     INTEGER NOT NULL,
+        favorite     INTEGER NOT NULL DEFAULT 0,
+        lora         TEXT,
+        cover_file   TEXT,               -- from the link
+        cover_image  TEXT                -- the user's choice, one of photo_images
+      );
+      CREATE TABLE IF NOT EXISTS photo_images (
+        sha256       TEXT PRIMARY KEY,
+        ext          TEXT NOT NULL,
+        name         TEXT NOT NULL,
+        width        INTEGER NOT NULL,
+        height       INTEGER NOT NULL,
+        size         INTEGER NOT NULL,
+        origin       TEXT NOT NULL,
+        added_at     INTEGER NOT NULL,
+        favorite     INTEGER NOT NULL DEFAULT 0,
+        reference    INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS photo_items (album TEXT NOT NULL, sha256 TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (album, sha256));
+      CREATE TABLE IF NOT EXISTS photo_datasets (id TEXT PRIMARY KEY, added_at INTEGER NOT NULL);
+    `);
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }).immediate();
   return db;

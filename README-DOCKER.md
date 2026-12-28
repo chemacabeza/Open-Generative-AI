@@ -66,6 +66,7 @@ Everything is under `/media/Shared/Azulejo-Studio` (`AZULEJO_STORAGE`):
 | `Models/`, `LoRAs/` | Shared with the desktop app, at the same path in the container |
 | `LoRA-Training/` | Datasets, checkpoints and the trainer. Shared with the desktop app |
 | `LoRAs/Previews/` | Pictures from Civitai, a folder per LoRA with `cover`, `preview-01`… and `metadata.json`. Shared with the desktop app and kept when the container is replaced |
+| `Google-Photos/` | Your Google Photos links and imported pictures. Private: only your account can open it. `Originals` has each picture once; the other folders hold second names of the same files |
 | `Docker/data/` | The database. Separate from the desktop app's |
 | `Docker/images/` | Images you make here |
 | `Docker/downloads/` | The lists of models, LoRAs and downloads |
@@ -95,6 +96,13 @@ processor, and local images wait until it has finished.
 
 **Other model folders** that the desktop app uses are mounted read-only
 (`AZULEJO_EXTRA_FOLDERS=auto`). Add your own in `.env.docker`.
+
+
+### A separate copy while the studio is busy
+
+`./run.sh photos` opens the Google Photos library. If the running studio is still an older version, it starts a separate copy of the new one on port 4312 instead of interrupting a training or a download. `./run.sh preview` does the same by hand.
+
+The copy has its own history and settings, no graphics card and no keys, and it reads your models and LoRAs without changing them. The Google Photos library is the real one. The next `./run.sh update` of the main studio removes the copy and takes over its library, Google connection, LoRA covers and datasets.
 
 ## Settings and keys
 

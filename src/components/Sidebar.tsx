@@ -68,6 +68,7 @@ export function Sidebar({ section, library, training, counts, onSettings }: Prop
               </li>
             )),
           )}
+        {group("Pictures", place("photos"))}
         {training && group("Train", place("training"))}
         {group("Activity", (["queue", "history"] as const).map(place))}
         <button type="button" className="btn mt-auto max-lg:hidden" onClick={onSettings}>

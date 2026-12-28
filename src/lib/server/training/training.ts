@@ -347,6 +347,11 @@ export class Training {
     return id;
   }
 
+  /** What other parts of the studio show about datasets. */
+  datasets() {
+    return this.store.ids().map((id) => { const { images, approved } = this.store.read(id); return { id, images: images.length, approved }; });
+  }
+
   /** An empty dataset for the user's own pictures. */
   createLocal(name: unknown, subject: unknown, rights: unknown): string {
     this.mustWork();

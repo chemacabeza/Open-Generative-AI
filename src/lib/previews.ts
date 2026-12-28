@@ -79,6 +79,8 @@ export interface PreviewState {
   matches: Record<string, PreviewMatch>;
   /** Covers from the user's own files, by the SHA-256 of the LoRA. The value changes with the picture. */
   covers: Record<string, string>;
+  /** The Google Photos album that the user linked to a LoRA, by the SHA-256 of the LoRA. */
+  albums?: Record<string, string>;
 }
 
 export const pictureUrl = (model: number, { id, here }: { id: number; here: string | null }) => `/api/previews/file?model=${model}&image=${id}&v=${here ?? ""}`;

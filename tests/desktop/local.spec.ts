@@ -295,7 +295,8 @@ test("models on Hugging Face: one approval, more while they download, a restart 
     await panel.getByRole("button", { name: "Close" }).click();
     expect(JSON.parse(readFileSync(path.join(app.data, "models/downloads.json"), "utf8"))).toHaveLength(4);
     await shown.getByRole("button", { name: "Open models folder" }).click();
-    await expect.poll(() => opened().map((each) => decodeURI(each).replace("file://", "").replace(/\/$/, ""))).toEqual([app.models]);
+    // Without a session bus, Electron may start the file manager in two ways for one call.
+    await expect.poll(() => [...new Set(opened().map((each) => decodeURI(each).replace("file://", "").replace(/\/$/, "")))]).toEqual([app.models]);
     await app.end(page);
 
     for (const { file } of wanted) hub.behave(file, {});

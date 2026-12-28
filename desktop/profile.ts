@@ -79,7 +79,7 @@ export function writePrivate(file: string, content: string | Buffer) {
   renameSync(`${target}.tmp`, target);
 }
 
-const SETTINGS = ["MUAPI_API_KEY", "MUAPI_BASE_URL", "HF_TOKEN", "AZULEJO_HUB_URL", "CIVITAI_API_KEY", "AZULEJO_CIVITAI_URL", "AZULEJO_LORA_FOLDER", "AZULEJO_MODEL_FOLDER", "AZULEJO_TRAINING_FOLDER", "AZULEJO_DEMO_DELAY_MS"] as const;
+const SETTINGS = ["MUAPI_API_KEY", "MUAPI_BASE_URL", "HF_TOKEN", "AZULEJO_HUB_URL", "CIVITAI_API_KEY", "AZULEJO_CIVITAI_URL", "AZULEJO_LORA_FOLDER", "AZULEJO_PHOTOS_FOLDER", "AZULEJO_MODEL_FOLDER", "AZULEJO_TRAINING_FOLDER", "AZULEJO_DEMO_DELAY_MS"] as const;
 export type Settings = Partial<Record<(typeof SETTINGS)[number], string>>;
 
 /** Reads NAME=value lines. Unknown names are ignored, so this file can't change how the server runs. */

@@ -6,6 +6,7 @@ import { LocalAi } from "./local/localAi";
 import { createDemoProvider } from "./providers/demo";
 import { createMuapiProvider, readBalance } from "./providers/muapi";
 import { Presets } from "./presets";
+import { Photos } from "./photos/photos";
 import { Previews } from "./previews/previews";
 import { ImageStorage } from "./storage";
 import { Training } from "./training/training";
@@ -16,6 +17,7 @@ const TICK_MS = 250;
 const LORA_FOLDER = "/media/Shared/Azulejo-Studio/LoRAs";
 /** Suggested for checkpoints until a folder is chosen. */
 const MODEL_FOLDER = "/media/Shared/Azulejo-Studio/Models";
+const PHOTOS_FOLDER = "/media/Shared/Azulejo-Studio/Google-Photos";
 const TRAINING_FOLDER = "/media/Shared/Azulejo-Studio/LoRA-Training";
 
 interface Runtime {
@@ -28,6 +30,8 @@ interface Runtime {
   training: Training;
   /** Pictures of the user's published LoRAs. */
   previews: Previews;
+  /** The user's Google Photos links, and pictures from them. */
+  photos: Photos;
   /** Lets submissions in progress get their answer, then closes the database. */
   close: () => Promise<void>;
 }
@@ -73,6 +77,16 @@ function start(): Runtime {
     loras: () => local?.loras.list() ?? [],
     civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
   });
+  const photos = new Photos({
+    db,
+    folder: process.env.AZULEJO_PHOTOS_FOLDER || PHOTOS_FOLDER,
+    data: dataDir,
+    training: () => training,
+    hasLora: (sha256) => local?.loras.list().some((lora) => lora.sha256 === sha256) ?? false,
+    google: process.env.AZULEJO_GOOGLE_URL || undefined,
+  });
+  const photosTimer = setInterval(() => void photos.tick(), 1000);
+  photosTimer.unref();
   const previewTimer = setInterval(() => previews.tick(), 60_000);
   previewTimer.unref();
   const trainingTimer = setInterval(() => void training.tick(), 1000);
@@ -94,10 +108,12 @@ function start(): Runtime {
     local,
     training,
     previews,
+    photos,
     close: async () => {
       clearInterval(trainingTimer);
       clearInterval(previewTimer);
-      await Promise.all([jobs.submissionsSettled(), training.close(), previews.close(), local?.close()]);
+      clearInterval(photosTimer);
+      await Promise.all([jobs.submissionsSettled(), training.close(), previews.close(), photos.close(), local?.close()]);
       clearInterval(timer);
       db.close();
     },

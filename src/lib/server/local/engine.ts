@@ -101,6 +101,7 @@ export class LocalEngine implements ImageProvider {
     if (edit && (!picture || (edit.mask && !mask))) throw new SubmitRejected("The picture to change isn't here anymore. Choose it again.");
     const devices = await this.listDevices();
     const device = devices.find(({ id }) => id === this.registry.device) ?? (await this.automaticDevice());
+    if (device.id === "CPU" && process.env.AZULEJO_REQUIRE_GPU === "separate") throw new SubmitRejected("This copy of the studio can't use the graphics card, so that it doesn't disturb your training. Make images in the main studio.");
 
     const id = `local_${randomUUID()}`;
     // The engine only learns names made here, which sort in the chosen order. They link to the checked files.

@@ -259,6 +259,7 @@ async function relay(request: Request): Promise<Response> {
   }
   if (request.method === "POST" && pathname === "/desktop/open-training") return openTraining(backend, request);
   if (request.method === "POST" && pathname === "/desktop/open-previews") return openPreviews(backend, request);
+  if (request.method === "POST" && pathname === "/desktop/open-photos") return openPhotos(backend);
   if (request.method === "POST" && pathname === "/desktop/open-models") return openModels(backend);
   if (request.method === "POST" && pathname === "/desktop/open-link") return openHubLink(request, openInBrowser);
   const service = services.find((each) => pathname === `/desktop/${each}-key`);
@@ -502,6 +503,12 @@ async function openPreviews({ port, secret }: Backend, request: Request): Promis
   const answer = await fetch(`http://127.0.0.1:${port}/api/previews/gallery?model=${model}`, { headers: { [LAUNCH_HEADER]: secret } }).catch(() => null);
   if (!answer?.ok) return new Response(null, { status: 404 });
   return new Response(null, { status: (await shell.openPath(((await answer.json()) as { path: string }).path)) ? 500 : 204 });
+}
+
+async function openPhotos({ port, secret }: Backend): Promise<Response> {
+  const answer = await fetch(`http://127.0.0.1:${port}/api/photos`, { headers: { [LAUNCH_HEADER]: secret } }).catch(() => null);
+  if (!answer?.ok) return new Response(null, { status: 404 });
+  return new Response(null, { status: (await shell.openPath(((await answer.json()) as { folder: string }).folder)) ? 500 : 204 });
 }
 
 async function openPath(target: string) {

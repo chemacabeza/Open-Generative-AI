@@ -15,6 +15,7 @@ import { usePreviews } from "./library/usePreviews";
 import { LocalEditor } from "./LocalEditor";
 import { LoraPicker } from "./LoraPicker";
 import { Pictures } from "./LoraPicture";
+import { PhotosStudio } from "./photos/PhotosStudio";
 import { Preview } from "./Preview";
 import { Queue } from "./Queue";
 import { Settings } from "./Settings";
@@ -438,6 +439,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
             }}
           />
         )}
+        {section === "photos" && <PhotosStudio opened={routed} loras={local?.loras ?? []} inBrowser={inBrowser} onReference={(url) => editFrom(url)} onDataset={showDataset} onConfirm={setConfirmation} />}
         {section === "history" && <History jobs={jobs} total={total} selectedId={null} title="History" empty="Everything you make is kept here, on this computer." onOpen={open} onShowMore={showMore} />}
         {making && (
           <>
