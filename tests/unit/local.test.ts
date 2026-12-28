@@ -372,6 +372,19 @@ esac`,
       expect(readdirSync(path.join(root, "several")).some((name) => name.startsWith("part"))).toBe(false);
     });
 
+    it("gives one alone her LoRA from the start, and only her face a second pass", async () => {
+      input = { ...input, settings: { ...input.settings!, people: input.settings!.people!.slice(0, 1), loras: input.settings!.loras!.slice(0, 1) } };
+      engine.faces = async () => [box(500)];
+      await make();
+      await until(1, "completed");
+      expect(calls().map((call) => /\|-p\|(\w+ \w+)/.exec(call)![1])).toEqual(["scene of", "ana close"]);
+      expect(calls().every((call) => call.includes("<lora:"))).toBe(true);
+      engine.faces = async () => []; // she looks away
+      await jobs.create(uuid(2), input, "xl").submission;
+      await until(2, "completed");
+      expect(calls()).toHaveLength(3);
+    });
+
     it("tries the scene again when it shows someone too many, and says so when that never helps", async () => {
       const answers = [[box(250)], [box(250), box(850)]];
       engine.faces = async () => answers.shift() ?? [];

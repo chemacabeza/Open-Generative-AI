@@ -40,6 +40,14 @@ describe("a mix", () => {
     expect(settings.loras!.map(({ strength }) => strength)).toEqual([0.7, 0.7]);
   });
 
+  it("paints the face of one alone again, with her words in both", () => {
+    const { settings, prompt, notes } = built({ ...EMPTY_MIX, people: [newCharacter("civitai-1")] });
+    expect(prompt).toMatch(/fionaword/);
+    expect(settings.people).toMatchObject([{ name: "Fiona", face: expect.stringMatching(/fionaword/) }]);
+    expect(notes.join()).toMatch(/her face is painted a second time/);
+    expect(built({ ...EMPTY_MIX, mode: "fast", people: [newCharacter("civitai-1")] }).settings.people).toBeUndefined();
+  });
+
   it("puts everything in one prompt in Fast Mode, says what that means, and lowers automatic strengths only", () => {
     const fast = built(two({ mode: "fast" }));
     expect(fast.settings.people).toBeUndefined();
@@ -120,7 +128,7 @@ describe("a mix", () => {
     const send = (change: (settings: Record<string, unknown>) => void) => { const body = JSON.parse(JSON.stringify(input)); change(body.settings); return parseCreateRequest({ requestId: "11111111-1111-4111-8111-000000000001", ...body }, () => ({ ...model, mode: "local", ratios: ["3:2", "2:3"] }) as never); };
     expect(send(() => undefined).input.settings!.people).toEqual(input.settings!.people);
     for (const wrong of [
-      (settings: Record<string, unknown>) => void (settings.people = [(settings.people as unknown[])[0]]),
+      (settings: Record<string, unknown>) => void (settings.people = []),
       (settings: Record<string, unknown>) => void ((settings.people as { lora: string }[])[0].lora = sha(77)),
       (settings: Record<string, unknown>) => void ((settings.people as { lora: string }[])[0].lora = sha(2)),
       (settings: Record<string, unknown>) => void ((settings.people as { extras: string[] }[])[0].extras = [sha(66)]),

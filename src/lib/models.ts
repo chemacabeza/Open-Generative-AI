@@ -89,7 +89,7 @@ export interface LocalSettings {
   loras?: AppliedLora[];
   /** Starts from a picture instead of from nothing. */
   edit?: LocalEdit;
-  /** Each of them is painted in a pass of her own, from left to right, after the scene. */
+  /** Each of them is painted in a pass of her own, from left to right, after the scene. One alone only gets a pass for her face. */
   people?: MixPerson[];
   /** The choices in the LoRA Mixer that led to this, so that it can be opened there again. */
   mixer?: MixState;

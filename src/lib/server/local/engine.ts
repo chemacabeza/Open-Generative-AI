@@ -172,12 +172,13 @@ export class LocalEngine implements ImageProvider {
     const { people = [] } = settings;
     const seed = settings.seed ?? 0;
     // Whoever gets a pass of her own has no part in the others, so nobody's features spread.
-    const personal = new Set(people.flatMap(({ lora, extras }) => [lora, ...extras]));
+    const alone = people.length === 1;
+    const personal = new Set(alone ? [] : people.flatMap(({ lora, extras }) => [lora, ...extras]));
     const shared = adapters.filter(({ sha256 }) => !personal.has(sha256));
     const sizes = sizesFor(model.family, variant);
     const passes: Pass[] = [
       { prompt: input.prompt, loras: shared, size, steps: settings.steps, seed, from: picture ? { file: picture.path, mask: mask?.path ?? null, change: edit!.strength } : null, person: null },
-      ...(["body", "join", "face"] as const).flatMap((what) => what === "join" ? (people.length > 0 ? [{ prompt: input.prompt, loras: shared, size, steps: settings.steps, seed: (seed + 99) % 4294967296, from: null, person: { at: 0, name: "", what } }] : []) : people.map((person, at): Pass => ({
+      ...(alone ? (["face"] as const) : (["body", "join", "face"] as const)).flatMap((what) => what === "join" ? (people.length > 0 ? [{ prompt: input.prompt, loras: shared, size, steps: settings.steps, seed: (seed + 99) % 4294967296, from: null, person: { at: 0, name: "", what } }] : []) : people.map((person, at): Pass => ({
         prompt: what === "face" ? person.face : person.prompt,
         loras: adapters.filter(({ sha256 }) => sha256 === person.lora || person.extras.includes(sha256) || shared.some((each) => each.sha256 === sha256)),
         size: what === "face" ? sizes["1:1"] : sizes["2:3"], wide: sizes["1:1"],
@@ -301,7 +302,7 @@ export class LocalEngine implements ImageProvider {
   /** The scene first, and then each person in a pass of her own that only sees her part of the picture. */
   private async several(run: Run, active: Active, work: string, used: LoraReport): Promise<CheckResult | null> {
     const [scene, ...others] = run.passes;
-    const people = others.filter(({ person }) => person!.what === "body").length;
+    const people = others.filter(({ person }) => person!.what === "face").length;
     // All steps of all passes as one count, so that the time that is left can be told.
     const length = (pass: Pass) => (pass.person ? Math.max(1, Math.floor(pass.steps * CHANGE[pass.person.what])) : pass.steps);
     const total = run.passes.reduce((sum, pass) => sum + length(pass), 0);
@@ -328,6 +329,8 @@ export class LocalEngine implements ImageProvider {
       const found = await this.faces(file).catch(() => null);
       if (active.stopped) return null;
       faces = found ? inOrder(found, people) : expected(people, run.size);
+      // One woman alone may look away. Then the picture is good as it is.
+      if (people === 1 && (!found || !faces)) return { state: "completed", load: async () => made, identify: () => this.identify(run, backend, used) };
     }
     if (!picture || !faces) return { state: "failed", message: `The scene never showed exactly ${people} faces, after ${SCENES} tries. Press Generate again, or choose another scene or Fast Mode.` };
     before = scene.steps;

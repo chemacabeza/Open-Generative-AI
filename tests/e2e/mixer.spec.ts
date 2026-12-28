@@ -151,6 +151,7 @@ test("a style LoRA, the prompt's buttons and the advanced settings reach the eng
   await page.getByText("Advanced Settings").click();
   await page.getByLabel("Steps").fill("12");
   await page.getByLabel("Seed").fill("77");
+  await page.getByRole("button", { name: "Fast", exact: true }).click();
   await generate(page).click();
   await done(page);
   expect(calls()).toHaveLength(1);

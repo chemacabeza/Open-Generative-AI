@@ -365,7 +365,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
 
         <div className="grid min-w-0 gap-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
           <div className="grid gap-2.5 rounded-2xl border border-line bg-card p-3 max-lg:sticky max-lg:bottom-2 max-lg:z-10 max-xl:order-first max-lg:order-none max-lg:shadow-lg">
-            {mix.people.length > 1 && (
+            {mix.people.length > 0 && (
               <div role="group" aria-label="Quality" className="grid grid-cols-2 gap-1.5">
                 {([["high", "High Quality"], ["fast", "Fast"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={mix.mode === id} className={`btn rounded-xl px-2 ${mix.mode === id ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => change({ mode: id })}>{label}</button>)}
               </div>

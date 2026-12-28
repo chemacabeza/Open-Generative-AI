@@ -82,7 +82,7 @@ function parsePeople(value: unknown, loras: readonly AppliedLora[]): MixPerson[]
   if (value === undefined || value === null) return [];
   const known = (sha256: unknown): sha256 is string => loras.some((each) => each.sha256 === sha256);
   const text = (each: unknown) => typeof each === "string" && each.trim() !== "" && each.length <= MAX_PROMPT_LENGTH;
-  if (!Array.isArray(value) || value.length < 2 || value.length > MOST_PASSES) throw new ValidationError(`High Quality Mode is for 2 to ${MOST_PASSES} people.`);
+  if (!Array.isArray(value) || value.length < 1 || value.length > MOST_PASSES) throw new ValidationError(`High Quality Mode is for 1 to ${MOST_PASSES} people.`);
   const people = (value as Partial<MixPerson>[]).map((each) => {
     if (!known(each?.lora) || typeof each.name !== "string" || !text(each.prompt) || !text(each.face) || !Array.isArray(each.extras) || !each.extras.every(known)) throw new ValidationError("The list of people is malformed.");
     return { lora: each.lora, name: each.name.slice(0, 60), prompt: each.prompt!.trim(), face: each.face!.trim(), extras: [...each.extras] };

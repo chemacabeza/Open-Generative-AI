@@ -271,7 +271,7 @@ export function buildMix(state: MixState, { women, extras, models }: MixContext)
   const usable = modelsForLora(models, { family });
   const model = usable.find(({ id }) => id === state.model) ?? usable[0];
   const several = found.length > 1;
-  const separate = several && state.mode === "high" && found.length <= MOST_PASSES;
+  const separate = state.mode === "high" && found.length <= MOST_PASSES;
   const scene: SceneCard = SCENE_CARDS[state.scene as SceneId] ?? (several ? SCENE_CARDS.friends : SCENE_CARDS.business);
   const photoId = (Object.hasOwn(PHOTOS, state.photo) ? state.photo : scene.photo) as PhotoId;
   const photo = PHOTOGRAPHY[photoId];
@@ -294,7 +294,7 @@ export function buildMix(state: MixState, { women, extras, models }: MixContext)
   const portrait = (person: BuiltPerson) => {
     const { character, lora, place, clothing } = person;
     const doing = [pick(POSE, character.pose), pick(EXPRESSION, character.expression)].filter(Boolean).join(", ");
-    const words = separate ? [] : [...triggersOf(lora), ...extraWords(character.id)];
+    const words = separate && several ? [] : [...triggersOf(lora), ...extraWords(character.id)];
     const about = [...words, ...traits(person)].join(", ");
     return `${person.name}${about ? `, ${about},` : ""} ${several ? `is ${place}` : `is ${scene.alone}`} wearing ${clothing}${doing ? `, ${doing}` : ""}.`;
   };
@@ -347,7 +347,8 @@ export function buildMix(state: MixState, { women, extras, models }: MixContext)
   const notes = [
     ...(several && !separate && state.mode === "high" ? [`More than ${MOST_PASSES} faces are too small for passes of their own, so this uses Fast Mode.`] : []),
     ...(several && !separate ? ["Fast Mode: all LoRAs work on the whole picture at once, so faces, hair and clothes can mix."] : []),
-    ...(separate ? ["High Quality: each woman is painted in a pass of her own, with only her LoRA. It takes about four times as long as Fast Mode."] : []),
+    ...(separate && !several ? ["High Quality: her face is painted a second time in full detail, so that she looks like herself from a distance too."] : []),
+    ...(separate && several ? ["High Quality: each woman is painted in a pass of her own, with only her LoRA. It takes about four times as long as Fast Mode."] : []),
     ...(factor < 1 ? ["Automatic strengths were lowered, so that the LoRAs work together."] : []),
   ];
   return {

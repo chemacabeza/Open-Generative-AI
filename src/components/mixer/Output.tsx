@@ -83,7 +83,7 @@ export function Output({ job, jobs, busy, model, names, onShow, onCancel, onAgai
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         <dt className="text-soft">Model</dt><dd className="truncate">{job ? job.modelName : (model ?? "Automatic")}</dd>
         <dt className="text-soft">LoRAs</dt><dd>{job ? used.map(({ name, strength }) => `${name} ${strength.toFixed(2)}`).join(", ") || "None" : names || "None yet"}</dd>
-        {job && <><dt className="text-soft">Way</dt><dd>{job.settings?.people ? "High Quality, one pass for each" : "Fast"}{ready && job.completedAt && `, ${Math.round((job.completedAt - job.createdAt) / 1000)} seconds`}</dd></>}
+        {job && <><dt className="text-soft">Way</dt><dd>{job.settings?.people ? "High Quality" : "Fast"}{ready && job.completedAt && `, ${Math.round((job.completedAt - job.createdAt) / 1000)} seconds`}</dd></>}
       </dl>
       {job && !isPending(job.status) && (
         <div className="grid grid-cols-2 gap-2">
