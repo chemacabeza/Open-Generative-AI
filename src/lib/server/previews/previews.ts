@@ -265,9 +265,15 @@ export class Previews {
     };
   }
 
-  /** Every picture of every model that may be shown, with its file here, if there is one. */
+  /** Whose LoRAs these are, once they were imported. */
+  get creator(): string | null {
+    return this.profile().creator || null;
+  }
+
+  /** Every picture of the user's own models and of women, with its file here, if there is one. Shoes and styles of others only have a gallery. */
   references(): (Pick<PreviewImage, "id" | "versionId" | "width" | "height" | "prompt" | "negative" | "details" | "createdAt" | "page"> & { model: number; name: string; file: string | null; sha256: string | null })[] {
-    return [...this.all()].flatMap(([folder, saved]) => saved.blocked ? [] : saved.images.map((image) => {
+    const mine = this.profile().creator.toLowerCase();
+    return [...this.all()].flatMap(([folder, saved]) => saved.blocked || (saved.creator.toLowerCase() !== mine && saved.subject !== "woman") ? [] : saved.images.map((image) => {
       const { id, versionId, width, height, prompt, negative, details, createdAt } = image;
       const here = this.stored(folder, saved, image);
       return { id, versionId, width, height, prompt, negative, details, createdAt, page: `https://civitai.com/images/${id}`, model: saved.modelId, name: saved.name, file: here?.file ?? null, sha256: here?.sha256 ?? null };

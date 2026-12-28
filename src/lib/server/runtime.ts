@@ -57,7 +57,7 @@ function start(): Runtime {
   const uploads = new Uploads(dataDir);
   const apiKey = process.env.MUAPI_API_KEY?.trim();
   const engine = process.env.AZULEJO_ENGINE_DIR;
-  const local = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, loraFolder: process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER, modelFolder: process.env.AZULEJO_MODEL_FOLDER || MODEL_FOLDER, uploads, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
+  const local: LocalAi | null = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, loraFolder: process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER, modelFolder: process.env.AZULEJO_MODEL_FOLDER || MODEL_FOLDER, uploads, creator: () => previews.creator, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
   const jobs = new JobService({
     db,
     storage: new ImageStorage(dataDir),
@@ -80,7 +80,7 @@ function start(): Runtime {
     civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
   });
   training.connect(jobs);
-  const previews = new Previews({
+  const previews: Previews = new Previews({
     db,
     trained: () => training.trained(),
     folder: path.join(process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER, "Previews"),

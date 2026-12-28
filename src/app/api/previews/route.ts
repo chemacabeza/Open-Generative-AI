@@ -2,6 +2,7 @@ import { KnownError } from "@/lib/server/errors";
 import { handle, jsonError } from "@/lib/server/http";
 import type { Previews } from "@/lib/server/previews/previews";
 import { getRuntime } from "@/lib/server/runtime";
+import { testedStrength } from "@/lib/server/women/women";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,10 @@ const ACTIONS: Record<string, (previews: Previews, body: Body) => void> = {
   dismiss: (previews) => previews.dismiss(),
 };
 
-const view = () => ({ ...getRuntime().previews.view(), albums: getRuntime().photos.byLora() });
+const view = () => {
+  const { previews, photos, training } = getRuntime();
+  return { ...previews.view(), albums: photos.byLora(), tested: Object.fromEntries(training.trained().flatMap(({ sha256, tested, scenes }) => (tested.length + scenes.length > 0 ? [[sha256, testedStrength(tested, scenes).strength]] : []))) };
+};
 
 export const GET = () => handle(() => Response.json(view()));
 

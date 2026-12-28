@@ -112,6 +112,7 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
             {label !== name && <p className="text-sm break-all text-soft">In {parentOf(path)}</p>}
             <p className="text-sm text-soft">{[version && `Version ${version}`, baseModel ?? FAMILY_LABEL[family], fileSize(size)].filter(Boolean).join(" · ")}</p>
             {from}
+            {lora.advised !== null && <p className="text-sm text-soft">Recommended strength {lora.advised.toFixed(2)}</p>}
             {(!compact || misfit) && fit}
             {!compact && words}
             <div className="mt-auto grid grid-cols-1 gap-2 pt-2">
@@ -140,6 +141,7 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
           {kind} for {baseModel ?? FAMILY_LABEL[family]}, {fileSize(size)}. {path}
           {copies.length > 0 && ` (and ${plural(copies.length, "identical copy", "identical copies")})`}
         </p>
+        {lora.advised !== null && <p className="text-sm text-soft">Recommended strength {lora.advised.toFixed(2)}</p>}
         {words}
         {fit}
         {from}

@@ -95,6 +95,8 @@ export interface PreviewState {
   covers: Record<string, string>;
   /** The Google Photos album that the user linked to a LoRA, by the SHA-256 of the LoRA. */
   albums?: Record<string, string>;
+  /** The strength at which a LoRA trained here did best in its tests. */
+  tested?: Record<string, number>;
 }
 
 export const pictureUrl = (model: number, { id, here }: { id: number; here: string | null }) => `/api/previews/file?model=${model}&image=${id}&v=${here ?? ""}`;

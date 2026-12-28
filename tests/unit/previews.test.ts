@@ -91,6 +91,17 @@ it("finds the page of exactly one file by its checksum, and tells when there is 
   expect(() => previews.findOnline("0".repeat(64))).toThrow(/isn't on this computer/);
 });
 
+it("keeps a style by somebody else out of the photographs to describe", async () => {
+  previews.sync("maker");
+  await idle();
+  const mine = previews.references().length;
+  previews.addModel(15);
+  await idle();
+  expect(model(15).here).toBe(1);
+  expect(previews.references()).toHaveLength(mine);
+  expect(previews.creator).toBe("maker");
+});
+
 it("downloads only what is new the next time, also after a restart", async () => {
   previews.sync("maker");
   await idle();

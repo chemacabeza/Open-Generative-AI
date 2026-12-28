@@ -15,6 +15,8 @@ export function PreviewTools({ previews, act, creator: suggested, loras, inBrows
   const busy = task !== null || previews.problem !== null;
   const [note, setNote] = useState<string | null>(null);
   const known = models.length > 0;
+  const mine = models.filter((model) => model.creator.toLowerCase() === creator.toLowerCase());
+  const others = models.length - mine.length;
   const shown = loras.filter(({ model }) => model?.cover);
   const without = loras.filter(({ sha256, model, preview }) => !model?.cover && !preview && !previews.covers[sha256]).length;
   const openFolder = async () => {
@@ -25,7 +27,7 @@ export function PreviewTools({ previews, act, creator: suggested, loras, inBrows
     const response = await fetch("/desktop/open-previews", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
     setNote(response?.ok ? null : "The folder couldn’t be opened.");
   };
-  const total = (count: (model: PreviewState["models"][number]) => number) => models.reduce((sum, model) => sum + count(model), 0);
+  const total = (count: (model: PreviewState["models"][number]) => number, of = models) => of.reduce((sum, model) => sum + count(model), 0);
   const missing = total(({ images, here }) => images - here);
 
   return (
@@ -34,7 +36,7 @@ export function PreviewTools({ previews, act, creator: suggested, loras, inBrows
         <h3 className="font-display text-lg font-semibold">Civitai images</h3>
         <p className="text-sm text-soft">
           {known
-            ? `${plural(models.length, "model")} by ${creator}, ${total(({ here }) => here)} of ${plural(total(({ images }) => images), "picture")} here, ${fileSize(total(({ bytes }) => bytes))}`
+            ? `${plural(mine.length, "model")} by ${creator}, ${total(({ here }) => here, mine)} of ${plural(total(({ images }) => images, mine), "picture")} here, ${fileSize(total(({ bytes }) => bytes, mine))}${others > 0 ? `, and ${plural(others, "model")} by others` : ""}`
             : "Shows your published LoRAs with the pictures you posted. No key is needed."}
         </p>
       </div>

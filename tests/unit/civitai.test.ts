@@ -69,6 +69,20 @@ const data = () => path.join(root, "data/models");
 const partials = () => readdirSync(data(), { recursive: true }).filter((name) => String(name).endsWith(".part"));
 
 describe("the catalog", () => {
+  it("lists the LoRAs of whoever's pictures were imported, without a catalog file", async () => {
+    let creator: string | null = null;
+    const local = new LocalAi(path.join(root, "data"), path.join(root, "engine"), { civitai: civitai.url, civitaiKey: null, home: path.join(root, "home"), creator: () => creator });
+    open.push(local);
+    local.sync();
+    await local.synced();
+    expect(local.catalog.models).toHaveLength(0);
+    creator = "maker";
+    local.sync();
+    await local.synced();
+    expect(local.catalog.view().creator).toBe("maker");
+    expect(local.catalog.models.length).toBeGreaterThan(2);
+  });
+
   it("imports every ID once, also from the file it finds or remembers", async () => {
     mkdirSync(path.join(root, "home/Downloads"), { recursive: true });
     const file = path.join(root, "home/Downloads/maker-civitai-loras.json");

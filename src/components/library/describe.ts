@@ -57,7 +57,7 @@ export function describe(loras: readonly LocalLora[], catalog: CatalogView | nul
       model,
       kin: (model && kin?.by) ?? null,
       person: (model && people.get(model.id)) ?? null,
-      advised: exact?.strength ?? null,
+      advised: exact?.strength ?? previews?.tested?.[lora.sha256] ?? null,
       version: version?.name || match?.version || null,
       baseModel: version?.baseModel || null,
       published: match?.title ?? (exact && [exact.name, version?.name].filter(Boolean).join(" ")),

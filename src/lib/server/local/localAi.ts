@@ -40,6 +40,8 @@ interface Options {
   /** Suggested for checkpoints until the user chooses a folder. */
   modelFolder?: string;
   uploads?: Uploads;
+  /** Whose pictures were imported. Without a catalog of their own, that is whose LoRAs are listed. */
+  creator?: () => string | null;
   /** Has the bundled worker for SDXL. */
   worker?: SdxlWorker;
   free?: (folder: string) => number;
@@ -82,12 +84,15 @@ export class LocalAi {
   /** The last file that was checked for an import. */
   private offer: (ModelSource & ImportOffer) | null = null;
 
+  private readonly creatorHere: () => string | null;
+
   constructor(
     dataDir: string,
     engineFolder: string,
-    { token = null, hub, civitaiKey = null, civitai, home = homedir(), loraFolder = null, modelFolder = path.join(dataDir, "models"), worker = new SdxlWorker(null), uploads, free, retryMs }: Options = {},
+    { token = null, hub, civitaiKey = null, civitai, home = homedir(), loraFolder = null, modelFolder = path.join(dataDir, "models"), worker = new SdxlWorker(null), uploads, creator = () => null, free, retryMs }: Options = {},
   ) {
     this.home = home;
+    this.creatorHere = creator;
     this.loraFolder = loraFolder;
     this.modelFolder = modelFolder;
     this.worker = worker;
@@ -219,6 +224,8 @@ export class LocalAi {
       } catch (error) {
         problem = error;
       }
+      const creator = this.creatorHere();
+      if (creator && !this.catalog.view().creator && this.catalog.models.length === 0) this.catalog.creator = creator;
       this.look();
       const suggesting = suggestFolders(this.home).then((found) => (this.suggested = found));
       const checking = this.civitaiKey ? this.civitai.recheck(this.civitaiKey) : null;
