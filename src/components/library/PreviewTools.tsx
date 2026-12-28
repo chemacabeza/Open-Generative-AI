@@ -80,7 +80,7 @@ export function PreviewTools({ previews, act, creator: suggested }: { previews: 
             <input type="checkbox" className="size-4 accent-cobalt" checked={auto} disabled={previews.problem !== null} onChange={({ target }) => void act("auto", { on: target.checked })} />
             Synchronize once a day
           </label>
-          <span>{syncedAt ? `Last synchronized ${time.format(syncedAt)}.` : "The last synchronization didn’t finish."} Everything here also works offline.</span>
+          <span>{syncedAt ? `Last synchronized ${time.format(syncedAt)}. ` : !task && "The last synchronization didn’t finish. "}Everything here also works offline.</span>
         </div>
       )}
     </section>

@@ -23,6 +23,7 @@ test.beforeEach(async () => {
   root = mkdtempSync(path.join(tmpdir(), "azulejo previews "));
   for (const folder of ["loras", "training"]) mkdirSync(at(folder));
   fakeCheckpoint(at("models/base xl.safetensors"), TENSORS.sdxl);
+  fakeCheckpoint(at("models/old one.safetensors"));
   fakeTrainer(at("training"), { stepMs: 50 });
   const file = (name: string) => readFileSync(fakeLora(at("loras", `${name}.safetensors`), name, LORA.sdxl));
   const picture = (id: number, red: number, more = {}) => sharp({ create: { width: 90, height: 120, channels: 3, background: { r: red, g: 90, b: 160 } } }).png().toBuffer().then((bytes) => ({ id, bytes, ...more }));
@@ -143,6 +144,18 @@ test("uses a LoRA, a prompt and a reference picture", async ({ page }) => {
     await open(page);
     await card(page, "harbor").getByRole("button", { name: "View gallery of harbor" }).click();
   };
+  // With another kind of checkpoint, it chooses one that fits, and says so before.
+  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await library(page).getByRole("tab", { name: "Installed" }).click();
+  await library(page).getByRole("button", { name: "Add and use old one" }).click();
+  await expect(page.getByLabel("Model", { exact: true }).locator("option:checked")).toHaveText("old one");
+  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await library(page).getByRole("tab", { name: "Local LoRAs" }).click();
+  await expect(card(page, "harbor")).toContainText("It doesn’t work with old one.");
+  await expect(card(page, "harbor")).toContainText("“Use LoRA” chooses base xl.");
+  await card(page, "harbor").getByRole("button", { name: "Use LoRA harbor" }).click();
+  await expect(page.getByLabel("Model", { exact: true }).locator("option:checked")).toHaveText("base xl");
+  await expect(page.getByRole("slider", { name: "Strength of harbor" })).toBeVisible();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await look();
   await gallery(page).getByRole("button", { name: "Copy prompt" }).click();

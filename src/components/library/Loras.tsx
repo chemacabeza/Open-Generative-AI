@@ -83,21 +83,35 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
   const toggle = (lora: Shown) =>
     onMix(mix.some(({ sha256 }) => sha256 === lora.sha256) ? mix.filter(({ sha256 }) => sha256 !== lora.sha256) : [...mix, entry(lora)]);
   /** The server looks at every file again first. Making the image is left to the user. */
-  const apply = async (mix: readonly AppliedLora[], show?: () => void) => {
-    if (!model) return;
-    const answer = await send<{ loras: AppliedLora[] }>("/api/local/loras", "POST", { model: model.id, loras: mix.filter(({ enabled }) => enabled !== false) });
+  const apply = async (mix: readonly AppliedLora[], target = model, show?: () => void) => {
+    if (!target) return;
+    const answer = await send<{ loras: AppliedLora[] }>("/api/local/loras", "POST", { model: target.id, loras: mix.filter(({ enabled }) => enabled !== false) });
     if (!answer) return void document.getElementById("library-body")?.scrollTo({ top: 0 });
-    onApplyLoras(mix.map((lora) => (lora.enabled === false ? lora : (answer.loras.find(({ sha256 }) => sha256 === lora.sha256) ?? lora))), model);
+    onApplyLoras(mix.map((lora) => (lora.enabled === false ? lora : (answer.loras.find(({ sha256 }) => sha256 === lora.sha256) ?? lora))), target);
     close();
     show?.();
   };
-  /** Puts one LoRA on the image form at once, next to those that are there. */
-  const applyOne = (lora: Shown) => {
-    const others = mix.filter(({ sha256 }) => sha256 !== lora.sha256);
-    void apply([...others.filter((each) => !problems.includes(each)), entry(lora)], onShowImage);
+  /** The chosen checkpoint, or else an installed one that this LoRA works with. */
+  const checkpointFor = ({ family }: Shown) => {
+    if (model?.family === family) return model;
+    const others = local.models.filter((each) => each.available && each.family === family);
+    return others.find(({ path }) => path.endsWith("/sd_xl_base_1.0.safetensors")) ?? others[0];
   };
+  const beside = (lora: Shown) => mix.filter((each) => each.sha256 !== lora.sha256 && loraProblem(each, local.loras, lora.family) === null);
+  /** Puts one LoRA on the image form at once, next to those that work with it. */
+  const applyOne = (lora: Shown) => void apply([...beside(lora), entry(lora)], checkpointFor(lora), onShowImage);
   const whyNot = (lora: Shown | undefined) =>
-    !lora ? "This LoRA isn’t on this computer. Download it from its Civitai page first." : !model ? "Choose a checkpoint first, under Installed." : model.family !== lora.family ? `It doesn’t work with ${model.name}. Choose another checkpoint.` : mix.length >= LORA_LIMITS.count && !mix.some(({ sha256 }) => sha256 === lora.sha256) ? `The mix is full. Up to ${LORA_LIMITS.count} LoRAs work together.` : null;
+    !lora
+      ? "This LoRA isn’t on this computer. Download it from its Civitai page first."
+      : !checkpointFor(lora)
+        ? `It needs a ${FAMILY_LABEL[lora.family]} checkpoint. Add one under Installed.`
+        : beside(lora).length >= LORA_LIMITS.count
+          ? `The mix is full. Up to ${LORA_LIMITS.count} LoRAs work together.`
+          : null;
+  const switchTo = (lora: Shown | undefined) => {
+    const target = lora && checkpointFor(lora);
+    return target && target.id !== model?.id ? target.name : null;
+  };
   const galleryLora = opened ? all.find(({ sha256, model }) => sha256 === opened.sha256 || (opened.sha256 === null && model?.id === opened.model)) : undefined;
   const absent = (previews?.models ?? []).filter(({ id, images }) => images > 0 && !all.some((lora) => lora.model?.id === id));
   const addFolder = async (url: string, path?: string) => {
@@ -166,7 +180,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
           working={working}
           act={act}
           inBrowser={inBrowser}
-          use={{ run: () => galleryLora && applyOne(galleryLora), blocked: whyNot(galleryLora) }}
+          use={{ run: () => galleryLora && applyOne(galleryLora), blocked: whyNot(galleryLora), switchTo: switchTo(galleryLora) }}
           onPrompt={(prompt) => (close(), onPrompt(prompt))}
           onReference={(url) => (close(), onReference(url))}
           onDataset={(id) => (close(), onDataset(id))}
@@ -263,6 +277,8 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
                 used={mix.some(({ sha256 }) => sha256 === lora.sha256)}
                 full={mix.length >= LORA_LIMITS.count}
                 fits={model ? { name: model.name, works: model.family === lora.family } : null}
+                blocked={whyNot(lora)}
+                switchTo={switchTo(lora)}
                 strength={strengthOf(lora)}
                 busy={busy}
                 onStrength={(strength) => setStrength(lora, strength)}

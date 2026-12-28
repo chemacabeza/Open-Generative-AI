@@ -15,7 +15,7 @@ interface Props {
   act: PreviewAct;
   inBrowser: boolean;
   /** Uses the LoRA that belongs to these pictures, or says why it can't be used. */
-  use: { run: () => void; blocked: string | null };
+  use: { run: () => void; blocked: string | null; switchTo: string | null };
   onPrompt: (prompt: string) => void;
   onReference: (url: string) => void;
   onDataset: (id: string) => void;
@@ -191,6 +191,7 @@ export function Gallery({ model, working, act, inBrowser, use, onPrompt, onRefer
                 <div className="grid gap-2">
                   <button type="button" className="btn btn-main" disabled={use.blocked !== null} onClick={leave(use.run)}>Use LoRA</button>
                   {use.blocked && <p className="text-sm">{use.blocked}</p>}
+                  {use.switchTo && <p className="text-sm text-soft">It also chooses the checkpoint {use.switchTo}.</p>}
                 </div>
                 {image && (
                   <>

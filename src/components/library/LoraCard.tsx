@@ -24,6 +24,9 @@ interface Props {
   full: boolean;
   /** The chosen checkpoint, and whether it works with this adapter. */
   fits: { name: string; works: boolean } | null;
+  /** Why it can't be used, or the checkpoint that using it chooses. */
+  blocked: string | null;
+  switchTo: string | null;
   favorite: boolean;
   strength: number;
   busy: boolean;
@@ -34,10 +37,10 @@ interface Props {
   onGallery: () => void;
 }
 
-export function LoraCard({ lora, grid, used, full, fits, favorite, strength, busy, onStrength, onToggle, onUse, onFavorite, onGallery }: Props) {
+export function LoraCard({ lora, grid, used, full, fits, blocked, switchTo, favorite, strength, busy, onStrength, onToggle, onUse, onFavorite, onGallery }: Props) {
   const { name, label, published, kind, family, size, path, copies, allWords, model, baseModel } = lora;
   const [low, high] = LORA_LIMITS.strength;
-  const blocked = fits?.works === false;
+  const misfit = fits?.works === false;
   const gallery = model !== null && model.images > 0;
   const heart = (
     <button type="button" className={`btn ${favorite ? "text-clay" : "text-soft"}`} aria-pressed={favorite} aria-label={`Favorite ${label}`} onClick={() => onFavorite(!favorite)}>
@@ -47,9 +50,9 @@ export function LoraCard({ lora, grid, used, full, fits, favorite, strength, bus
       </svg>
     </button>
   );
-  const use = <button type="button" className="btn btn-main" disabled={busy || !fits || blocked || (!used && full)} aria-label={`Use LoRA ${label}`} onClick={onUse}>Use LoRA</button>;
+  const use = <button type="button" className="btn btn-main" disabled={busy || blocked !== null} title={blocked ?? undefined} aria-label={`Use LoRA ${label}`} onClick={onUse}>Use LoRA</button>;
   const add = (
-    <button type="button" className="btn disabled:cursor-not-allowed disabled:opacity-50" disabled={!used && (full || blocked)} aria-label={`${used ? "Remove" : "Add"} LoRA ${label}`} title={used ? "Take it out of the mix" : "Add it to the mix"} onClick={onToggle}>
+    <button type="button" className="btn disabled:cursor-not-allowed disabled:opacity-50" disabled={!used && (full || misfit)} aria-label={`${used ? "Remove" : "Add"} LoRA ${label}`} title={used ? "Take it out of the mix" : "Add it to the mix"} onClick={onToggle}>
       {used ? "Remove" : "Add"}
     </button>
   );
@@ -67,7 +70,13 @@ export function LoraCard({ lora, grid, used, full, fits, favorite, strength, bus
     </div>
   );
   const words = allWords.length > 0 && <p className="text-sm break-words text-soft">Trigger words: {allWords.slice(0, 6).join(", ")}</p>;
-  const fit = blocked ? <p className="text-sm font-medium text-clay">It doesn’t work with {fits.name}.</p> : fits && <p className="text-sm text-cobalt-deep">Compatible with the chosen model</p>;
+  const fit = (
+    <>
+      {misfit && <p className="text-sm font-medium break-words text-clay">It doesn’t work with {fits.name}.</p>}
+      {fits?.works && <p className="text-sm text-cobalt-deep">Compatible with the chosen model</p>}
+      {switchTo && <p className="text-sm break-words text-soft">“Use LoRA” chooses {switchTo}.</p>}
+    </>
+  );
   const alias = published !== null && published !== name && <p className="text-sm break-words text-soft">{published}</p>;
 
   if (grid) {
