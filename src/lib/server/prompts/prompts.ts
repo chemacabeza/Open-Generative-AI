@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync } from "node:fs";
 import os from "node:os";
 import { MAX_PROMPT_LENGTH, PRESETS, type GpuStatus } from "../../models";
-import { clothingIn, KINDS, LOOKS, NO_SETTINGS, PRO_PRESETS, promptOf, ratioOf, readAnalysis, readLooks, sceneOf, type Analysis, type Kind, type Kinds, type LookRow, type PresetId, type PromptCard, type PromptState, type Settings, type VisionProgress } from "../../prompts";
+import { clothingIn, KINDS, LOOKS, NO_SETTINGS, PRO_PRESETS, promptOf, ratioOf, readAnalysis, readLooks, sceneOf, type Analysis, type Kind, type Kinds, type LookRow, type PresetId, type PromptCard, type PromptState, type Settings, type Source, type VisionProgress } from "../../prompts";
 import { readLook, readReference, readScene, withoutWords, type Look, type Reference, type Scene, type Woman } from "../../women";
 import type { Db } from "../db";
 import { KnownError } from "../errors";
@@ -213,6 +213,14 @@ export class Prompts {
     this.options.db.prepare("DELETE FROM image_prompts WHERE state = 'failed'").run();
     this.waits.clear();
     this.start();
+  }
+
+  /** Words for photographs that Civitai has none for, by the photograph's number there. */
+  suggested(): Map<number, { prompt: string; source: Source }> {
+    return new Map(this.cards().flatMap(({ key, prompt, source }) => {
+      const id = /^photo-(\d+)$/.exec(key)?.[1];
+      return id && prompt && source && source !== "original" ? [[Number(id), { prompt, source }] as const] : [];
+    }));
   }
 
   /** Reads photographs once more, for a better description. The user's own words stay in any case. */

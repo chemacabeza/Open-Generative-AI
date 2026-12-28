@@ -7,6 +7,8 @@ import { fileSize, PageLink, plural } from "./shared";
 interface Props {
   lora: Shown;
   grid: boolean;
+  /** Small cards leave out what isn't needed to recognize someone. */
+  compact: boolean;
   used: boolean;
   full: boolean;
   /** The chosen checkpoint, and whether it works with this adapter. */
@@ -27,7 +29,7 @@ interface Props {
   onRestore: () => void;
 }
 
-export function LoraCard({ lora, grid, used, full, fits, blocked, switchTo, favorite, strength, busy, onStrength, onToggle, onUse, onFavorite, onGallery, onPerson, onRestore }: Props) {
+export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switchTo, favorite, strength, busy, onStrength, onToggle, onUse, onFavorite, onGallery, onPerson, onRestore }: Props) {
   const { name, label, published, kind, family, size, path, copies, allWords, model, baseModel, version, person, kin } = lora;
   const [low, high] = LORA_LIMITS.strength;
   const misfit = fits?.works === false;
@@ -47,7 +49,7 @@ export function LoraCard({ lora, grid, used, full, fits, blocked, switchTo, favo
   );
   const slider = (
     <label className="flex items-center gap-2 text-sm">
-      <span className="text-soft">Strength</span>
+      <span className={compact ? "sr-only" : "text-soft"}>Strength</span>
       <input type="range" className="min-w-0 flex-1 accent-cobalt" aria-label={`${label} strength`} min={low} max={high} step={LORA_LIMITS.step} value={strength} onChange={({ target }) => onStrength(Number(target.value))} />
       <output className="w-9 text-right tabular-nums">{strength.toFixed(2)}</output>
     </label>
@@ -69,7 +71,8 @@ export function LoraCard({ lora, grid, used, full, fits, blocked, switchTo, favo
       {switchTo && <p className="text-sm break-words text-soft">“Use LoRA” chooses {switchTo}.</p>}
     </>
   );
-  const alias = published !== null && published !== name && <p className="text-sm break-words text-soft">{published}</p>;
+  const said = [person, version].filter(Boolean).join(" ").toLowerCase();
+  const alias = published !== null && published !== name && published.toLowerCase() !== said && <p className="text-sm break-words text-soft">{published}</p>;
 
   const from = kin && (
     <p className="text-sm text-soft">
@@ -102,16 +105,16 @@ export function LoraCard({ lora, grid, used, full, fits, blocked, switchTo, favo
           </div>
           {used && <span aria-hidden className="absolute top-3.5 left-3.5 rounded-full bg-cobalt px-3 py-1 text-sm font-semibold text-on-cobalt shadow">In the mix</span>}
           <button type="button" className={`absolute top-3.5 right-3.5 flex size-10 items-center justify-center rounded-full bg-card/90 shadow ${favorite ? "text-clay" : "text-soft hover:text-clay"}`} aria-pressed={favorite} aria-label={`Favorite ${label}`} onClick={() => onFavorite(!favorite)}>{shape}</button>
-          <div className="flex flex-1 flex-col gap-1 p-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
             <p className="font-display text-lg leading-tight font-semibold break-words">{person ?? name}</p>
             {person && <p className="text-sm break-words text-soft">{name}</p>}
             {alias}
             {label !== name && <p className="text-sm break-all text-soft">In {parentOf(path)}</p>}
             <p className="text-sm text-soft">{[version && `Version ${version}`, baseModel ?? FAMILY_LABEL[family], fileSize(size)].filter(Boolean).join(" · ")}</p>
             {from}
-            {fit}
-            {words}
-            <div className="mt-auto grid gap-2 pt-2">
+            {(!compact || misfit) && fit}
+            {!compact && words}
+            <div className="mt-auto grid grid-cols-1 gap-2 pt-2">
               {slider}
               <div className="flex flex-wrap gap-2 *:flex-auto">
                 {add}

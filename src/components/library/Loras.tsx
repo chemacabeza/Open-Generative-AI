@@ -276,6 +276,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
                 key={lora.sha256}
                 lora={lora}
                 grid={view === "grid"}
+                compact={view === "grid" && tiles === "small"}
                 used={mix.some(({ sha256 }) => sha256 === lora.sha256)}
                 full={mix.length >= LORA_LIMITS.count}
                 fits={model ? { name: model.name, works: model.family === lora.family } : null}

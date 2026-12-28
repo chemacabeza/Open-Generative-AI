@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- local pictures need no optimizing */
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { pictureUrl, smallUrl, type PreviewGallery } from "@/lib/previews";
+import { pictureUrl, type PreviewGallery } from "@/lib/previews";
+import { SOURCE_LABEL } from "@/lib/prompts";
 import { Pictures } from "../LoraPicture";
 import { Rights } from "../training/shared";
 import { CoverButton } from "./CoverButton";
@@ -121,6 +122,7 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onLook, onP
   };
   const own = useContext(Pictures)?.covers[lora ?? ""] !== undefined;
   const isCover = !own && gallery?.cover?.id === image?.id;
+  const words = image?.prompt ?? image?.suggested?.prompt ?? null;
   const version = gallery?.versions.find(({ id }) => id === image?.versionId);
   const ready = pictures.filter(({ here, sameAs }) => here && sameAs === null);
 
@@ -175,7 +177,7 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onLook, onP
             {pictures.map((each, index) => (
               <li key={each.id} className="relative shrink-0">
                 <button type="button" aria-label={`Show picture ${index + 1}`} aria-current={index === at} className={`block h-20 w-16 overflow-hidden rounded-tile border-2 ${index === at ? "border-cobalt" : "border-line"}`} onClick={() => { setShown(each.id); setZoom(1); setNote(null); }}>
-                  {each.here ? <img src={smallUrl(pictureUrl(model, each))} alt="" loading="lazy" decoding="async" className="size-full object-cover object-top" /> : <span className="text-sm text-clay">Missing</span>}
+                  {each.here ? <img src={pictureUrl(model, each)} alt="" loading="lazy" decoding="async" className="size-full object-cover object-top" /> : <span className="text-sm text-clay">Missing</span>}
                 </button>
                 {chosen && each.here && each.sameAs === null && (
                   <input type="checkbox" aria-label={`Use picture ${index + 1} for training`} className="absolute top-1 left-1 size-5 accent-cobalt" checked={chosen.has(each.id)} onChange={({ target }) => {
@@ -220,10 +222,11 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onLook, onP
                   <>
                     <div>
                       <h3 className="font-semibold">Prompt</h3>
-                      <p className="mt-1 text-sm break-words whitespace-pre-wrap">{image.prompt ?? <span className="text-soft">Civitai has no prompt for this picture.</span>}</p>
+                      <p className="mt-1 text-sm break-words whitespace-pre-wrap">{words ?? <span className="text-soft">Civitai has no prompt for this picture.</span>}</p>
+                      {!image.prompt && image.suggested && <p className="mt-1 text-sm text-soft">{SOURCE_LABEL[image.suggested.source]}. Civitai has no prompt for this picture.</p>}
                       <div className="mt-2 flex flex-wrap gap-2">
-                        <button type="button" className="btn" disabled={!image.prompt} onClick={() => void copy(image.prompt!, "Prompt")}>Copy prompt</button>
-                        <button type="button" className="btn" disabled={!image.prompt} onClick={leave(() => onPrompt(image.prompt!))}>Use prompt</button>
+                        <button type="button" className="btn" disabled={!words} onClick={() => void copy(words!, "Prompt")}>Copy prompt</button>
+                        <button type="button" className="btn" disabled={!words} onClick={leave(() => onPrompt(words!))}>Use prompt</button>
                       </div>
                       {image.negative && <p className="mt-2 text-sm break-words text-soft">Negative: {image.negative}</p>}
                     </div>

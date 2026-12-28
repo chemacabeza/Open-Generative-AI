@@ -669,6 +669,7 @@ test("Civitai images: they appear on the LoRA, and their folder and pages open",
     await expect(shown.getByText(/1 model by maker, 1 of 1 picture here/)).toBeVisible();
     await shown.getByRole("button", { name: "Open the pictures of harbor" }).click();
     const gallery = page.getByRole("dialog", { name: "Blue Harbor", exact: true });
+    await expectLoaded(shown.getByRole("list", { name: "Local LoRAs" }).locator("img"));
     await expectLoaded(gallery.locator("[data-stage] img"));
     await gallery.getByRole("button", { name: "Open image folder" }).click();
     await expect.poll(() => opened().map((each) => decodeURI(each).replace("file://", "").replace(/\/$/, ""))).toContain(path.join(app.loras, "Previews/blue-harbor"));
@@ -676,6 +677,9 @@ test("Civitai images: they appear on the LoRA, and their folder and pages open",
     await expect.poll(opened).toContain("https://civitai.com/models/11");
     await gallery.getByRole("link", { name: "Its page" }).click();
     await expect.poll(opened).toContain("https://civitai.com/images/5");
+    await gallery.getByRole("button", { name: "Close", exact: true }).click();
+    await shown.getByRole("button", { name: "Open image folder" }).click();
+    await expect.poll(() => opened().map((each) => decodeURI(each).replace("file://", "").replace(/\/$/, ""))).toContain(path.join(app.loras, "Previews"));
     await app.end(page);
   } finally {
     civitai.stop();

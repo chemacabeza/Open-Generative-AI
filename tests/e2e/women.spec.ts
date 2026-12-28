@@ -324,7 +324,10 @@ test.describe("with a vision model", () => {
     const library = page.getByRole("dialog", { name: "Model Library" });
     await library.getByRole("tab", { name: "Local LoRAs" }).click();
     await library.getByRole("button", { name: "Open the pictures of alina" }).click();
-    await page.getByRole("dialog", { name: "alina" }).getByRole("button", { name: "Use this look" }).click();
+    const opened = page.getByRole("dialog", { name: "alina" });
+    await expect(opened).toContainText("Suggested from image. Civitai has no prompt for this picture.");
+    await expect(opened.getByRole("button", { name: "Copy prompt" })).toBeEnabled();
+    await opened.getByRole("button", { name: "Use this look" }).click();
     await expect(page).toHaveURL(/\/women-studio$/);
     await expect(library).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Select Alina" })).toHaveAttribute("aria-pressed", "true");

@@ -94,6 +94,15 @@ test("imports my pictures, and shows them on the matching LoRA and in a gallery"
   await page.getByRole("dialog", { name: "Whom does private show?" }).getByRole("button", { name: "It’s none of them" }).click();
   await expect(card(page, "private").locator("img")).toHaveCount(0);
   await shot(page, "previews-cards");
+  for (const size of ["Small", "Large", "Medium"]) {
+    await library(page).getByRole("button", { name: size, exact: true }).click();
+    await expect(library(page).getByRole("button", { name: size, exact: true })).toHaveAttribute("aria-pressed", "true");
+    for (const width of [390, 900, 1267]) {
+      await page.setViewportSize({ width, height: 870 });
+      expect(await library(page).getByRole("list", { name: "Local LoRAs" }).evaluate((list) => [...list.children].flatMap((card) => [...card.querySelectorAll("button, input, img, p")].filter((each) => !each.closest(".group img") && each.getBoundingClientRect().right > card.getBoundingClientRect().right + 1)).length)).toBe(0);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(mine.getByRole("button", { name: "Use LoRA harbor" })).toBeVisible();
   expect(await library(page).evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);

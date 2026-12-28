@@ -1,4 +1,5 @@
 /** What the page and the server both know about pictures of published LoRAs. */
+import type { Source } from "./prompts";
 
 export interface PreviewImage {
   id: number;
@@ -11,6 +12,8 @@ export interface PreviewImage {
   height: number;
   prompt: string | null;
   negative: string | null;
+  /** Words that aren't from Civitai: seen by the vision model here, or written by the user. */
+  suggested?: { prompt: string; source: Source } | null;
   /** Other settings that Civitai knows, such as the sampler. */
   details: [name: string, value: string][];
   createdAt: string | null;
