@@ -259,7 +259,7 @@ export function WomenStudio(props: Props) {
                 <div className="grid grid-cols-2 gap-2">
                   <button type="button" className={`${button} col-span-2`} onClick={() => setTab("gallery")}>Choose a look from a photograph</button>
                   {(Object.keys(CHANGE_LABEL) as Change[]).map((what) => <button key={what} type="button" className={button} onClick={() => setOpen({ kind: "change", what })}>{CHANGE_LABEL[what]}</button>)}
-                  <button type="button" className={button} disabled={!setup} onClick={() => setOpen({ kind: "template" })}>Save as Template</button>
+                  <button type="button" className={`${button} col-span-2`} disabled={!setup} onClick={() => setOpen({ kind: "template" })}>Save as Template</button>
                   <button type="button" className={`${button} col-span-2 border-cobalt text-cobalt`} onClick={() => dress(surprise(prefs.look))}>Surprise Me</button>
                   <button type="button" className={button} onClick={() => dress(randomOutfit(prefs.look))}>Random Outfit</button>
                   <button type="button" className={button} onClick={() => dress(randomLocation(prefs.look))}>Random Location</button>
