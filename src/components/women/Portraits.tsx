@@ -42,9 +42,9 @@ export function Portraits({ women, selected, blocked, onSelect, onFavorite, onGa
   const [favorites, setFavorites] = useState(false);
   const wanted = plain(query.trim());
   const shown = women.filter((woman) => (!favorites || woman.favorite) && plain(woman.name).includes(wanted));
-  const tool = (woman: Woman, label: string, path: string, run: (woman: Woman) => void, disabled = false) => (
-    <button type="button" title={label} aria-label={`${label}: ${woman.name}`} disabled={disabled} className="flex h-9 flex-1 items-center justify-center text-soft transition hover:bg-wash hover:text-cobalt disabled:opacity-40 disabled:hover:bg-transparent" onClick={() => run(woman)}>
-      <Icon path={path} />
+  const tool = (woman: Woman, short: string, label: string, path: string, run: (woman: Woman) => void) => (
+    <button type="button" title={label} aria-label={`${label}: ${woman.name}`} className="flex h-9 flex-1 items-center justify-center gap-1 text-xs font-medium text-soft transition hover:bg-wash hover:text-cobalt" onClick={() => run(woman)}>
+      <Icon path={path} />{short}
     </button>
   );
   return (
@@ -55,7 +55,7 @@ export function Portraits({ women, selected, blocked, onSelect, onFavorite, onGa
         <input type="search" aria-label="Search by name" placeholder="Search by name" className={`${FIELD} rounded-xl`} value={query} onChange={({ target }) => setQuery(target.value)} />
         <button type="button" aria-pressed={favorites} aria-label="Only favorites" title="Only favorites" className={`btn shrink-0 rounded-xl text-lg ${favorites ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setFavorites(!favorites)}>{favorites ? "♥" : "♡"}</button>
       </div>
-      <p role="status" className="text-sm text-soft">{shown.length === women.length ? `${women.length} women` : `${shown.length} of ${women.length} women`}</p>
+      <p role="status" className="text-sm text-soft">{shown.length === women.length ? `${women.length} ${women.length === 1 ? "woman" : "women"}` : `${shown.length} of ${women.length} women`}</p>
       {shown.length === 0 && <p className="rounded-xl bg-wash p-4 text-sm leading-relaxed">{women.length === 0 ? "Nobody is here yet. Add a woman from one of your LoRAs." : favorites && !wanted ? "You have no favorites yet. Tap the heart on a portrait." : "Nobody has that name."}</p>}
       <ul aria-label="Portraits" className="grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-3 overflow-y-auto p-1 max-xl:flex max-xl:snap-x max-xl:overflow-x-auto max-xl:pb-3">
         {shown.map((woman) => {
@@ -73,10 +73,12 @@ export function Portraits({ women, selected, blocked, onSelect, onFavorite, onGa
                 </span>
               </button>
               <button type="button" aria-pressed={woman.favorite} aria-label={`Favorite: ${woman.name}`} className={`absolute top-1.5 right-1.5 flex size-9 items-center justify-center rounded-full bg-black/45 text-lg transition hover:bg-black/70 ${woman.favorite ? "text-[#ff8ba0]" : "text-white"}`} onClick={() => onFavorite(woman)}>{woman.favorite ? "♥" : "♡"}</button>
-              <div className="flex divide-x divide-line border-t border-line">
-                {tool(woman, "View gallery", ICONS.gallery, onGallery)}
-                {tool(woman, "Quick Generate", ICONS.quick, onQuick, blocked || woman.problem !== null)}
-                {tool(woman, "Edit profile", ICONS.edit, onEdit)}
+              <button type="button" aria-label={`Generate Image: ${woman.name}`} disabled={blocked || woman.problem !== null} className="flex h-10 w-full items-center justify-center gap-1.5 bg-cobalt text-sm font-semibold text-on-cobalt transition hover:bg-cobalt-deep disabled:cursor-not-allowed disabled:bg-soft" onClick={() => onQuick(woman)}>
+                <Icon path={ICONS.quick} />Generate Image
+              </button>
+              <div className="flex divide-x divide-line">
+                {tool(woman, "Gallery", "View gallery", ICONS.gallery, onGallery)}
+                {tool(woman, "Edit", "Edit profile", ICONS.edit, onEdit)}
               </div>
             </li>
           );

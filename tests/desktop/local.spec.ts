@@ -513,6 +513,36 @@ test("local LoRAs: the default folder, a picture, and a mix that survives a rest
   await app.end(page);
 });
 
+test("Women Studio: a portrait, everything filled in, and still there after a restart", async ({ app }) => {
+  fakeCheckpoint(path.join(app.home, "Fooocus/models/base.safetensors"), TENSORS.sdxl);
+  fakeLora(path.join(app.loras, "lucia_lora.safetensors"), "lucia");
+  let page = await app.open();
+  const shown = await openLibrary(page);
+  await shown.getByRole("button", { name: "Add and use base" }).click();
+  await page.keyboard.press("Escape");
+  await expect(shown).toHaveCount(0);
+  await page.getByRole("link", { name: "Women Studio" }).click();
+  await page.getByRole("button", { name: "+ Add Another Woman" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("list", { name: "LoRAs to add" }).getByRole("button", { name: /Lucia/ }).click();
+  await dialog.getByRole("checkbox", { name: /She is an adult/ }).check();
+  await dialog.getByRole("button", { name: "Add her" }).click();
+  await expect(page.getByRole("button", { name: "Select Lucia" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Favorite: Lucia" }).click();
+  await page.screenshot({ path: path.join(process.env.AZULEJO_SMOKE_OUTPUT!, "women-studio.png") });
+  await app.end(page);
+
+  page = await app.open();
+  await page.getByRole("link", { name: "Women Studio" }).click();
+  await expect(page.getByRole("button", { name: "Favorite: Lucia" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Select Lucia" }).click();
+  await page.getByRole("button", { name: "Generate Image", exact: true }).click();
+  // The model has no weights: the packaged engine must really be asked, and nothing may be made up.
+  await expect.poll(() => app.stored()).toEqual({ rows: 1, submissions: 1, images: 0 });
+  await expect(page.getByRole("list", { name: "Photographs of Lucia" }).getByRole("listitem")).toHaveCount(1);
+  await app.end(page);
+});
+
 for (const [size, width, height] of [["normal", 1280, 860], ["small", 900, 620]] as const) {
   test(`local LoRA tools in a ${size} window: preferences of 0.4.5, sort, rename, copy, shortcuts and folder changes`, async ({ app }) => {
     const keyboard = size === "small";

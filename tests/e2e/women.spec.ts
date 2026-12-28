@@ -231,7 +231,7 @@ test("edits a profile, opens her gallery, and removes her without losing a file"
   await dialog.getByLabel("LoRA strength").fill("0.9");
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("button", { name: "Select Alina Ruiz" })).toBeVisible();
-  await page.getByRole("button", { name: "Quick Generate: Alina Ruiz" }).click();
+  await page.getByRole("button", { name: "Generate Image: Alina Ruiz" }).click();
   await expect.poll(() => calls().at(-1)).toContain(":0.9>");
   await page.getByRole("button", { name: "Edit profile: Alina Ruiz" }).click();
   await page.getByRole("button", { name: "Remove from Women Studio" }).click();

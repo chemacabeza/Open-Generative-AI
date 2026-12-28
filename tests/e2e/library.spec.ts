@@ -65,6 +65,8 @@ const test = base.extend<{ world: World; withKey: boolean }>({
     rmSync(root, { recursive: true, force: true });
   },
 });
+// The page keeps asking for news: let what is on its way arrive before the studio is stopped.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
 
 /** The list of models reads the start of files by itself. Anything more would be a download. */
 const headsOnly = ({ storage }: FakeHub, repo: string) => {
