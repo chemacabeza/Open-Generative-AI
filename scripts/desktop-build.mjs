@@ -46,6 +46,14 @@ cpSync(path.join(root, "public"), path.join(server, "public"), { recursive: true
 rmSync(path.join(server, "node_modules/@img"), { recursive: true, force: true });
 rmSync(path.join(server, "node_modules/sharp"), { recursive: true, force: true });
 
+// Next.js only warns when it can't copy something, for example because another build runs. A page would then fail in the app.
+const built = path.join(server, dist, "server");
+for (const file of readdirSync(built, { recursive: true }).filter((name) => name.endsWith(".js"))) {
+  for (const [, chunk] of readFileSync(path.join(built, file), "utf8").matchAll(/"(server\/chunks\/[^"]+?\.js)"/g)) {
+    if (!existsSync(path.join(server, dist, chunk))) throw new Error(`The build is incomplete: ${file} needs ${chunk}. Build again, with no other build at the same time.`);
+  }
+}
+
 // SQLite's library is a Node-API build, so the same file works in Node.js and Electron. Keep this machine's only.
 const prebuilds = path.join(server, "node_modules/better-sqlite3/prebuilds");
 const native = `linux-${process.arch}.node`;
