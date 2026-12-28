@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import type { JobList } from "../../src/lib/jobs";
+import type { PromptState } from "../../src/lib/prompts";
 import type { WomenState } from "../../src/lib/women";
 import { fakeCheckpoint, TENSORS } from "../support/fakeCheckpoint";
 import { fakeEngine } from "../support/fakeEngine";
@@ -43,6 +44,8 @@ test.beforeEach(async () => {
   await post("/api/previews", { action: "import", creator: "maker" });
   await post("/api/local/download-folder", { path: at("loras") }, "PUT");
   await expect.poll(async () => ((await (await fetch(`${studio.url}/api/women`)).json()) as { women: unknown[] }).women.length).toBe(3);
+  // Every picture has arrived, so a restart can't interrupt the import.
+  await expect.poll(async () => ((await (await fetch(`${studio.url}/api/prompts`)).json()) as PromptState).progress).toMatchObject({ references: 6, missing: 0 });
 });
 test.afterEach(async () => {
   await studio.dispose();
