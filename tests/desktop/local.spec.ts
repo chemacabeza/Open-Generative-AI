@@ -589,6 +589,35 @@ for (const [size, width, height] of [["normal", 1280, 860], ["small", 900, 620]]
   });
 }
 
+test("Civitai images: they appear on the LoRA, and their folder and pages open", async ({ app }) => {
+  const civitai = await new FakeCivitai().start();
+  try {
+    const lora = fakeLora(path.join(app.loras, "harbor.safetensors"), "harbor");
+    const bytes = await sharp({ create: { width: 90, height: 120, channels: 3, background: "#0a5aa0" } }).png().toBuffer();
+    civitai.models = [{ id: 11, name: "Blue Harbor", versions: [{ id: 111, name: "V1", files: [{ id: 1111, bytes: readFileSync(lora) }], images: [{ id: 5, bytes }] }] }];
+    app.configure({ AZULEJO_CIVITAI_URL: civitai.url });
+    const opened = app.recordBrowser();
+    const page = await app.open();
+    const shown = await openLibrary(page, "Local LoRAs");
+    await shown.getByRole("button", { name: "Import Civitai images" }).click();
+    await shown.getByLabel("Your Civitai name").fill("maker");
+    await shown.getByRole("button", { name: "Start importing" }).click();
+    await expect(shown.getByText(/1 model by maker, 1 of 1 picture here/)).toBeVisible();
+    await shown.getByRole("button", { name: "Open the pictures of harbor" }).click();
+    const gallery = page.getByRole("dialog", { name: "Blue Harbor", exact: true });
+    await expectLoaded(gallery.locator("[data-stage] img"));
+    await gallery.getByRole("button", { name: "Open image folder" }).click();
+    await expect.poll(() => opened().map((each) => decodeURI(each).replace("file://", "").replace(/\/$/, ""))).toContain(path.join(app.loras, "Previews/blue-harbor"));
+    await gallery.getByRole("link", { name: "Open Civitai page" }).click();
+    await expect.poll(opened).toContain("https://civitai.com/models/11");
+    await gallery.getByRole("link", { name: "Its page" }).click();
+    await expect.poll(opened).toContain("https://civitai.com/images/5");
+    await app.end(page);
+  } finally {
+    civitai.stop();
+  }
+});
+
 for (const how of ["mouse", "keyboard"] as const) {
   test(`Civitai: the approval button explains itself, and works by ${how} once a key is saved`, async ({ app }) => {
     const civitai = await new FakeCivitai().start();
