@@ -17,6 +17,7 @@ import { EditWoman } from "./EditWoman";
 import { Portrait, Portraits } from "./Portraits";
 import { CHANGE_LABEL, PromptGallery, type Change } from "./PromptGallery";
 import { imageOf, Stage } from "./Stage";
+import { AlbumGallery } from "../photos/AlbumGallery";
 import { StyleCards } from "./StyleCards";
 import { usePrompts } from "./usePrompts";
 import { useHistory, useWomen } from "./useWomen";
@@ -24,7 +25,7 @@ import { useHistory, useWomen } from "./useWomen";
 const LAST = "azulejo.woman";
 const NO_MODELS: LocalModel[] = [];
 const PART: Record<Choice, keyof Scene> = { clothing: "clothing", location: "location", background: "background", expression: "expression", pose: "pose", camera: "camera", lighting: "lighting" };
-const keyOf = (reference: Reference) => ("image" in reference ? `photo-${reference.image}` : "preset" in reference ? `preset-${reference.preset}` : `template-${reference.template}`);
+const keyOf = (reference: Reference) => ("image" in reference ? `photo-${reference.image}` : "photo" in reference ? `google-${reference.photo}` : "preset" in reference ? `preset-${reference.preset}` : `template-${reference.template}`);
 
 interface Props {
   local: LocalState | null;
@@ -139,8 +140,13 @@ export function WomenStudio(props: Props) {
     const want = asked.current;
     if (!want || !state || !cards) return;
     asked.current = null;
-    const who = women.find(({ id }) => id === `civitai-${want.model}`);
-    const card = cards.find(({ key }) => key === `photo-${want.image}`);
+    if ("add" in want) {
+      const start = state.candidates.find(({ sha256 }) => sha256 === want.add);
+      if (start) setOpen({ kind: "add", start });
+      return;
+    }
+    const card = cards.find(({ key }) => key === ("photo" in want ? `google-${want.photo}` : `photo-${want.image}`));
+    const who = women.find(({ id }) => id === ("photo" in want ? card?.woman?.id : `civitai-${want.model}`));
     if (who && card && card.prompt !== null) wear(card, who);
     else setNotice(who ? "That photograph hasn’t been described yet. It’s possible as soon as the photograph analysis has read it." : "She isn’t in Women Studio. Add her first, then choose the look in the Prompt Gallery.");
   });
@@ -205,7 +211,7 @@ export function WomenStudio(props: Props) {
             blocked={blocked}
             onSelect={select}
             onFavorite={({ id, favorite }) => void act("favorite", { id, on: !favorite })}
-            onGallery={(each) => (each.gallery ? setOpen({ kind: "gallery", id: each.id }) : (select(each), setNotice(each.images > 0 ? null : `There are no published pictures of ${each.name} here. The photographs you make appear below the large one.`)))}
+            onGallery={(each) => (each.gallery || each.album?.photos ? setOpen({ kind: "gallery", id: each.id }) : (select(each), setNotice(each.images > 0 ? null : `There are no published pictures of ${each.name} here. The photographs you make appear below the large one.`)))}
             onQuick={(each) => (select(each), generate(each, prefsOf(each)))}
             onEdit={({ id }) => setOpen({ kind: "edit", id })}
             onAdd={() => setOpen({ kind: "add", start: null })}
@@ -336,6 +342,9 @@ export function WomenStudio(props: Props) {
           onLook={wearLook}
           onPrompt={props.onPrompt} onReference={props.onReference} onDataset={props.onDataset} onClose={() => setOpen(null)}
         />
+      )}
+      {open?.kind === "gallery" && editing?.album && !editing.gallery && (
+        <AlbumGallery album={editing.album.id} onPage={(id) => { window.location.hash = `#/photos/${id}`; }} onReference={props.onReference} onLook={() => setOpen(null)} onClose={() => setOpen(null)} />
       )}
       {open?.kind === "change" && woman && (
         <Dialog wide={open.what === "woman"} title={CHANGE_LABEL[open.what]} onClose={() => setOpen(null)}>

@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { linksIn, type AlbumStatus, type ImportResult, type LinkState, type PhotoAlbum, type PhotoImage, type PhotosState } from "../../photos";
+import type { Shelf } from "../../previews";
+import { linksIn, personOf, type AlbumStatus, type ImportResult, type LinkState, type PhotoAlbum, type PhotoImage, type PhotosState } from "../../photos";
 import type { Db } from "../db";
 import { KnownError } from "../errors";
 import { inspectImage } from "../image";
@@ -136,6 +137,18 @@ export class Photos {
   /** The album of each LoRA, for the LoRA lists. */
   byLora(): Record<string, string> {
     return Object.fromEntries(this.albums().flatMap(({ id, lora }) => (lora ? [[lora, id]] : [])));
+  }
+
+  /** Whom each linked LoRA shows, going by its album. */
+  shelf(): Record<string, Shelf> {
+    return Object.fromEntries(this.view().albums.flatMap(({ id, lora, name, images, cover }) => (lora ? [[lora, { album: id, name: personOf(name), photos: images.length, cover }]] : [])));
+  }
+
+  /** Imported photographs of people whose album is linked to a LoRA. Each content once per person. */
+  references(): { sha256: string; file: string; lora: string; name: string; width: number; height: number; at: number }[] {
+    if (this.problem()) return [];
+    const rows = this.options.db.prepare("SELECT i.sha256, i.ext, i.width, i.height, i.added_at AS at, a.lora, coalesce(a.name, a.title, '') AS name FROM photo_items p JOIN photo_images i ON i.sha256 = p.sha256 JOIN photo_albums a ON a.id = p.album WHERE a.lora IS NOT NULL GROUP BY i.sha256, a.lora ORDER BY i.added_at DESC, i.rowid").all() as (Pick<ImageRow, "sha256" | "ext" | "width" | "height"> & { at: number; lora: string; name: string })[];
+    return rows.map(({ ext, name, ...row }) => ({ ...row, name: personOf(name), file: this.original({ sha256: row.sha256, ext }) }));
   }
 
   /** Pictures are named by content or album, never by a path. */

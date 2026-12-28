@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import type { InstallItem, LocalLora } from "../../models";
-import { coverUrl, type PreviewState } from "../../previews";
+import { type Shelf, coverUrl, type PreviewState } from "../../previews";
 import { DEFAULT_STRENGTH, modelsForLora, NEW_PREFS, readLook, readPrefs, type CivitaiOffer, type Look, type Woman, type WomanLora, type WomenState } from "../../women";
 import { parseModelUrl } from "../civitai/civitai";
 import type { Db } from "../db";
@@ -46,7 +46,9 @@ interface Options {
   /** A file with what a separate copy of the studio knew, for the first start after it. */
   handover?: string;
   /** What color most photographs show, by the number of her page on Civitai. */
-  hair?: () => ReadonlyMap<number, string>;
+  hair?: () => ReadonlyMap<number | string, string>;
+  /** What linked albums say about the LoRAs. */
+  shelf?: () => Record<string, Shelf>;
   now?: () => number;
 }
 
@@ -115,7 +117,7 @@ export class Women {
     const { local, previews, jobs, training } = this.options;
     const files = local.loras.list();
     const models = local.registry.list();
-    const pictures = previews.view();
+    const pictures = { ...previews.view(), shelf: this.options.shelf?.() };
     const people = previews.people();
     const trained = new Map(training.trained().map((each) => [each.sha256, each]));
     const rows = new Map((this.options.db.prepare("SELECT * FROM women").all() as Row[]).map((row) => [row.id, row]));
@@ -136,7 +138,7 @@ export class Women {
       else if (person?.blocked || (person && person.subject !== "woman" && !id)) continue; // not someone for this studio
       else {
         if (id && row) removed.set(id, row.name ?? person?.name ?? nameOf(file.name));
-        candidates.push({ sha256: file.sha256, name: capital(training?.name ?? person?.name ?? nameOf(file.name)), family: file.family, words: this.wordsFor(file, pictures, training), trained: own !== null, removed: (id && removed.get(id)) ?? null });
+        candidates.push({ sha256: file.sha256, name: capital(training?.name ?? person?.name ?? pictures.shelf?.[file.sha256]?.name ?? nameOf(file.name)), family: file.family, words: this.wordsFor(file, pictures, training), trained: own !== null, removed: (id && removed.get(id)) ?? null });
       }
     }
     for (const { id, loras, hidden } of rows.values()) if (loras && !hidden && !found.has(id)) found.set(id, []); // her file isn't here, or not yet
@@ -148,7 +150,7 @@ export class Women {
       const model = [...mine.map(({ sha256 }) => pictures.matches[sha256]?.model ?? trained.get(sha256)?.modelId), Number(/^civitai-(\d+)$/.exec(id)?.[1])].find((each) => each) ?? null;
       const person = model === null ? undefined : people.get(model);
       const published = model === null ? undefined : pictures.models.find((each) => each.id === model);
-      const loras = mine.map((file) => this.describe(file, pictures, trained.get(file.sha256), published?.strength ?? null, row, (model !== null && colors?.get(model)) || null)).sort((a, b) => a.order - b.order);
+      const loras = mine.map((file) => this.describe(file, pictures, trained.get(file.sha256), published?.strength ?? null, row, (model !== null && colors?.get(model)) || colors?.get(file.sha256) || null)).sort((a, b) => a.order - b.order);
       const usable = loras.some((lora) => modelsForLora(models, lora).length > 0);
       return {
         id,
@@ -157,6 +159,7 @@ export class Women {
         about: person ? aboutOf(person.description) : null,
         cover: coverOf(mine, pictures, model),
         gallery: published && published.here > 0 ? { model: published.id, pictures: published.here } : null,
+        album: mine.flatMap(({ sha256 }) => { const shelf = pictures.shelf?.[sha256]; return shelf ? [{ id: shelf.album, photos: shelf.photos }] : []; })[0] ?? null,
         loras: loras.map(({ order, ...lora }) => (void order, lora)),
         problem: loras.length === 0 ? this.missing(row) : usable ? null : `There is no ${loras[0].family === "sdxl" ? "SDXL" : loras[0].family === "sd1" ? "Stable Diffusion 1.5" : "FLUX"} model on this computer to use her LoRA with. Add one under Local Models.`,
         favorite: row?.favorite === 1,

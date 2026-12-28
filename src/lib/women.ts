@@ -256,12 +256,13 @@ export function revise(text: string, before: Parts, after: Parts): string {
 }
 
 /** Which picture a look was taken from. It is kept with every photograph made from it. */
-export type Reference = { model: number; image: number } | { preset: string } | { template: string };
+export type Reference = { model: number; image: number } | { photo: string } | { preset: string } | { template: string };
 
 export function readReference(value: unknown): Reference | null {
   if (typeof value !== "object" || value === null) return null;
-  const { model, image, preset, template } = value as Record<string, unknown>;
+  const { model, image, photo, preset, template } = value as Record<string, unknown>;
   if (Number.isSafeInteger(model) && Number.isSafeInteger(image) && Number(model) > 0 && Number(image) > 0) return { model: Number(model), image: Number(image) };
+  if (typeof photo === "string" && /^[0-9a-f]{64}$/.test(photo)) return { photo };
   if (typeof preset === "string" && /^(?:[a-z]{1,20}|[a-z][a-z0-9-]{0,40}\/\d{1,12})$/.test(preset)) return { preset };
   return typeof template === "string" && /^[0-9a-f-]{36}$/.test(template) ? { template } : null;
 }
@@ -341,6 +342,8 @@ export interface Woman {
   cover: string | null;
   /** Her pictures on Civitai that are on this computer. */
   gallery: { model: number; pictures: number } | null;
+  /** Her Google Photos album in this studio, with the photographs from it on this computer. */
+  album: { id: string; photos: number } | null;
   /** The best one first. Empty while its file is missing or still being downloaded. */
   loras: WomanLora[];
   /** Why she can't be photographed now. */

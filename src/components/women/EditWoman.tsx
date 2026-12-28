@@ -42,7 +42,7 @@ export function EditWoman({ woman, prefs, models, pictures, actFor, onPrefs, onG
                 <input required maxLength={60} className={`${FIELD} mt-1 rounded-xl font-normal`} value={name} onChange={({ target }) => setName(target.value)} />
               </label>
               {woman.loras[0] && <CoverButton sha256={woman.loras[0].sha256} act={pictures.actFor(setProblem)} label="Choose her cover from this computer" className="btn rounded-xl" onDone={setProblem}>Choose a cover…</CoverButton>}
-              {woman.gallery && <button type="button" className="btn rounded-xl" onClick={() => (close(), onGallery())}>Pick one from her gallery</button>}
+              {(woman.gallery || (woman.album?.photos ?? 0) > 0) && <button type="button" className="btn rounded-xl" onClick={() => (close(), onGallery())}>Pick one from her gallery</button>}
             </div>
           </div>
           {setup && (

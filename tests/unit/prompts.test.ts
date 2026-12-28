@@ -14,7 +14,7 @@ import type { LocalModel } from "@/lib/models";
 import { FakeOllama, SEEN } from "../support/fakeOllama";
 
 const LORA = { sha256: "a".repeat(64), name: "Elif", family: "sdxl", origin: "trained", strength: 0.7, why: "", words: ["elifazl woman"] } as const;
-const woman = (id: string, name: string, model: number, words: string[] = []): Woman => ({ id, name, about: null, cover: null, gallery: { model, pictures: 1 }, loras: [{ ...LORA, name, words }], problem: null, favorite: false, added: false, prefs: NEW_PREFS, looks: [], images: 0 });
+const woman = (id: string, name: string, model: number, words: string[] = []): Woman => ({ id, name, about: null, cover: null, gallery: { model, pictures: 1 }, album: null, loras: [{ ...LORA, name, words }], problem: null, favorite: false, added: false, prefs: NEW_PREFS, looks: [], images: 0 });
 const MODEL = { id: "m", name: "RealVisXL", family: "sdxl", variant: "standard", available: true } as LocalModel;
 
 describe("the words for a photograph", () => {
@@ -203,6 +203,20 @@ describe("reading photographs", () => {
     ollama.stop();
     db.close();
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it("reads the photographs of a linked album too, once each, under the name of the woman with that LoRA", async () => {
+    const photo = { sha256: "f".repeat(64), file: path.join(root, "one.png"), lora: LORA.sha256, name: "Hana", width: 600, height: 800, at: 1 };
+    await prompts.close();
+    const hana = { ...women[0], id: "lora-hana", name: "Hana" };
+    prompts = make({ photos: { references: () => [photo, { ...photo, sha256: "e".repeat(64) }, { ...photo, sha256: "9".repeat(64) }] }, women: () => [hana] });
+    const key = `google-${photo.sha256}`;
+    expect((await cards()).get(key)).toMatchObject({ title: "Hana", woman: { id: "lora-hana" }, prompt: null, reference: { photo: photo.sha256 }, page: null, picture: `/api/photos/file?image=${photo.sha256}` });
+    prompts.start();
+    await until(async () => (await progress()).state === "finished");
+    expect((await cards()).get(key)).toMatchObject({ source: "suggested", prompt: expect.stringContaining("adult woman") });
+    expect(prompts.hair().get(LORA.sha256)).toBeTruthy(); // her own hair, by her LoRA
+    expect(prompts.hair().has("0".repeat(64))).toBe(false);
   });
 
   it("does nothing until it is started, then reads each picture once, on the processor, with a model of this computer", async () => {

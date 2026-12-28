@@ -176,7 +176,42 @@ test("links an album to a LoRA with its cover, and makes a dataset that waits fo
   await expect(card).toContainText("Ready to use");
   await shot(page, "album-shelf");
   await card.getByRole("button", { name: "Select Character Lisboa" }).click();
-  await expect(picker.getByRole("complementary", { name: "Selected LoRAs" })).toContainText("lisboa_v1");
+  const selected = picker.getByRole("complementary", { name: "Selected LoRAs" }).getByRole("listitem", { name: "Lisboa", exact: true });
+  await expect(selected).toHaveCount(1); // by the album's name, and this very file
+  await expect(selected.getByRole("slider", { name: "Strength of lisboa_v1" })).toBeVisible();
+
+  // Among the characters, the LoRA has the album's name and photographs, once.
+  await picker.getByRole("button", { name: /^All Characters/ }).click();
+  const her = picker.getByRole("list", { name: "Characters", exact: true }).getByRole("listitem").filter({ hasText: "Google Photos" });
+  await expect(her).toHaveCount(1);
+  await expect(her.getByText("Lisboa", { exact: true })).toBeVisible();
+  await expect(her).toContainText("3 photos");
+  await shot(page, "album-character");
+  await her.getByRole("button", { name: /^Preview Gallery of/ }).click();
+  const viewer = page.getByRole("dialog").filter({ hasText: "Picture 1 of 3" });
+  await viewer.getByRole("button", { name: "Next picture" }).click();
+  await expect(page.getByText("Picture 2 of 3")).toBeVisible();
+  const covers = () => readdirSync(at("loras/Previews/_covers")).join();
+  const before = covers();
+  await page.getByRole("button", { name: "Set as character cover" }).click();
+  await expect.poll(covers).not.toBe(before);
+  await page.getByRole("dialog").filter({ hasText: "Picture 2 of 3" }).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(picker).toBeVisible();
+
+  // Only the user can say that she may be photographed. Women Studio asks once, with everything filled in.
+  await picker.getByRole("button", { name: "Add Lisboa to Women Studio" }).click();
+  const review = page.getByRole("dialog", { name: "Check and save" });
+  await expect(review.getByLabel("Name", { exact: true })).toHaveValue("Lisboa");
+  await expect(review.getByRole("checkbox")).not.toBeChecked();
+  await review.getByRole("checkbox").check();
+  await shot(page, "album-woman");
+  await review.locator("button.btn-main").click();
+  await expect(review).toHaveCount(0);
+  await page.getByRole("button", { name: "View gallery: Lisboa" }).click();
+  await expect(page.getByText("Picture 1 of 3")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("tab", { name: "Prompt Gallery" }).click();
+  await expect(page.getByRole("button", { name: "Full screen: Lisboa" })).toHaveCount(3);
 });
 
 test("has an address of its own, and remembers names, covers and the order of albums", async ({ page }) => {

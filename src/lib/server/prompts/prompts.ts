@@ -6,6 +6,7 @@ import { clothingIn, KINDS, LOOKS, NO_SETTINGS, PRO_PRESETS, promptOf, ratioOf, 
 import { hairOf, readLook, readReference, readScene, triggersOf, withoutWords, type Look, type Reference, type Scene, type Woman } from "../../women";
 import type { Db } from "../db";
 import { KnownError } from "../errors";
+import type { Photos } from "../photos/photos";
 import type { Previews } from "../previews/previews";
 import { VisionFull, VisionGone, VisionStopped, type Vision } from "./vision";
 
@@ -62,6 +63,8 @@ interface TemplateValue {
 interface Options {
   db: Db;
   previews: Pick<Previews, "references">;
+  /** Imported photographs of people whose album is linked to a LoRA. */
+  photos?: Pick<Photos, "references">;
   women: () => Woman[];
   vision: Pick<Vision, "model" | "look" | "unload" | "loaded">;
   /** The graphics card is needed for something else: a training, or a picture. Then only the processor is used. */
@@ -194,8 +197,12 @@ export class Prompts {
   /** Pictures without a result, each content once. */
   private open(rows: Map<string, Row>) {
     const files = new Map<string, string>();
-    for (const { sha256, file } of this.options.previews.references()) if (sha256 && file && !files.has(sha256)) files.set(sha256, file);
+    for (const { sha256, file } of [...this.options.previews.references(), ...this.imported()]) if (sha256 && file && !files.has(sha256)) files.set(sha256, file);
     return { files, open: [...files].filter(([sha256]) => !rows.has(sha256) || rows.get(sha256)!.state === "again") };
+  }
+
+  private imported() {
+    return this.options.photos?.references() ?? [];
   }
 
   start() {
@@ -219,13 +226,13 @@ export class Prompts {
     this.start();
   }
 
-  /** The color of each woman's hair, by the number of her page. Only from photographs that were read. */
-  hair(): ReadonlyMap<number, string> {
-    const stamp = Object.values(this.options.db.prepare("SELECT count(*), max(at) FROM image_prompts").get() as object).join("-");
+  /** The color of each woman's hair, by the number of her page, or by her LoRA when an album shows her. Only from photographs that were read. */
+  hair(): ReadonlyMap<number | string, string> {
+    const stamp = Object.values(this.options.db.prepare("SELECT count(*), max(at), (SELECT count(*) FROM photo_items), (SELECT group_concat(lora) FROM photo_albums) FROM image_prompts").get() as object).join("-");
     if (this.colors?.stamp === stamp) return this.colors.all;
     const rows = this.rows();
-    const seen = new Map<number, string[]>();
-    for (const { model, sha256 } of this.options.previews.references()) {
+    const seen = new Map<number | string, string[]>();
+    for (const { model, sha256 } of [...this.options.previews.references(), ...this.imported().map(({ lora, sha256 }) => ({ model: lora, sha256 }))]) {
       const analysis = sha256 && rows.get(sha256)?.analysis;
       const color = analysis && (JSON.parse(analysis) as Partial<Analysis>).hair_color;
       if (color) seen.set(model, [...(seen.get(model) ?? []), color]);
@@ -234,7 +241,7 @@ export class Prompts {
     this.colors = { stamp, all };
     return all;
   }
-  private colors: { stamp: string; all: ReadonlyMap<number, string> } | null = null;
+  private colors: { stamp: string; all: ReadonlyMap<number | string, string> } | null = null;
 
   /** Words for photographs that Civitai has none for, by the photograph's number there. */
   suggested(): Map<number, { prompt: string; source: Source }> {
@@ -251,8 +258,9 @@ export class Prompts {
   /** Reads photographs once more, for a better description. The user's own words stay in any case. */
   again(keys: unknown) {
     const wanted = new Set(Array.isArray(keys) ? keys.slice(0, 5000).map((key) => Number(/^photo-(\d+)$/.exec(String(key))?.[1])) : []);
-    const files = this.options.previews.references().filter(({ id, sha256 }) => sha256 && wanted.has(id));
-    if (files.length === 0) throw new PromptError("Only photographs from Civitai can be read again.", 404);
+    const mine = new Set(Array.isArray(keys) ? keys.map(String) : []);
+    const files = [...this.options.previews.references().filter(({ id, sha256 }) => sha256 && wanted.has(id)), ...this.imported().filter(({ sha256 }) => mine.has(`google-${sha256}`))];
+    if (files.length === 0) throw new PromptError("Only photographs from Civitai or Google Photos can be read again.", 404);
     const mark = this.options.db.prepare("UPDATE image_prompts SET state = 'again', at = ? WHERE sha256 = ? AND state = 'done'");
     this.options.db.transaction(() => files.forEach(({ sha256 }) => mark.run(this.now(), sha256)))();
     this.start();
@@ -342,7 +350,7 @@ export class Prompts {
   }
 
   private progress(rows: Map<string, Row>): VisionProgress {
-    const references = this.options.previews.references();
+    const references = [...this.options.previews.references(), ...this.imported().map((image) => ({ ...image, prompt: null }))];
     const here = new Set(references.flatMap(({ sha256 }) => sha256 ?? []));
     const known = [...rows.values()].filter(({ sha256 }) => here.has(sha256));
     const done = known.filter(({ state }) => state === "done");
@@ -407,7 +415,20 @@ export class Prompts {
         details: [...(image.prompt && image.prompt !== own ? [["Prompt as published", image.prompt] as [string, string]] : []), ...image.details], kinds: analysis?.kinds ?? {}, analysis, favorite: false, reference: { model: image.model, image: image.id }, page: image.page, ids: { model: image.model, version: image.versionId, image: image.id }, problem: row?.problem ?? null, at: Date.parse(image.createdAt ?? "") || 0,
       }, notes);
     });
-    const pictures = new Map(photos.map((card) => [card.key, card]));
+    const byLora = new Map(women.flatMap((woman) => woman.loras.map(({ sha256 }) => [sha256, woman] as const)));
+    const albums = this.imported().map((image): PromptCard => {
+      const row = rows.get(image.sha256);
+      const analysis: Analysis | null = row?.analysis ? readAnalysis(JSON.parse(row.analysis)) : null;
+      const scene = analysis && sceneOf(analysis);
+      const woman = byLora.get(image.lora);
+      return this.noted({
+        key: `google-${image.sha256}`, title: woman?.name ?? image.name, picture: `/api/photos/file?image=${image.sha256}`, width: image.width, height: image.height, ...who(woman),
+        source: scene ? "suggested" : null, prompt: scene && promptOf(scene), negative: null, scene, look: null, settings: { ...NO_SETTINGS, ratio: ratioOf(image.width, image.height) },
+        details: [["From", "Your Google Photos album"]], kinds: analysis?.kinds ?? {}, analysis, favorite: false, reference: { photo: image.sha256 }, page: null, problem: row?.problem ?? null, at: image.at,
+      }, notes);
+    });
+    const pictures = new Map([...photos, ...albums].map((card) => [card.key, card]));
+    const cardOf = (reference: Reference | null | undefined) => (!reference ? undefined : "image" in reference ? pictures.get(`photo-${reference.image}`) : "photo" in reference ? pictures.get(`google-${reference.photo}`) : undefined);
 
     const presets = (Object.entries(PRO_PRESETS) as [PresetId, (typeof PRO_PRESETS)[PresetId]][]).map(([id, { label, prompt, scene, kinds }]): PromptCard => {
       const job = made.find(({ reference }) => reference && "preset" in reference && reference.preset === id);
@@ -424,7 +445,7 @@ export class Prompts {
 
     const templates = (this.options.db.prepare("SELECT * FROM prompt_templates ORDER BY updated_at DESC").all() as Template[]).map((row): PromptCard => {
       const value = readTemplate(JSON.parse(row.value));
-      const from = value.from && "image" in value.from ? pictures.get(`photo-${value.from.image}`) : undefined;
+      const from = cardOf(value.from);
       const job = made.find(({ reference }) => reference && "template" in reference && reference.template === row.id);
       const woman = value.woman ? byId.get(value.woman) : undefined;
       return this.noted({ key: `template-${row.id}`, title: row.name, picture: from?.picture ?? job?.picture ?? null, width: from?.width ?? job?.width ?? 832, height: from?.height ?? job?.height ?? 1216, ...who(woman), source: "edited", prompt: value.prompt, negative: value.negative, scene: value.scene, look: value.look, settings: value.settings, details: [], kinds: value.kinds, analysis: null, favorite: false, reference: value.from ?? { template: row.id }, page: null, problem: null, at: row.updated_at }, notes, false);
@@ -438,10 +459,10 @@ export class Prompts {
       const woman = byId.get(job.woman);
       // Trigger words belong to her, and stay behind.
       const starts = (woman?.loras ?? []).flatMap((lora) => [lora.words, triggersOf(lora)]).map((words) => `${words.join(", ")}, `).filter((start) => start.length > 2 && job.prompt.startsWith(start)).sort((a, b) => b.length - a.length)[0] ?? "";
-      const from = job.reference && "image" in job.reference ? pictures.get(`photo-${job.reference.image}`) : undefined;
+      const from = cardOf(job.reference);
       return [this.noted({ key: `made-${job.id}`, title: woman?.name ?? "Your photograph", picture: job.picture, width: job.width, height: job.height, ...who(woman), source: "made", prompt: job.prompt.slice(starts.length), negative: job.settings.negativePrompt || null, scene: null, look: job.look, settings: { ratio: job.ratio, steps: job.settings.steps ?? null, guidance: job.settings.guidance ?? null, sampler: job.settings.sampler ?? null, seed: null }, details: [], kinds: from?.kinds ?? {}, analysis: null, favorite: false, reference: job.reference, page: null, problem: null, at: job.at }, notes)];
     });
-    return [...looks, ...presets, ...templates, ...photos, ...history];
+    return [...looks, ...presets, ...templates, ...photos, ...albums, ...history];
   }
 
   /** Finished photographs of women, the newest first. */

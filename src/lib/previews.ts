@@ -78,6 +78,14 @@ export interface PreviewKin {
   by: "training" | "likeness" | "chosen";
 }
 
+/** An album that the user linked to a LoRA: her name, the photographs from it on this computer, and the best of them. */
+export interface Shelf {
+  album: string;
+  name: string;
+  photos: number;
+  cover: string | null;
+}
+
 export interface PreviewState {
   folder: string;
   creator: string;
@@ -99,6 +107,8 @@ export interface PreviewState {
   covers: Record<string, string>;
   /** The Google Photos album that the user linked to a LoRA, by the SHA-256 of the LoRA. */
   albums?: Record<string, string>;
+  /** What those albums say about the person, by the SHA-256 of the LoRA. */
+  shelf?: Record<string, Shelf>;
   /** The strength at which a LoRA trained here did best in its tests. */
   tested?: Record<string, number>;
   /** How alike the face was in those tests at best, from 0 to 1. */
@@ -125,5 +135,7 @@ export function coverUrl({ sha256, preview }: { sha256: string; preview: boolean
   if (holder) return `/api/previews/file?lora=${holder}&v=${previews!.covers[holder]}`;
   const model = person === null ? undefined : previews!.models.find(({ id }) => id === person);
   if (model?.cover) return pictureUrl(model.id, model.cover);
+  const album = previews?.shelf?.[sha256]?.cover;
+  if (album) return album;
   return preview ? `/api/local/loras/${sha256}/preview` : null;
 }

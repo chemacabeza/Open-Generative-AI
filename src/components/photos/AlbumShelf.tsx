@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
 import { FAMILY_LABEL } from "@/lib/models";
-import { personOf, photoUrl, type PhotoAlbum } from "@/lib/photos";
+import { personOf, type PhotoAlbum } from "@/lib/photos";
 import type { Shown } from "../library/describe";
 import { plural } from "../library/shared";
 import { AlbumCard } from "./AlbumCard";
+import { AlbumView } from "./AlbumGallery";
 import { AlbumCover, LinkLora, RenameAlbum } from "./dialogs";
-import { PhotoViewer } from "./PhotoViewer";
 import { usePhotos } from "./usePhotos";
 
 interface Props {
@@ -20,10 +20,12 @@ interface Props {
   /** Opens the album's own page, where photographs are reviewed and become datasets. */
   onPage: (album: string) => void;
   onReference: (url: string) => void;
+  /** Runs before Women Studio opens with the look of a photograph. */
+  onLook: () => void;
 }
 
 /** The user's Google Photos albums, wherever a character is chosen. */
-export function AlbumShelf({ loras, grid, query, selected, blocked, onSelect, onPage, onReference }: Props) {
+export function AlbumShelf({ loras, grid, query, selected, blocked, onSelect, onPage, onReference, onLook }: Props) {
   const { state, problem, act, importFiles, sending } = usePhotos();
   const [open, setOpen] = useState<{ what: "lora" | "cover" | "name" | "view"; album: string } | null>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -83,16 +85,7 @@ export function AlbumShelf({ loras, grid, query, selected, blocked, onSelect, on
       {open?.what === "name" && album && <RenameAlbum album={album} act={act} onClose={close} />}
       {open?.what === "cover" && album && <AlbumCover album={album} images={state.images} act={act} onImport={() => choose(album.id)} onClose={close} />}
       {open?.what === "view" && album && album.images.length > 0 && (
-        <PhotoViewer images={album.images.flatMap((sha256) => state.images.find((each) => each.sha256 === sha256) ?? [])} start={album.images[0]} onClose={close} actions={(image, leave) => (
-          <>
-            <button type="button" className="btn btn-main" onClick={() => void act("update", { album: album.id, cover: image.sha256 })}>Set as album cover</button>
-            {album.lora && <button type="button" className="btn" onClick={() => void act("lora-cover", { lora: album.lora, image: image.sha256 })}>Set as character cover</button>}
-            <button type="button" className="btn" aria-pressed={image.favorite} onClick={() => void act("favorite", { images: [image.sha256], on: !image.favorite })}>{image.favorite ? "Remove from favorites" : "Add to favorites"}</button>
-            <button type="button" className="btn" onClick={() => (leave(), onReference(photoUrl(image.sha256)))}>Use as reference image</button>
-            <button type="button" className="btn" onClick={() => (leave(), onPage(album.id))}>Select several, or prepare a dataset</button>
-            <a className="btn" href={album.url} target="_blank" rel="noreferrer">Open Google Photos album</a>
-          </>
-        )} />
+        <AlbumView album={album} images={state.images} act={act} onPage={onPage} onReference={onReference} onLook={onLook} onClose={close} />
       )}
     </>
   );

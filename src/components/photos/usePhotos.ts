@@ -4,6 +4,9 @@ import { photoUrl, type ImportResult, type PhotosState } from "@/lib/photos";
 export type Said = { added?: number; known?: number; created?: string; picker?: string };
 export type PhotoAct = (action: string, body?: object) => Promise<(PhotosState & { said?: Said }) | null>;
 
+/** Sent to the page after a change, because covers and names of characters come from albums too. */
+export const PHOTOS_CHANGED = "azulejo-photos";
+
 const PART = 48e6;
 const SMALL = 512;
 
@@ -34,6 +37,7 @@ export function usePhotos() {
     const answer = (await response?.json().catch(() => null)) as (PhotosState & { said?: Said; error?: string }) | null;
     if (response?.ok && answer) {
       setState(answer);
+      window.dispatchEvent(new Event(PHOTOS_CHANGED));
       return answer;
     }
     setProblem(answer?.error ?? "The studio server isn’t answering. Try again in a moment.");
@@ -70,6 +74,7 @@ export function usePhotos() {
     }
     setSending(null);
     await read();
+    window.dispatchEvent(new Event(PHOTOS_CHANGED));
     setState((now) => now && { ...now, result: all });
   };
 

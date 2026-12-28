@@ -115,11 +115,12 @@ function start(): Runtime {
   const trainingTimer = setInterval(() => void training.tick(), 1000);
   trainingTimer.unref();
 
-  const women: Women | null = local && new Women({ db, local, previews, training, jobs, images: process.env.AZULEJO_IMAGES_FOLDER || path.join(dataDir, "images"), handover: path.join(dataDir, "women.json"), hair: () => prompts?.hair() ?? new Map() });
+  const women: Women | null = local && new Women({ db, local, previews, training, jobs, images: process.env.AZULEJO_IMAGES_FOLDER || path.join(dataDir, "images"), handover: path.join(dataDir, "women.json"), hair: () => prompts?.hair() ?? new Map(), shelf: () => photos.shelf() });
   const separate = process.env.AZULEJO_REQUIRE_GPU === "separate"; // the main studio decides what the graphics card does
   const prompts: Prompts | null = women && new Prompts({
     db,
     previews,
+    photos,
     women: () => women.view().women,
     vision: new Vision(process.env.AZULEJO_VISION || "http://127.0.0.1:11434"),
     model: process.env.AZULEJO_VISION_MODEL || undefined,

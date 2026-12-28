@@ -149,6 +149,17 @@ describe("pictures", () => {
     expect(statSync(photos.pathOf(images[0].sha256)).mode & 0o077).toBe(0);
   });
 
+  it("gives a linked LoRA the name and photographs of its album, and nobody else", async () => {
+    photos.addLinks([google.link("Album1Album1", { title: "Example: Hana", cover: png(3) }), google.link("Album2Album2", { title: "Example: Hana" })].join(" "));
+    const { id } = (await idle()).albums.find(({ cover }) => cover)!;
+    await give(png(1), "a.png", id);
+    await give(png(2), "elsewhere.png");
+    expect([photos.shelf(), photos.references()]).toEqual([{}, []]);
+    photos.update(id, { lora: LORA });
+    expect(photos.shelf()).toEqual({ [LORA]: { album: id, name: "Hana", photos: 1, cover: expect.stringContaining("/api/photos/file?") } });
+    expect(photos.references()).toMatchObject([{ sha256: hash(png(1)), lora: LORA, name: "Hana", width: 90, height: 120, file: photos.pathOf(hash(png(1))) }]);
+  });
+
   it("reads a ZIP file, and says what it leaves out and why", async () => {
     const damaged = pack([{ name: "x.png", bytes: png(9) }]);
     damaged[100] ^= 1;

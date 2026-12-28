@@ -36,6 +36,7 @@ const view = () => {
   return {
     ...previews.view(),
     albums: photos.byLora(),
+    shelf: photos.shelf(),
     tested: Object.fromEntries(tests.map(({ sha256, tested, scenes }) => [sha256, testedStrength(tested, scenes).strength])),
     likeness: Object.fromEntries(tests.map(({ sha256, tested, scenes }) => [sha256, Math.max(...[...tested, ...scenes].map(({ likeness }) => likeness))])),
     triggers: Object.fromEntries(trained.map(({ sha256, trigger, subject }) => [sha256, `${trigger} ${subject}`])),

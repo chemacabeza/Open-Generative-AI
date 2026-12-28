@@ -48,12 +48,26 @@ export function wearLook(model: number, image: number) {
   window.location.hash = "#/women";
 }
 
-/** The look that was asked for elsewhere, once. */
-export function takeLook(): { model: number; image: number } | null {
+/** The same with an imported photograph, by its SHA-256. */
+export function wearPhoto(photo: string) {
+  sessionStorage.setItem(LOOK, JSON.stringify({ photo }));
+  window.location.hash = "#/women";
+}
+
+/** Opens Women Studio where this LoRA is added. The user confirms and saves it there. */
+export function addWoman(lora: string) {
+  sessionStorage.setItem(LOOK, JSON.stringify({ add: lora }));
+  window.location.hash = "#/women";
+}
+
+type Asked = { model: number; image: number } | { photo: string } | { add: string };
+
+/** What was asked for elsewhere, once. */
+export function takeLook(): Asked | null {
   if (typeof sessionStorage === "undefined") return null;
   const text = sessionStorage.getItem(LOOK);
   sessionStorage.removeItem(LOOK);
-  return text ? (JSON.parse(text) as { model: number; image: number }) : null;
+  return text ? (JSON.parse(text) as Asked) : null;
 }
 
 /** Changes the address without another step in the browser's history. */

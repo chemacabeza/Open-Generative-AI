@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PreviewState } from "@/lib/previews";
+import { PHOTOS_CHANGED } from "../photos/usePhotos";
 
 export type PreviewAct = (action: string, body?: object) => Promise<PreviewState | null>;
 
@@ -27,7 +28,11 @@ export function usePreviews(enabled: boolean): PreviewLibrary {
   useEffect(() => {
     if (!enabled) return;
     const timer = setInterval(() => void read(), soon ? 1000 : 15_000); // it can also start by itself
-    return () => clearInterval(timer);
+    window.addEventListener(PHOTOS_CHANGED, read);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(PHOTOS_CHANGED, read);
+    };
   }, [enabled, read, soon]);
 
   const actFor = useCallback(

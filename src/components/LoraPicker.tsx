@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CHARACTER_SORTS, FAMILY_LABEL, LORA_LIMITS, LORA_TILES, type AppliedLora, type CatalogView, type CharacterSort, type Family, type LocalModel, type LocalState, type LoraTiles } from "@/lib/models";
 import { automatic, type Person } from "@/lib/automatic";
 import type { JobInput } from "@/lib/jobs";
+import type { Shelf } from "@/lib/previews";
 import { modelsForLora, type Woman, type WomenState } from "@/lib/women";
 import type { PreviewLibrary } from "./library/usePreviews";
 import { loraProblem } from "./LoraControls";
@@ -14,10 +15,11 @@ import { Gallery } from "./library/Gallery";
 import { SavedMixes } from "./library/MixTools";
 import { PreviewTools } from "./library/PreviewTools";
 import { FIELD, plural, useSend } from "./library/shared";
+import { AlbumGallery } from "./photos/AlbumGallery";
 import { AlbumShelf } from "./photos/AlbumShelf";
 import { useStrengths } from "./library/useStrengths";
 import { VersionSelect } from "./library/VersionSelect";
-import { wearLook } from "./useRoute";
+import { addWoman, wearLook } from "./useRoute";
 
 const GRID: Record<LoraTiles, string> = {
   small: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 min-[106rem]:grid-cols-7",
@@ -70,6 +72,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
   const [women, setWomen] = useState<readonly Woman[]>([]);
   const [checkpoint, setCheckpoint] = useState<string | null>(null);
   const [opened, setOpened] = useState<{ model: number; sha256: string } | null>(null);
+  const [album, setAlbum] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [started] = useState(() => loras.map(({ sha256 }) => sha256));
   const [saved, setSaved] = useState<string | null>(null);
@@ -167,7 +170,9 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
   });
   const ready = automatic(people, loras, local.models, checkpoint, chosen.filter(({ sha256 }) => !people.some(({ lora }) => lora.sha256 === sha256)).flatMap(({ allWords }) => allWords));
   const wrong = loras.some((each) => loraProblem(each, local.loras, ready?.setup.model.family) !== null);
-  const cannot = loras.length === 0 ? "Select somebody first." : wrong ? "Remove what isn’t compatible first." : !ready ? "Only women can be photographed automatically. Use “Apply to Image” and write a prompt." : null;
+  /** Somebody from an album whom Women Studio doesn't know yet. Only the user can say that she may be photographed. */
+  const newcomer = chosen.find(({ sha256 }) => previews?.shelf?.[sha256] && !people.some(({ lora }) => lora.sha256 === sha256));
+  const cannot = loras.length === 0 ? "Select somebody first." : wrong ? "Remove what isn’t compatible first." : !ready && newcomer ? `Add ${newcomer.person} to Women Studio once, and confirm that you may use her LoRA. After that, everything is set by itself.` : !ready ? "Only women can be photographed automatically. Use “Apply to Image” and write a prompt." : null;
   /** The form takes over everything, unless the user has written a prompt there. */
   const finish = () => {
     if (ready && !wrong && !written.trim()) {
@@ -183,6 +188,9 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
     dialog.current?.close();
     work();
   };
+  const openPage = (id: string) => leave(() => { window.location.hash = `#/photos/${id}`; });
+  /** Without a photograph here, the album's page says how to get them. */
+  const openAlbum = ({ album, photos }: Shelf) => (photos > 0 ? setAlbum(album) : openPage(album));
   const asked = asking === null ? undefined : all.find(({ sha256 }) => sha256 === asking);
   const openedLora = opened && all.find(({ sha256 }) => sha256 === opened.sha256);
 
@@ -261,8 +269,9 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
               loras={all} grid={GRID[tiles]} query={query} selected={selected}
               blocked={(lora) => whyNot(lora)}
               onSelect={(lora) => { const character = grouped.find(({ versions }) => versions.includes(lora)); const next = character ? choiceFor(character).lora : lora; toggle(next); }}
-              onPage={(id) => leave(() => { window.location.hash = `#/photos/${id}`; })}
+              onPage={openPage}
               onReference={(url) => leave(() => onReference(url))}
+              onLook={() => dialog.current?.close()}
             />
           ) : (
           <>
@@ -282,8 +291,9 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
               const { lora } = choice;
               const mine = character.versions.map(({ sha256 }) => sha256);
               const own = Boolean(previews && mine.some((each) => previews.covers[each]));
-              const files = character.versions.length > 1 ? character.name : lora.label;
+              const files = character.versions.length > 1 ? character.name : lora.label; // tells people of the same name apart
               const target = checkpointFor(lora.family);
+              const shelf = character.versions.map(({ sha256 }) => previews?.shelf?.[sha256]).find((each) => each) ?? null;
               return (
                 <Card
                   key={character.key}
@@ -291,6 +301,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
                   automatic={versionFor(character, model?.family, {}, previews)}
                   place={loras.findIndex(({ sha256 }) => sha256 === lora.sha256) + 1}
                   family={model?.family}
+                  shelf={shelf}
                   blocked={whyNot(lora)}
                   switchTo={target?.id === model?.id ? null : (target?.name ?? null)}
                   strength={strengthOf(lora)}
@@ -300,11 +311,14 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
                   onStrength={(strength) => setStrength(lora, strength)}
                   onFavorite={(on) => void change({ favorite: mine, on })}
                   onGallery={() => setOpened({ model: lora.model!.id, sha256: lora.sha256 })}
+                  onAlbum={() => shelf && openAlbum(shelf)}
                   cover={
                     previews && (
                       <span className="flex flex-wrap gap-x-3">
                         {lora.model?.images ? (
                           <button type="button" className={LINK} aria-label={`Change Cover of ${files}`} onClick={() => setOpened({ model: lora.model!.id, sha256: lora.sha256 })}>Change Cover</button>
+                        ) : shelf?.photos ? (
+                          <button type="button" className={LINK} aria-label={`Change Cover of ${character.name}`} onClick={() => openAlbum(shelf)}>Change Cover</button>
                         ) : (
                           <CoverButton sha256={lora.sha256} act={act} className={LINK} label={`${own || lora.preview ? "Change" : "Add"} cover image of ${files}`} onDone={(said) => said && setProblem((now) => now ?? said)}>
                             {own || lora.preview ? "Change cover" : "Add cover image"}
@@ -316,7 +330,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
                       </span>
                     )
                   }
-                  more={previews && ((!lora.model || (lora.kin && lora.kin !== "training")) && previews.models.length > 0 && <button type="button" className={LINK} aria-label={`Say whom ${files} shows`} onClick={() => setAsking(lora.sha256)}>{lora.model ? "Someone else?" : "Whom does it show?"}</button>)}
+                  more={previews && !shelf && ((!lora.model || (lora.kin && lora.kin !== "training")) && previews.models.length > 0 && <button type="button" className={LINK} aria-label={`Say whom ${files} shows`} onClick={() => setAsking(lora.sha256)}>{lora.model ? "Someone else?" : "Whom does it show?"}</button>)}
                 />
               );
             })}
@@ -393,10 +407,12 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
           {chosen.length > 0 && <p className="truncate font-semibold">{chosen.map((lora) => grouped.find(({ versions }) => versions.includes(lora))?.name ?? lora.name).join(", ")}</p>}
           <p id="picker-why" className="text-soft">{cannot ?? ready?.note ?? "Made on this computer, with everything set by itself."}</p>
         </div>
+        {newcomer && <button type="button" className="btn min-h-13 rounded-xl max-sm:w-full" onClick={() => leave(() => addWoman(newcomer.sha256))}>Add {newcomer.person} to Women Studio</button>}
         <button type="button" className="btn btn-main min-h-13 rounded-xl px-8 text-lg max-sm:w-full" disabled={cannot !== null} aria-describedby="picker-why" onClick={() => ready && leave(() => onGenerate(ready.input))}>Generate Image</button>
       </div>
 
       {asked && previews && <ChooseCover key={asked.sha256} lora={asked} previews={previews} act={act} onClose={() => setAsking(null)} />}
+      {album && <AlbumGallery key={album} album={album} onPage={openPage} onReference={(url) => leave(() => onReference(url))} onLook={() => dialog.current?.close()} onClose={() => setAlbum(null)} />}
       {opened && (
         <Gallery
           key={opened.model}
@@ -445,6 +461,8 @@ interface CardProps {
   blocked: string | null;
   /** The checkpoint that selecting it chooses. */
   switchTo: string | null;
+  /** Her Google Photos album. */
+  shelf: Shelf | null;
   strength: number;
   favorite: boolean;
   cover: React.ReactNode;
@@ -455,9 +473,10 @@ interface CardProps {
   onStrength: (strength: number) => void;
   onFavorite: (on: boolean) => void;
   onGallery: () => void;
+  onAlbum: () => void;
 }
 
-function Card({ character, choice, automatic, label, single, place, family, blocked, switchTo, strength, favorite, cover, more, onVersion, onToggle, onStrength, onFavorite, onGallery }: CardProps) {
+function Card({ character, choice, automatic, label, single, place, family, blocked, switchTo, strength, favorite, cover, more, onVersion, onToggle, onStrength, onFavorite, onGallery, shelf, onAlbum }: CardProps) {
   const { lora } = choice;
   const { versions, model } = character;
   const selected = place > 0;
@@ -475,8 +494,9 @@ function Card({ character, choice, automatic, label, single, place, family, bloc
           <span className="absolute inset-x-2 bottom-2 flex flex-wrap justify-end gap-1 text-xs font-medium text-white *:rounded-full *:bg-shade/75 *:px-2 *:py-0.5">
             {model && <span>Civitai</span>}
             {trained && <span>Locally trained</span>}
-            {!model && <span>On this computer</span>}
-            {pictures > 0 && <span>{plural(pictures, "photo")}</span>}
+            {shelf && <span>Google Photos</span>}
+            {!model && !shelf && <span>On this computer</span>}
+            {pictures + (shelf?.photos ?? 0) > 0 && <span>{plural(pictures + (shelf?.photos ?? 0), "photo")}</span>}
           </span>
         </button>
         <button type="button" aria-pressed={favorite} aria-label={`Favorite ${label}`} className={`absolute top-2 right-2 flex size-9 items-center justify-center rounded-full bg-card/90 shadow ${favorite ? "text-clay" : "text-soft hover:text-clay"}`} onClick={() => onFavorite(!favorite)}><Heart on={favorite} /></button>
@@ -493,6 +513,11 @@ function Card({ character, choice, automatic, label, single, place, family, bloc
             </label>
             <button type="button" aria-pressed={selected} className={`btn rounded-xl ${selected ? "border-cobalt text-cobalt" : "btn-main"}`} disabled={blocked !== null} aria-label={`${selected ? "Remove Character" : "Select Character"} ${label}`} onClick={onToggle}>{selected ? "Remove Character" : "Select Character"}</button>
             {pictures > 0 && <button type="button" className="btn rounded-xl" aria-label={`Preview Gallery of ${label}`} onClick={onGallery}>Preview Gallery</button>}
+            {shelf && (pictures > 0 ? (
+              <button type="button" className={`${LINK} text-left`} aria-label={`Google Photos of ${label}`} onClick={onAlbum}>Google Photos{shelf.photos > 0 && ` (${shelf.photos})`}</button>
+            ) : (
+              <button type="button" className="btn rounded-xl" aria-label={`Preview Gallery of ${label}`} onClick={onAlbum}>{shelf.photos > 0 ? "Preview Gallery" : "Import photographs"}</button>
+            ))}
             {cover}
             <details className="text-sm">
               <summary className="flex min-h-8 w-fit cursor-pointer items-center font-medium text-soft">Advanced Settings</summary>

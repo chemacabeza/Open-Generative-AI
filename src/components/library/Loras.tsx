@@ -7,6 +7,7 @@ import { ChooseCover } from "./ChooseCover";
 import { Gallery } from "./Gallery";
 import { wearLook } from "../useRoute";
 import { charactersOf, filtered, FILTERS, versionFor, type Character, type Filter } from "./characters";
+import { AlbumGallery } from "../photos/AlbumGallery";
 import { AlbumShelf } from "../photos/AlbumShelf";
 import { useStrengths } from "./useStrengths";
 import { VersionSelect } from "./VersionSelect";
@@ -30,6 +31,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
   const { previews, actFor, working } = pictures;
   const act = useMemo(() => actFor(setProblem), [actFor, setProblem]);
   const [individual, setIndividual] = useState(local.loraPrefs.individual);
+  const [album, setAlbum] = useState<string | null>(null);
   const [opened, setOpened] = useState<{ model: number; sha256: string | null } | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -130,6 +132,10 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
     const target = lora && checkpointFor(lora);
     return target && target.id !== model?.id ? target.name : null;
   };
+  const openPage = (id: string) => {
+    close();
+    window.location.hash = `#/photos/${id}`;
+  };
   const galleryLora = opened ? all.find(({ sha256, model }) => sha256 === opened.sha256 || (opened.sha256 === null && model?.id === opened.model)) : undefined;
   const asked = asking === null ? undefined : all.find(({ sha256 }) => sha256 === asking);
   const absent = (previews?.models ?? []).filter(({ id, images }) => images > 0 && !all.some((lora) => lora.model?.id === id && !lora.kin));
@@ -192,6 +198,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
   return (
     <>
       {previews && <PreviewTools previews={previews} act={act} creator={catalog?.creator ?? ""} loras={all} inBrowser={inBrowser} />}
+      {album && <AlbumGallery key={album} album={album} onPage={openPage} onReference={(url) => (close(), onReference(url))} onLook={close} onClose={() => setAlbum(null)} />}
       {opened && (
         <Gallery
           key={opened.model}
@@ -302,7 +309,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
           {filter === "google" ? (
             <AlbumShelf loras={all} grid={GRID[tiles]} query={query} selected={mixNow} blocked={(lora) => (mix.length >= LORA_LIMITS.count ? `The mix is full. Up to ${LORA_LIMITS.count} LoRAs work together.` : whyNot(lora))}
               onSelect={(lora) => { const character = grouped.find(({ versions }) => versions.includes(lora)); toggle(character ? versionOf(character) : lora); }}
-              onPage={(id) => { close(); window.location.hash = `#/photos/${id}`; }} onReference={(url) => (close(), onReference(url))} />
+              onPage={openPage} onReference={(url) => (close(), onReference(url))} onLook={close} />
           ) : (
           <>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
@@ -335,7 +342,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
                 onUse={() => applyOne(lora)}
                 onPerson={() => setAsking(lora.sha256)}
                 onRestore={() => void act("restore-cover", { lora: lora.sha256, model: lora.model?.id ?? null })}
-                onGallery={() => lora.model && setOpened({ model: lora.model.id, sha256: lora.sha256 })}
+                onGallery={() => (lora.model?.images ? setOpened({ model: lora.model.id, sha256: lora.sha256 }) : setAlbum(previews?.shelf?.[lora.sha256]?.album ?? null))}
                 favorite={mine.some((each) => favorites.includes(each))}
                 onToggle={() => toggle(lora)}
                 onFavorite={(on) => void change("/api/local/loras", "PUT", { favorite: mine, on })}

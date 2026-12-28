@@ -35,7 +35,11 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
   const { name, label, published, kind, family, size, path, copies, allWords, model, baseModel, version, person, kin } = lora;
   const [low, high] = LORA_LIMITS.strength;
   const misfit = fits?.works === false;
-  const gallery = model !== null && model.images > 0;
+  const known = useContext(Pictures);
+  const shelf = known?.shelf?.[lora.sha256];
+  const onCivitai = model !== null && model.images > 0;
+  const photos = onCivitai ? model.unique : (shelf?.photos ?? 0);
+  const gallery = onCivitai || photos > 0;
   const shape = (
       <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill={favorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
         {/* A square on its corner, with half a circle on each upper side. */}
@@ -56,7 +60,6 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
       <output className="w-9 text-right tabular-nums">{strength.toFixed(2)}</output>
     </label>
   );
-  const known = useContext(Pictures);
   const album = known?.albums?.[lora.sha256];
   const own = known?.covers[lora.sha256] !== undefined;
   const links = (model || album) && (
@@ -98,7 +101,7 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
           <div className="p-1.5 pb-0">
               <button type="button" className="relative block w-full overflow-hidden rounded-lg" aria-label={`${used ? "Remove" : "Add"} ${label} by its photograph`} aria-pressed={used} disabled={!used && (full || misfit)} onClick={onToggle}>
                 {picture}
-                {gallery && <span aria-hidden className="absolute right-2 bottom-2 rounded-full bg-shade/75 px-2.5 py-0.5 text-sm text-white">{plural(model.unique, "photo")}</span>}
+                {gallery && <span aria-hidden className="absolute right-2 bottom-2 rounded-full bg-shade/75 px-2.5 py-0.5 text-sm text-white">{plural(photos, "photo")}</span>}
               </button>
           </div>
           {used && <span aria-hidden className="absolute top-3.5 left-3.5 rounded-full bg-cobalt px-3 py-1 text-sm font-semibold text-on-cobalt shadow">In the mix</span>}
@@ -151,7 +154,7 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
         {fit}
         {from}
         <div className="flex flex-wrap items-center gap-x-4">
-          {gallery && <button type="button" className="min-h-8 text-sm font-medium text-cobalt underline underline-offset-4" aria-label={`View gallery of ${label}`} onClick={onGallery}>View gallery ({model.unique})</button>}
+          {gallery && <button type="button" className="min-h-8 text-sm font-medium text-cobalt underline underline-offset-4" aria-label={`View gallery of ${label}`} onClick={onGallery}>View gallery ({photos})</button>}
           {links}
           {restore}
         </div>
