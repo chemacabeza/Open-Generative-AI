@@ -42,6 +42,14 @@ describe("the words for a photograph", () => {
     expect(light({ place_kind: "studio" })).toBe("studio");
   });
 
+  it("are refused when the model repeats itself or the question, and leave the color of her eyes out", () => {
+    const stuck = "...}`? Need answer in English, each text a specific phrase of 4 to 16 words";
+    const texts = Object.fromEntries(Object.keys(SEEN).filter((key) => key !== "shot" && !key.endsWith("_kind")).map((key) => [key, stuck]));
+    expect(readAnalysis({ ...SEEN, ...texts })).toBeNull();
+    expect(readAnalysis({ ...SEEN, ...Object.fromEntries(Object.keys(texts).map((key) => [key, "a woman in soft light"])) })).toBeNull();
+    expect(sceneOf(readAnalysis({ ...SEEN, expression: "lips parted, teal eyes, sultry mood" })!).expression).toBe("lips parted, sultry mood");
+  });
+
   it("always describe an adult, and refuse an answer that says nothing", () => {
     const seen = readAnalysis({ ...SEEN, pose: "young girl standing", style: "youthful glamour" })!;
     expect(promptOf(sceneOf(seen))).not.toMatch(/girl|young|youth/i);
@@ -190,6 +198,8 @@ describe("reading photographs", () => {
     });
     expect(ollama.asked).toHaveLength(3);
     expect((await cards()).get("photo-11")).toMatchObject({ source: null, prompt: null, problem: expect.stringMatching(/couldn’t be used/) });
+    // The same question again would only get the same answer.
+    expect(ollama.asked.map(({ options }) => [options.temperature, options.seed])).toEqual([[0, 0], [0.4, 1], [0.4, 2]]);
     ollama.answer = () => SEEN;
     prompts.retry();
     await until(async () => (await progress()).done === 1);

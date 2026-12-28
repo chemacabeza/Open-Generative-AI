@@ -91,11 +91,11 @@ export class Vision {
     return (models ?? []).some(({ name }) => name === model);
   }
 
-  async look(file: string, model: string, { gpu, threads, signal }: { gpu: boolean; threads: number; signal: AbortSignal }): Promise<Analysis> {
+  async look(file: string, model: string, { gpu, threads, signal, again = 0 }: { gpu: boolean; threads: number; signal: AbortSignal; /** Earlier tries that gave nothing. The same question would only get the same answer. */ again?: number }): Promise<Analysis> {
     const image = (await smaller(file)).toString("base64");
     const answer = await this.ask<{ message?: { content?: string } }>("POST", "/api/chat", {
       model, stream: false, think: false, format: SCHEMA, keep_alive: "3m",
-      options: { temperature: 0, num_ctx: CONTEXT, num_predict: 700, ...(gpu ? {} : { num_gpu: 0, num_thread: threads }) },
+      options: { temperature: again > 0 ? 0.4 : 0, seed: again, num_ctx: CONTEXT, num_predict: 700, ...(gpu ? {} : { num_gpu: 0, num_thread: threads }) },
       messages: [{ role: "user", content: QUESTION, images: [image] }],
     }, signal, PATIENCE_MS);
     let said: unknown = null;

@@ -257,9 +257,10 @@ export class Prompts {
     const began = Date.now();
     try {
       // A third of the processor at most, so that a training and the computer itself don't feel it.
-      const analysis = await this.options.vision.look(file, name, { gpu: device === "graphics card", threads: Math.max(2, Math.min(8, Math.floor(os.cpus().length / 3))), signal });
+      const analysis = await this.options.vision.look(file, name, { gpu: device === "graphics card", threads: Math.max(2, Math.min(8, Math.floor(os.cpus().length / 3))), signal, again: this.tries.get(sha256) ?? 0 });
       if (!this.closed) this.keep({ sha256, state: "done", analysis: JSON.stringify(analysis), model: name, device, seconds: (Date.now() - began) / 1000, tries: 1, problem: null, at: this.now() });
       this.waits.delete(sha256);
+      this.tries.delete(sha256);
     } catch (error) {
       if (signal.aborted || error instanceof VisionStopped || this.closed) return;
       if (error instanceof VisionGone) {

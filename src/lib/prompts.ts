@@ -27,7 +27,9 @@ export const ANALYSIS_LABEL: Record<(typeof TEXTS)[number] | "shot", string> = {
 const choice = (all: readonly string[]) => ({ type: "string", enum: all });
 /** Left alone, the model answers "red dress". These lengths make it look closer, and it may still say that something isn't visible. */
 const LEAST: Partial<Record<(typeof TEXTS)[number], number>> = { clothing: 28, hairstyle: 18, expression: 18, pose: 30, location: 12, background: 22, lighting: 22, camera_angle: 12, style: 12, colors: 14, composition: 16, depth_of_field: 16 };
-const textOf = (name: (typeof TEXTS)[number]) => (LEAST[name] ? { anyOf: [{ type: "string", enum: ["not visible"] }, { type: "string", minLength: LEAST[name], maxLength: 160 }] } : { type: "string", maxLength: 160 });
+/** Only words: with "..." allowed, the model sometimes writes nothing else. */
+const wordsOf = (least: number) => ({ type: "string", pattern: `^[a-zA-Z][a-zA-Z0-9 ,'-]{${least - 1},159}$` });
+const textOf = (name: (typeof TEXTS)[number]) => (LEAST[name] ? { anyOf: [{ type: "string", enum: ["not visible"] }, wordsOf(LEAST[name])] } : wordsOf(3));
 const FIELDS = { shot: choice(SHOTS), ...Object.fromEntries(TEXTS.map((name) => [name, textOf(name)])), ...Object.fromEntries(Object.entries(KINDS).map(([kind, { all }]) => [`${kind}_kind`, choice(all)])) };
 export const SCHEMA = { type: "object", properties: FIELDS, required: Object.keys(FIELDS) };
 
@@ -52,7 +54,10 @@ export function readAnalysis(value: unknown): Analysis | null {
   if (typeof value !== "object" || value === null) return null;
   const raw = value as Record<string, unknown>;
   const texts = Object.fromEntries(TEXTS.map((name) => [name, phrase(raw[name])])) as Record<(typeof TEXTS)[number], string>;
-  if (Object.values(texts).filter(Boolean).length < 5) return null;
+  const said = Object.values(texts).filter(Boolean);
+  if (said.length < 5) return null;
+  // Now and then the model gets stuck, and repeats itself or the question instead of looking at the picture.
+  if (new Set(said).size < said.length - 2 || said.some((text) => /\.\.\.|[`?]|full stop|4 to 16|answer in english|specific phrase/i.test(text))) return null;
   const saved = (typeof raw.kinds === "object" && raw.kinds !== null ? raw.kinds : {}) as Record<string, unknown>;
   const kinds = Object.fromEntries((Object.keys(KINDS) as Kind[]).flatMap((kind) => {
     const said = raw[`${kind}_kind`] ?? saved[kind];
@@ -82,7 +87,7 @@ export function sceneOf(seen: Analysis): Scene {
   return {
     subject: `A photorealistic ${seen.shot}${seen.shot === "full-body photograph" ? ", head to toe," : ""} of an adult woman`,
     pose: seen.pose,
-    expression: ending(seen.expression, /expression|smil|gaze|look|laugh|face|eyes|lips/i, "expression"),
+    expression: ending(without(seen.expression, /\b(?:blue|green|teal|brown|hazel|gr[ae]y|amber|dark|light)\b.*\beyes\b/i), /expression|smil|gaze|look|laugh|face|eyes|lips/i, "expression"),
     hair: ending(seen.hairstyle.replace(HAIR_COLOR, "").replace(/\s+/g, " ").trim(), /hair|bun|braid|ponytail|updo|bob|curls|waves|strands/i, "hair"),
     clothing: [seen.clothing && (/^(?:wearing|dressed)\b/i.test(seen.clothing) ? seen.clothing : `wearing ${seen.clothing}`), seen.accessories].filter(Boolean).join(", "),
     location: place.filter(Boolean).join(", "),
