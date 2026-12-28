@@ -847,7 +847,7 @@ PY
 import json, os, sqlite3, sys
 db = sqlite3.connect(sys.argv[1]); db.row_factory = sqlite3.Row
 if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'image_prompts'").fetchone():
-    found = {table: [dict(row) for row in db.execute(f"SELECT * FROM {table}")] for table in ("image_prompts", "prompt_notes", "prompt_templates")}
+    found = {table: [dict(row) for row in db.execute(f"SELECT * FROM {table}")] for table in ("image_prompts", "prompt_notes", "prompt_templates", "prompt_presets") if db.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone()}
     found["running"] = db.execute("SELECT 1 FROM prompt_settings WHERE key = 'running' AND value = '1'").fetchone() is not None
     if any(found.values()):
         with open(os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file: json.dump(found, file)

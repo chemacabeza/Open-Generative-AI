@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -140,6 +140,19 @@ export function openDb(dataDir: string): Db {
         updated_at   INTEGER NOT NULL
       );
       CREATE TABLE prompt_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    `);
+    // Version 8 added looks from a table. They stay as they came: favorites and changes are in prompt_notes.
+    if (version < 8) db.exec(`
+      CREATE TABLE prompt_presets (
+        key          TEXT PRIMARY KEY,   -- collection/model, so that a second import adds nothing
+        model        INTEGER NOT NULL,   -- on Civitai
+        profile      TEXT NOT NULL,
+        title        TEXT NOT NULL,
+        ratio        TEXT NOT NULL,
+        prompt       TEXT NOT NULL,
+        position     INTEGER NOT NULL,
+        added_at     INTEGER NOT NULL
+      );
     `);
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }).immediate();

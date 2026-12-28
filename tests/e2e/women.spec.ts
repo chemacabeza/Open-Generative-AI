@@ -297,7 +297,7 @@ test.describe("with a vision model", () => {
     await reading(page).getByRole("button", { name: "Start" }).click();
     await expect(reading(page).getByText("All photographs are read")).toBeVisible({ timeout: 20_000 });
     await expect(reading(page).getByText("6 of 6, 100 %")).toBeVisible();
-    await expect(page.getByRole("list", { name: "Reference photographs" }).getByText("AI-generated suggested prompt")).toHaveCount(6);
+    await expect(page.getByRole("list", { name: "Reference photographs" }).getByText("Suggested from image")).toHaveCount(6);
     await shot(page, "prompt-gallery");
 
     // Carmen's photograph, with her own LoRA and trigger word.
@@ -309,7 +309,7 @@ test.describe("with a vision model", () => {
     await settings(page).getByText("Advanced Settings").click();
     await expect(settings(page).getByLabel("Prompt", { exact: true })).toHaveValue(/^carmenword, A photorealistic half-body portrait of an adult woman, leaning on a railing.*wearing red satin dress, gold earrings/);
     await expect(settings(page).getByLabel("Size")).toHaveValue("3:4");
-    await expect(settings(page).getByLabel("Clothing", { exact: true }).locator("option:checked")).toHaveText("From the photograph");
+    await expect(settings(page).getByLabel("Clothing", { exact: true }).locator("option:checked")).toHaveText("From this look");
     await generate(page).click();
     await expectLoaded(stage(page).getByRole("button", { name: "Open full screen" }).getByRole("img"));
     await expectLoaded(stage(page).getByRole("figure", { name: "Reference" }).getByRole("img", { name: "Carmen" }));
@@ -422,6 +422,63 @@ test("edits, finds, saves and reuses prompts, and has the 20 presets", async ({ 
   const viewer = page.getByRole("dialog", { name: "Reference photographs, full screen" });
   await expectLoaded(viewer.getByRole("img"));
   await viewer.getByRole("button", { name: "Close" }).click();
+});
+
+const TABLE = `| Civitai model ID | Profile | Title | Preferred ratio | Positive image prompt |
+| --- | --- | --- | --- | --- |
+| 11 | alina | Clay studio | 4:5 | An adult woman in a cream linen shirt turns toward an open door. Soft light, 50 mm lens. |
+| 12 | alina | Night tram | 3:2 | An adult woman in a mustard raincoat sits by a tram window at dusk. |
+| 77 | nobody | Snow | 1:1 | An adult woman wearing a grey wool coat waits in the snow. |`;
+
+test("imports looks from a table once, and photographs another woman with one", async ({ page }) => {
+  await openGallery(page);
+  const looks = page.getByRole("list", { name: "Portrait looks" }).getByRole("listitem");
+  const dialog = page.getByRole("dialog");
+  for (const answer of ["3 looks added.", "0 looks added. 3 looks were there already, and stayed as they are."]) {
+    await page.getByRole("button", { name: "Import looks…" }).click();
+    await dialog.getByLabel("Table of looks").fill(TABLE);
+    await dialog.getByRole("button", { name: "Import", exact: true }).click();
+    await expect(dialog.getByText(answer)).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(looks).toHaveCount(3);
+  }
+  await expect(page.getByRole("heading", { name: "3 Portrait Looks" })).toBeVisible();
+  // By the number of the model, although the table calls both the same.
+  await expect(looks.nth(0)).toContainText("Character reference: Alina");
+  await expect(looks.nth(0)).toContainText("Portrait 4:5");
+  await expect(looks.nth(0)).toContainText("Creative preset");
+  await expect(looks.nth(1)).toContainText("For Carmen");
+  await expect(looks.nth(2)).toContainText("Unassigned");
+  await looks.nth(0).getByRole("button", { name: "Add to Favorites" }).click();
+  await shot(page, "portrait-looks");
+
+  // Nobody is selected, so the look brings its own woman. Nothing is made yet.
+  await looks.nth(0).getByRole("button", { name: "Use This Look" }).click();
+  await expect(page.getByRole("button", { name: "Select Alina" })).toHaveAttribute("aria-pressed", "true");
+  // Whoever is selected stays.
+  await page.getByRole("button", { name: "Select Carmen" }).click();
+  await page.getByRole("tab", { name: "Prompt Gallery" }).click();
+  await page.getByLabel("Search prompts").fill("linen door");
+  await expect(looks).toHaveCount(1);
+  await looks.getByRole("button", { name: "Use This Look" }).click();
+  await expect(page.getByRole("button", { name: "Select Carmen" })).toHaveAttribute("aria-pressed", "true");
+  await settings(page).getByText("Advanced Settings").click();
+  await expect(settings(page).getByLabel("Prompt", { exact: true })).toHaveValue("carmenword, An adult woman in a cream linen shirt turns toward an open door. Soft light, 50 mm lens.");
+  await expect(settings(page).getByLabel("Size").locator("option:checked")).toHaveText("896 × 1152 (3:4)");
+  expect(calls()).toHaveLength(0);
+  await generate(page).dblclick();
+  await expect(made(page, "Carmen").getByRole("button", { name: "Show Automatic" })).toHaveCount(1);
+  expect(calls()).toHaveLength(1);
+  const { jobs } = (await (await fetch(`${studio.url}/api/jobs`)).json()) as JobList;
+  expect(jobs[0].settings!.loras!.map(({ name }) => name)).toEqual(["carmen"]);
+
+  // After a restart everything is there, and the photograph is now the look's picture.
+  await studio.stop();
+  await studio.launch();
+  await openGallery(page, 7);
+  await expect(looks).toHaveCount(3);
+  await expect(looks.nth(0).getByRole("button", { name: "♥ Favorite" })).toBeVisible();
+  await expectLoaded(looks.nth(0).getByRole("button", { name: "Full screen: Clay studio" }).getByRole("img"));
 });
 
 test("the gallery fits a phone and a small window", async ({ page }) => {

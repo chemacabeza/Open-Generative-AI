@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyLook, LOOK_NEGATIVE, matches, NO_FILTER, NO_SETTINGS, PRO_PRESETS, promptOf, ratioOf, readAnalysis, sceneOf, type PromptCard } from "@/lib/prompts";
+import { applyLook, clothingIn, LOOK_NEGATIVE, matches, NO_FILTER, NO_SETTINGS, PRO_PRESETS, promptOf, ratioOf, readAnalysis, readLooks, SCHEMA, sceneOf, type PromptCard } from "@/lib/prompts";
 import { openDb, type Db } from "@/lib/server/db";
 import { encodePng } from "@/lib/server/png";
 import { Prompts } from "@/lib/server/prompts/prompts";
@@ -64,7 +64,7 @@ describe("the words for a photograph", () => {
     }
   });
 
-  const card = (part: Partial<PromptCard>): PromptCard => ({ key: "photo-1", title: "Elif", picture: "/x", width: 1664, height: 2496, woman: { id: "civitai-1", name: "Elif" }, lora: "Elif", source: "suggested", prompt: "x", negative: null, scene: null, look: null, settings: { ...NO_SETTINGS, ratio: "2:3" }, details: [], kinds: {}, analysis: null, favorite: false, reference: { model: 1, image: 1 }, page: null, problem: null, at: 0, ...part });
+  const card = (part: Partial<PromptCard>): PromptCard => ({ key: "photo-1", title: "Elif", picture: "/x", width: 1664, height: 2496, woman: { id: "civitai-1", name: "Elif" }, lora: "Elif", source: "suggested", prompt: "x", negative: null, scene: null, look: null, settings: { ...NO_SETTINGS, ratio: "2:3" }, details: [], kinds: {}, analysis: null, favorite: false, reference: { model: 1, image: 1 }, page: null, ids: null, profile: null, before: null, problem: null, at: 0, ...part });
 
   it("fill in every setting for the chosen woman, with her own words and LoRA", () => {
     const scene = sceneOf(readAnalysis(SEEN)!);
@@ -78,6 +78,7 @@ describe("the words for a photograph", () => {
     // One choice changes, everything else stays.
     const dressed = configure({ loras: [LORA] } as never, change(suggested, LORA.words, { look: { ...AUTO_LOOK, clothing: "suit" } }), [MODEL])!.prompt;
     expect(dressed).toBe(setup.prompt.replace("wearing red satin dress, gold earrings", "tailored business suit"));
+    expect(Object.keys(SCHEMA.properties).slice(0, 3)).toEqual(["shot", "hairstyle", "hair_color"]);
   });
 
   it("keep an original prompt as it is, and let it be changed", () => {
@@ -120,6 +121,44 @@ describe("the words for a photograph", () => {
     expect(matches(all, { ...NO_FILTER, kinds: { style: "travel" } })).toBe(false);
     expect(matches(all, { ...NO_FILTER, source: "template" })).toBe(false);
     expect([ratioOf(1664, 2496), ratioOf(1000, 1010), ratioOf(0, 0)]).toEqual(["2:3", "1:1", null]);
+  });
+});
+
+const TABLE = `Portrait looks
+| Civitai model ID | Profile | Title | Preferred ratio | Positive image prompt |
+| --- | --- | --- | --- | --- |
+| 1 | elif | Clay studio | 4:5 | An adult woman in a cream linen shirt turns toward an open door. Soft light, 50 mm lens. |
+| 2 | elif | Night tram | 3:2 | An adult woman in a mustard raincoat sits by a window; $(rm -rf /) <lora:other:1>. |
+| 99 | nobody | Snow | 1:1 | An adult woman wearing a grey wool coat and red scarf waits in the snow. |`;
+
+describe("looks from a table", () => {
+  it("are read as text, by ID and never by name, from any kind of table", () => {
+    const { rows, problems } = readLooks(TABLE);
+    expect(problems).toEqual([]);
+    expect(rows.map(({ model, profile, ratio }) => [model, profile, ratio])).toEqual([[1, "elif", "4:5"], [2, "elif", "3:2"], [99, "nobody", "1:1"]]);
+    const wide = TABLE.split("\n").map((line) => line.replace(/^\| | \|$/g, "").replaceAll(" | ", "    ")).join("\n");
+    expect(readLooks(wide).rows).toEqual(rows);
+    expect(readLooks("1\tx\tT\t4:5\tone\n1\ty\tT\t4:5\ttwo\n2\tz\tT\tsquare\tthree\n3\tonly two")).toMatchObject({ rows: [{ prompt: "one" }], problems: ["1: its ID is there twice.", "2: its shape isn’t like 4:5.", "3: it doesn’t have five columns."] });
+  });
+
+  it("let the clothes be exchanged inside the sentence, and come back", () => {
+    const [{ prompt }, , coat] = readLooks(TABLE).rows;
+    expect(clothingIn(prompt)).toBe("in a cream linen shirt");
+    expect(clothingIn(coat.prompt)).toBe("wearing a grey wool coat and red scarf");
+    expect(clothingIn("a quiet street")).toBe("");
+    const worn = applyLook({ prompt, negative: null, scene: { clothing: clothingIn(prompt) }, look: null, settings: { ...NO_SETTINGS, ratio: "4:5" }, reference: { preset: "azulejo-portrait-v1/1" }, source: "preset" }, ["elifazl woman"]);
+    const suit = change(worn, ["elifazl woman"], { look: { ...AUTO_LOOK, clothing: "suit" } });
+    expect(suit.prompt).toBe("elifazl woman, An adult woman wearing tailored business suit turns toward an open door. Soft light, 50 mm lens.");
+    expect(change(suit, ["elifazl woman"], { look: AUTO_LOOK }).prompt).toBe(worn.prompt);
+    // 4:5 isn't a size of SDXL. The closest one is 3:4, not the usual 2:3.
+    expect(configure({ loras: [LORA] } as never, worn, [MODEL])).toMatchObject({ ratio: "3:4", size: [896, 1152] });
+    expect(readPrefs(JSON.parse(JSON.stringify(worn)))).toEqual(worn);
+  });
+
+  it("carry nobody else's trigger words or commands for the engine", () => {
+    const mine = { ...NEW_PREFS, prompt: "elifazl woman, portrait, elifazl woman, soft light <lora:elif:1>" };
+    expect(forWoman(mine, ["elifazl woman"], ["saraword"]).prompt).toBe("saraword, portrait, soft light");
+    expect(applyLook({ prompt: "saraword, by the sea <lora:x:1>", negative: null, scene: null, look: null, settings: NO_SETTINGS, reference: null, source: "original" }, ["saraword"]).prompt).toBe("saraword, by the sea");
   });
 });
 
@@ -169,6 +208,7 @@ describe("reading photographs", () => {
     const all = await cards();
     expect(all.get("photo-11")).toMatchObject({ source: "suggested", title: "Elif", woman: { id: "civitai-1" } });
     expect(all.get("photo-21")!.prompt).toBe(all.get("photo-11")!.prompt); // the same picture
+    expect(all.get("photo-12")!.details[0]).toEqual(["Prompt as published", "portrait, soft light <lora:x:1>"]);
     expect(all.get("photo-12")).toMatchObject({ source: "original", prompt: "portrait, soft light", negative: "blur", settings: { steps: 28, sampler: "euler_a" } });
     expect(all.has("photo-22")).toBe(false);
   });
@@ -269,12 +309,33 @@ describe("reading photographs", () => {
     for (const wrong of [() => prompts.remove("photo-11"), () => prompts.edit("photo-11", " ", null), () => prompts.edit("photo-99", "x", null), () => prompts.save("", { prompt: "x" })]) expect(wrong).toThrow();
   });
 
+  it("imports a table once, and keeps hearts and changes when it comes again", async () => {
+    expect(prompts.import(TABLE)).toEqual({ rows: 3, added: 3, known: 0, problems: [] });
+    const [one, two, nobody] = ["1", "2", "99"].map((id) => `preset-azulejo-portrait-v1/${id}`);
+    let all = await cards();
+    expect(all.get(one)).toMatchObject({ title: "Clay studio", woman: { name: "Elif" }, source: "preset", settings: { ratio: "4:5" }, picture: null });
+    expect(all.get(two)).toMatchObject({ woman: { name: "Sara" }, profile: "elif" }); // the number counts, not the name
+    expect(all.get(nobody)).toMatchObject({ woman: null, profile: "nobody", source: "preset" });
+    expect([...all.values()].filter((card) => matches(card, { ...NO_FILTER, source: "unassigned" })).map(({ key }) => key)).toEqual([nobody]);
+    prompts.favorite(one, true);
+    prompts.edit(one, "my own version", null);
+    prompts = make();
+    expect(prompts.import(TABLE.replace("Soft light", "Hard light"))).toEqual({ rows: 3, added: 0, known: 3, problems: [] });
+    all = await cards();
+    expect(all.get(one)).toMatchObject({ prompt: "my own version", source: "edited", before: "preset", favorite: true });
+    prompts.restore(one);
+    expect((await cards()).get(one)).toMatchObject({ prompt: expect.stringContaining("Soft light"), before: null });
+    expect([...all.values()].filter(({ profile }) => profile !== null)).toHaveLength(3);
+    for (const wrong of ["", "no table", 5]) expect(() => prompts.import(wrong)).toThrow();
+  });
+
   it("takes over what a separate copy made, once, and goes on where that one was", async () => {
     prompts.start();
     await until(async () => (await progress()).done === 1);
     await prompts.close();
     prompts.favorite("photo-12", true);
-    const rows = Object.fromEntries(["image_prompts", "prompt_notes", "prompt_templates"].map((table) => [table, db.prepare(`SELECT * FROM ${table}`).all()]));
+    prompts.import(TABLE);
+    const rows = Object.fromEntries(["image_prompts", "prompt_notes", "prompt_templates", "prompt_presets"].map((table) => [table, db.prepare(`SELECT * FROM ${table}`).all()]));
     const handover = path.join(root, "prompts.json");
     writeFileSync(handover, JSON.stringify({ ...rows, running: true }));
     db.close();
@@ -283,6 +344,7 @@ describe("reading photographs", () => {
     expect(existsSync(handover)).toBe(false);
     expect(await progress()).toMatchObject({ done: 1, remaining: 1, state: "waiting" });
     expect((await cards()).get("photo-12")!.favorite).toBe(true);
+    expect(prompts.import(TABLE)).toMatchObject({ added: 0, known: 3 });
     await until(async () => (await progress()).state === "finished");
   });
 });

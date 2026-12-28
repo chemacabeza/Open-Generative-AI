@@ -230,8 +230,9 @@ npm run build
 
 The second tab of Women Studio shows your published photographs, imported from Civitai, as starting points for new ones, with 20 professional presets above them.
 
-- Prompts published on Civitai are shown as **Original Civitai prompt** and never changed. For photographs without one, a vision model writes an **AI-generated suggested prompt**. Your own changes are a **User-edited prompt**, and the earlier one can be brought back.
+- Prompts published on Civitai are shown as **Civitai original** and never changed. For photographs without one, a vision model writes one marked **Suggested from image**. Your own changes are marked **Edited by you**, and the earlier one can be brought back.
 - The vision model runs in [Ollama](https://ollama.com) on this computer. Any installed model that can see works; `AZULEJO_VISION_MODEL` prefers one. Cloud models are refused, and photographs are never sent anywhere.
 - Press **Start** once. Every different picture is read once, also after a restart. While a LoRA trains or a photograph is made, only the processor is used, with at most eight threads. Otherwise the graphics card is, and it is given back as soon as it is needed.
 - **Use This Look** fills in the prompt, the size and every setting for the woman in the photograph, or for the one you choose under “Who to photograph”. Nothing is made until you press Generate Image.
+- **Import looks…** adds looks from a table with a Civitai model ID, a profile, a title, a shape and a prompt in each row. They are matched by ID, stay in your own library, and the same table adds nothing twice.
 - `AZULEJO_VISION=off` turns reading off. Everything else keeps working.

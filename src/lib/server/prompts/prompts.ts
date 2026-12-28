@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync } from "node:fs";
 import os from "node:os";
 import { MAX_PROMPT_LENGTH, PRESETS, type GpuStatus } from "../../models";
-import { KINDS, NO_SETTINGS, PRO_PRESETS, promptOf, ratioOf, readAnalysis, sceneOf, type Analysis, type Kind, type Kinds, type PresetId, type PromptCard, type PromptState, type Settings, type VisionProgress } from "../../prompts";
-import { readLook, readReference, readScene, type Look, type Reference, type Scene, type Woman } from "../../women";
+import { clothingIn, KINDS, LOOKS, NO_SETTINGS, PRO_PRESETS, promptOf, ratioOf, readAnalysis, readLooks, sceneOf, type Analysis, type Kind, type Kinds, type LookRow, type PresetId, type PromptCard, type PromptState, type Settings, type VisionProgress } from "../../prompts";
+import { readLook, readReference, readScene, withoutWords, type Look, type Reference, type Scene, type Woman } from "../../women";
 import type { Db } from "../db";
 import { KnownError } from "../errors";
 import type { Previews } from "../previews/previews";
@@ -72,10 +72,14 @@ interface Options {
   freeGb?: () => number;
 }
 
-type Table = "image_prompts" | "prompt_notes" | "prompt_templates";
+type Table = "image_prompts" | "prompt_notes" | "prompt_templates" | "prompt_presets";
+interface LookPreset extends LookRow {
+  key: string;
+}
 const COLUMNS: Record<Table, string[]> = {
   image_prompts: ["sha256", "state", "analysis", "model", "device", "seconds", "tries", "problem", "at"],
   prompt_notes: ["key", "prompt", "negative", "favorite", "at"],
+  prompt_presets: ["key", "model", "profile", "title", "ratio", "prompt", "position", "added_at"],
   prompt_templates: ["id", "name", "value", "created_at", "updated_at"],
 };
 
@@ -326,7 +330,7 @@ export class Prompts {
     const { db } = this.options;
     const last = (sql: string) => Object.values(db.prepare(sql).get() as object).join("-");
     const progress = this.progress(rows);
-    const stamp = [progress.references, progress.missing, last("SELECT count(*), max(at) FROM image_prompts"), last("SELECT count(*), max(at) FROM prompt_notes"), last("SELECT count(*), max(updated_at) FROM prompt_templates"), last("SELECT count(*), max(completed_at) FROM jobs WHERE woman IS NOT NULL AND status = 'completed' AND deleted_at IS NULL")].join();
+    const stamp = [progress.references, progress.missing, last("SELECT count(*), max(at) FROM image_prompts"), last("SELECT count(*), max(at) FROM prompt_notes"), last("SELECT count(*), max(added_at) FROM prompt_presets"), last("SELECT count(*), max(updated_at) FROM prompt_templates"), last("SELECT count(*), max(completed_at) FROM jobs WHERE woman IS NOT NULL AND status = 'completed' AND deleted_at IS NULL")].join();
     return { progress, stamp, ...(withCards && { cards: this.cards(rows) }) };
   }
 
@@ -344,12 +348,13 @@ export class Prompts {
       const scene = analysis && sceneOf(analysis);
       const woman = byModel.get(image.model);
       const key = `photo-${image.id}`;
-      const own = image.prompt?.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 1800) || null;
+      // The words of the woman it was published for, and commands for an engine, would only be in the way. The original stays below.
+      const own = image.prompt ? withoutWords(image.prompt.replace(/\s+/g, " "), (woman?.loras ?? []).flatMap(({ words }) => words)).slice(0, 1800) || null : null;
       return this.noted({
         key, title: woman?.name ?? image.name, picture: `/api/previews/file?model=${image.model}&image=${image.id}&v=${image.sha256!.slice(0, 16)}`, width: image.width, height: image.height, ...who(woman),
         source: own ? "original" : scene ? "suggested" : null, prompt: own ?? (scene && promptOf(scene)), negative: image.negative, scene, look: null,
         settings: own ? publishedSettings(image.details, ratioOf(image.width, image.height)) : { ...NO_SETTINGS, ratio: ratioOf(image.width, image.height) },
-        details: image.details, kinds: analysis?.kinds ?? {}, analysis, favorite: false, reference: { model: image.model, image: image.id }, page: image.page, problem: row?.problem ?? null, at: Date.parse(image.createdAt ?? "") || 0,
+        details: [...(image.prompt && image.prompt !== own ? [["Prompt as published", image.prompt] as [string, string]] : []), ...image.details], kinds: analysis?.kinds ?? {}, analysis, favorite: false, reference: { model: image.model, image: image.id }, page: image.page, ids: { model: image.model, version: image.versionId, image: image.id }, problem: row?.problem ?? null, at: Date.parse(image.createdAt ?? "") || 0,
       }, notes);
     });
     const pictures = new Map(photos.map((card) => [card.key, card]));
@@ -357,6 +362,14 @@ export class Prompts {
     const presets = (Object.entries(PRO_PRESETS) as [PresetId, (typeof PRO_PRESETS)[PresetId]][]).map(([id, { label, prompt, scene, kinds }]): PromptCard => {
       const job = made.find(({ reference }) => reference && "preset" in reference && reference.preset === id);
       return this.noted({ key: `preset-${id}`, title: label, picture: job?.picture ?? null, width: job?.width ?? 832, height: job?.height ?? 1216, woman: null, lora: null, source: "preset", prompt, negative: null, scene, look: null, settings: { ...NO_SETTINGS, ratio: "2:3" }, details: [], kinds, analysis: null, favorite: false, reference: { preset: id }, page: null, problem: null, at: 0 }, notes);
+    });
+
+    const looks = (this.options.db.prepare("SELECT * FROM prompt_presets ORDER BY position, key").all() as LookPreset[]).map((row): PromptCard => {
+      const job = made.find(({ reference }) => reference && "preset" in reference && reference.preset === row.key);
+      // By the number on Civitai alone. Two women may have the same name.
+      const woman = byModel.get(row.model);
+      const clothing = clothingIn(row.prompt);
+      return this.noted({ key: `preset-${row.key}`, title: row.title, picture: job?.picture ?? null, width: job?.width ?? 896, height: job?.height ?? 1152, ...who(woman), profile: row.profile, source: "preset", prompt: row.prompt, negative: null, scene: clothing ? { clothing } : null, look: null, settings: { ...NO_SETTINGS, ratio: row.ratio }, details: [], kinds: {}, analysis: null, favorite: false, reference: { preset: row.key }, page: `https://civitai.com/models/${row.model}`, ids: { model: row.model, version: null, image: null }, problem: null, at: 0 }, notes);
     });
 
     const templates = (this.options.db.prepare("SELECT * FROM prompt_templates ORDER BY updated_at DESC").all() as Template[]).map((row): PromptCard => {
@@ -378,7 +391,7 @@ export class Prompts {
       const from = job.reference && "image" in job.reference ? pictures.get(`photo-${job.reference.image}`) : undefined;
       return [this.noted({ key: `made-${job.id}`, title: woman?.name ?? "Your photograph", picture: job.picture, width: job.width, height: job.height, ...who(woman), source: "made", prompt: job.prompt.slice(starts.length), negative: job.settings.negativePrompt || null, scene: null, look: job.look, settings: { ratio: job.ratio, steps: job.settings.steps ?? null, guidance: job.settings.guidance ?? null, sampler: job.settings.sampler ?? null, seed: null }, details: [], kinds: from?.kinds ?? {}, analysis: null, favorite: false, reference: job.reference, page: null, problem: null, at: job.at }, notes)];
     });
-    return [...presets, ...templates, ...photos, ...history];
+    return [...looks, ...presets, ...templates, ...photos, ...history];
   }
 
   /** Finished photographs of women, the newest first. */
@@ -393,10 +406,11 @@ export class Prompts {
   }
 
   /** With the user's own words and heart. */
-  private noted(card: PromptCard, notes: Map<string, Note>, words = true): PromptCard {
+  private noted(plain: Omit<PromptCard, "before" | "ids" | "profile"> & Partial<PromptCard>, notes: Map<string, Note>, words = true): PromptCard {
+    const card: PromptCard = { before: null, ids: null, profile: null, ...plain };
     const note = notes.get(card.key);
     if (!note) return card;
-    return { ...card, favorite: note.favorite === 1, ...(words && note.prompt !== null && { prompt: note.prompt, negative: note.negative ?? card.negative, source: "edited" as const }) };
+    return { ...card, favorite: note.favorite === 1, ...(words && note.prompt !== null && { prompt: note.prompt, negative: note.negative ?? card.negative, source: "edited" as const, before: card.source }) };
   }
 
   private find(key: unknown): PromptCard {
@@ -406,6 +420,18 @@ export class Prompts {
   }
 
   // ---------- The user's changes ----------
+
+  /** Adds the looks of a table. What is there already stays as it is, with its heart and its changes. */
+  import(text: unknown) {
+    if (typeof text !== "string" || !text.trim()) throw new PromptError("Paste the table first.");
+    const { rows, problems } = readLooks(text);
+    if (rows.length === 0) throw new PromptError(problems[0] ?? "There is no table in this text. Each row needs a model ID, a profile, a title, a shape and a prompt.");
+    if (rows.length > MAX_TEMPLATES) throw new PromptError(`A table can have ${MAX_TEMPLATES} looks at most.`);
+    const { db } = this.options;
+    const add = db.prepare("INSERT INTO prompt_presets (key, model, profile, title, ratio, prompt, position, added_at) VALUES (@key, @model, @profile, @title, @ratio, @prompt, @position, @at) ON CONFLICT DO NOTHING");
+    const added = db.transaction(() => rows.reduce((sum, row, position) => sum + add.run({ ...row, key: `${LOOKS}/${row.model}`, position, at: this.now() }).changes, 0))();
+    return { rows: rows.length, added, known: rows.length - added, problems };
+  }
 
   favorite(key: unknown, on: unknown) {
     const card = this.find(key);

@@ -1,4 +1,4 @@
-import { AUTO_LOOK, DEFAULT_NEGATIVE, joinParts, NEW_PREFS, ownOf, promptParts, type Look, type Reference, type Scene, type StyleId, type WomanPrefs } from "./women";
+import { AUTO_LOOK, DEFAULT_NEGATIVE, joinParts, NEW_PREFS, ownOf, promptParts, type Look, type Reference, type Scene, type StyleId, type WomanPrefs, nearestRatio, withoutWords } from "./women";
 
 /** The Prompt Gallery: what a photograph shows, as words that make another one like it. Shared by the page and the server. */
 
@@ -30,7 +30,9 @@ const LEAST: Partial<Record<(typeof TEXTS)[number], number>> = { clothing: 28, h
 /** Only words: with "..." allowed, the model sometimes writes nothing else. */
 const wordsOf = (least: number) => ({ type: "string", pattern: `^[a-zA-Z][a-zA-Z0-9 ,'-]{${least - 1},159}$` });
 const textOf = (name: (typeof TEXTS)[number]) => (LEAST[name] ? { anyOf: [{ type: "string", enum: ["not visible"] }, wordsOf(LEAST[name])] } : wordsOf(3));
-const FIELDS = { shot: choice(SHOTS), ...Object.fromEntries(TEXTS.map((name) => [name, textOf(name)])), ...Object.fromEntries(Object.entries(KINDS).map(([kind, { all }]) => [`${kind}_kind`, choice(all)])) };
+/** Hair and face come first: they are always there. After a first "not visible", the model tends to say it about everything. */
+const ORDER = [...new Set([...(["hairstyle", "hair_color", "expression", "pose"] as const), ...TEXTS])];
+const FIELDS = { shot: choice(SHOTS), ...Object.fromEntries(ORDER.map((name) => [name, textOf(name)])), ...Object.fromEntries(Object.entries(KINDS).map(([kind, { all }]) => [`${kind}_kind`, choice(all)])) };
 export const SCHEMA = { type: "object", properties: FIELDS, required: Object.keys(FIELDS) };
 
 export const QUESTION = `Describe this photograph so precisely that its look can be recreated with another model. The person is an invented adult character.
@@ -108,10 +110,10 @@ export const promptOf = (scene: Scene) => joinParts(promptParts([], AUTO_LOOK, f
 /** Where the words of a card come from. */
 export type Source = "original" | "suggested" | "edited" | "preset" | "made";
 export const SOURCE_LABEL: Record<Source, string> = {
-  original: "Original Civitai prompt",
-  suggested: "AI-generated suggested prompt",
-  edited: "User-edited prompt",
-  preset: "Professional preset",
+  original: "Civitai original",
+  suggested: "Suggested from image",
+  edited: "Edited by you",
+  preset: "Creative preset",
   made: "Prompt of a photograph you made",
 };
 
@@ -136,6 +138,8 @@ export interface PromptCard {
   woman: { id: string; name: string } | null;
   lora: string | null;
   source: Source | null;
+  /** Where the words came from before the user changed them. */
+  before: Source | null;
   /** Without trigger words. Null while the photograph waits for its analysis. */
   prompt: string | null;
   negative: string | null;
@@ -150,6 +154,10 @@ export interface PromptCard {
   reference: Reference | null;
   /** Its page on Civitai. */
   page: string | null;
+  /** Which model, version and picture it is there. */
+  ids: { model: number; version: number | null; image: number | null } | null;
+  /** Whose name it carries in the table it came from, for a look. */
+  profile: string | null;
   problem: string | null;
   at: number;
 }
@@ -288,17 +296,47 @@ export const LOOK_NEGATIVE = DEFAULT_NEGATIVE;
 // ---------- Using one ----------
 
 const RATIOS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"];
-const valueOf = (ratio: string) => { const [width, height] = ratio.split(":").map(Number); return width / height; };
+// ---------- Looks from a table ----------
+
+/** The collection that the user's table belongs to. */
+export const LOOKS = "azulejo-portrait-v1";
+export interface LookRow { model: number; profile: string; title: string; ratio: string; prompt: string }
+
+/**
+ * Reads a table with a model ID, a profile, a title, a shape and a prompt in each row, separated by "|", tabs or wide spaces.
+ * Everything in it is only text. Rows that can't be used are told, never guessed.
+ */
+export function readLooks(text: string): { rows: LookRow[]; problems: string[] } {
+  const [rows, problems, seen]: [LookRow[], string[], Set<number>] = [[], [], new Set()];
+  for (const line of text.slice(0, 1_000_000).split(/\r?\n/)) {
+    const cells = (line.includes("|") ? line.trim().replace(/^\||\|$/g, "").split("|") : line.trim().split(/\t+|\s{3,}/)).map((cell) => cell.replace(/[\p{Cc}\p{Cf}]/gu, "").trim());
+    if (!/^\d+$/.test(cells[0])) continue; // a heading, or text around the table
+    const [id, profile, title, ratio, prompt] = cells;
+    const model = Number(id);
+    const wrong = cells.length !== 5 ? "it doesn’t have five columns" : !Number.isSafeInteger(model) || model < 1 || id.length > 12 ? "its ID isn’t one of Civitai’s" : seen.has(model) ? "its ID is there twice" : !/^\d{1,2}:\d{1,2}$/.test(ratio) ? "its shape isn’t like 4:5" : !profile || !title || !prompt ? "a column is empty" : prompt.length > 1900 || title.length > 120 || profile.length > 80 ? "it is too long" : null;
+    if (wrong) problems.push(`${id.slice(0, 12)}: ${wrong}.`);
+    else {
+      seen.add(model);
+      rows.push({ model, profile, title, ratio, prompt });
+    }
+  }
+  return { rows, problems };
+}
+
+const GARMENT = "(?:shirt|T-shirt|raincoat|coat|suit|dress|cardigan|windbreaker|jacket|blouse|jumpsuit|sweater|parka|apron|scarf|blazer|smock|skirt|trousers|jeans|headphones)";
+/** The clothes in a text like "An adult woman in a cream linen shirt turns …", exactly as they stand there, so that they can be exchanged. */
+export const clothingIn = (text: string) => new RegExp(`\\bwoman ((?:in|wearing|with) (?:an? )?(?:[\\w-]+ ){0,6}?${GARMENT}(?: and (?:an? )?(?:[\\w-]+ ){0,4}?${GARMENT})?)\\b`).exec(text)?.[1] ?? "";
+
 /** The usual shape that is closest to a picture. */
 export const ratioOf = (width: number, height: number) =>
-  width > 0 && height > 0 ? RATIOS.toSorted((a, b) => Math.abs(Math.log(valueOf(a) / (width / height))) - Math.abs(Math.log(valueOf(b) / (width / height))))[0] : null;
+  width > 0 && height > 0 ? nearestRatio(`${width}:${height}`, RATIOS) : null;
 
 const plain = (text: string) => text.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
 
 export interface Filter {
   text: string;
   woman: string;
-  /** A Source, "template", or "none" for photographs without words. */
+  /** A Source, "template", "unassigned" for looks whose character isn't here, or "none" for photographs without words. */
   source: string;
   favorites: boolean;
   kinds: Kinds;
@@ -309,11 +347,11 @@ export const NO_FILTER: Filter = { text: "", woman: "", source: "", favorites: f
 export function matches(card: PromptCard, filter: Filter): boolean {
   if (filter.favorites && !card.favorite) return false;
   if (filter.woman && card.woman?.id !== filter.woman) return false;
-  if (filter.source === "none" ? card.source !== null : filter.source === "template" ? !card.key.startsWith("template-") : filter.source && card.source !== filter.source) return false;
+  if (filter.source === "none" ? card.source !== null : filter.source === "unassigned" ? card.profile === null || card.woman !== null : filter.source === "template" ? !card.key.startsWith("template-") : filter.source && card.source !== filter.source && card.before !== filter.source) return false;
   for (const [kind, wanted] of Object.entries(filter.kinds)) if (wanted && card.kinds[kind as Kind] !== wanted) return false;
   const words = plain(filter.text).split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const all = plain([card.title, card.woman?.name, card.lora, card.prompt, ...Object.values(card.kinds), card.analysis?.hair_color].filter(Boolean).join(" "));
+  const all = plain([card.title, card.woman?.name, card.profile, card.lora, card.prompt, ...Object.values(card.kinds), card.analysis?.hair_color].filter(Boolean).join(" "));
   return words.every((word) => all.includes(word));
 }
 
@@ -322,5 +360,5 @@ export function applyLook({ prompt, negative, scene, look, settings, reference, 
   const hers = ownOf(own);
   const base: WomanPrefs = { ...NEW_PREFS, ...hers, look: look ?? AUTO_LOOK, scene, reference, negative: negative ?? LOOK_NEGATIVE, ratio: settings.ratio, steps: settings.steps ?? hers.steps ?? null, guidance: settings.guidance ?? hers.guidance ?? null, sampler: settings.sampler ?? hers.sampler ?? null, seed: settings.seed };
   // A suggested prompt is exactly what the scene makes, and stays automatic.
-  return !prompt || (source === "suggested" && scene) ? base : { ...base, prompt: [...words, prompt].join(", ") };
+  return !prompt || (source === "suggested" && scene) ? base : { ...base, prompt: [...words, withoutWords(prompt, words)].join(", ") };
 }

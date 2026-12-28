@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PromptCard, PromptState, VisionProgress } from "@/lib/prompts";
 
-export type PromptsAnswer = PromptState & { saved?: string };
+export type PromptsAnswer = PromptState & { saved?: string; imported?: { rows: number; added: number; known: number; problems: string[] } };
 export type PromptsAct = (action: string, body?: object) => Promise<PromptsAnswer | null>;
 
 /** The gallery's cards and what the vision model is doing. The cards are only read again when something about them changed. */

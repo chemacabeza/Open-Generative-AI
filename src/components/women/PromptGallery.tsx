@@ -7,13 +7,16 @@ import type { Confirmation } from "../ConfirmDialog";
 import { FIELD, PageLink, plural } from "../library/shared";
 import { Dialog } from "../photos/dialogs";
 import { FullScreen } from "./FullScreen";
+import { Portrait } from "./Portraits";
 import { Scene } from "./StyleCards";
 import type { PromptsAct } from "./usePrompts";
 import { VisionPanel } from "./VisionPanel";
 
 const PAGE = 36;
-const SOURCES = { original: SOURCE_LABEL.original, suggested: SOURCE_LABEL.suggested, edited: SOURCE_LABEL.edited, template: "My templates", made: "Photographs I made", none: "Not read yet" };
-const COLOR: Record<string, string> = { original: "bg-cobalt text-on-cobalt", suggested: "bg-wash text-cobalt-deep", edited: "bg-clay-wash text-clay" };
+const OWN = "own";
+const LOOK_PAGE = 10;
+const SOURCES = { preset: SOURCE_LABEL.preset, unassigned: "Looks without a character here", original: SOURCE_LABEL.original, suggested: SOURCE_LABEL.suggested, edited: SOURCE_LABEL.edited, template: "My templates", made: "Photographs I made", none: "Prompt unavailable" };
+const COLOR: Record<string, string> = { preset: "bg-wash text-ink", original: "bg-cobalt text-on-cobalt", suggested: "bg-wash text-cobalt-deep", edited: "bg-clay-wash text-clay" };
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export type Change = "woman" | "clothing" | "location" | "background" | "pose" | "lighting";
@@ -25,6 +28,8 @@ interface Props {
   act: PromptsAct;
   women: readonly Woman[];
   selected: Woman | null;
+  /** The user chose her, so a look must not bring another one. */
+  chosen: boolean;
   /** Why no photograph can be started now. */
   blocked: boolean;
   /** What a photograph of her with this look would be made with. */
@@ -36,14 +41,18 @@ interface Props {
 }
 
 /** Photographs as starting points: each one with the words that make another like it. */
-export function PromptGallery({ cards, progress, act, women, selected, blocked, setupOf, onUse, onSimilar, onChange, onConfirm }: Props) {
+export function PromptGallery({ cards, progress, act, women, selected, chosen, blocked, setupOf, onUse, onSimilar, onChange, onConfirm }: Props) {
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [keep, setKeep] = useState("");
   const [limit, setLimit] = useState(PAGE);
+  const [allLooks, setAllLooks] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [full, setFull] = useState<string | null>(null);
   const wanted = useDeferredValue(filter);
-  const presets = useMemo(() => (cards ?? []).filter(({ source, key }) => source === "preset" || key.startsWith("preset-")), [cards]);
+  const looks = useMemo(() => (cards ?? []).filter(({ profile }) => profile !== null), [cards]);
+  const foundLooks = useMemo(() => looks.filter((card) => matches(card, wanted)), [looks, wanted]);
+  const presets = useMemo(() => (cards ?? []).filter((card) => card.key.startsWith("preset-") && card.profile === null && matches(card, wanted)), [cards, wanted]);
   const rest = useMemo(() => (cards ?? []).filter(({ key }) => !key.startsWith("preset-")), [cards]);
   const found = useMemo(() => rest.filter((card) => matches(card, wanted)), [rest, wanted]);
   const counts = useMemo(() => {
@@ -57,7 +66,8 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
     setFilter({ ...filter, ...part });
     setLimit(PAGE);
   };
-  const target = (card: PromptCard) => women.find(({ id }) => id === (keep || card.woman?.id)) ?? selected;
+  // Whoever is selected stays. Only without a choice does a look bring its own woman.
+  const target = (card: PromptCard) => (keep && keep !== OWN ? women.find(({ id }) => id === keep) : keep === "" && chosen ? selected : null) ?? women.find(({ id }) => id === card.woman?.id) ?? selected;
   const shown = found.slice(0, limit);
   const card = cards.find(({ key }) => key === open);
   const field = `${FIELD} rounded-xl`;
@@ -67,24 +77,33 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
     const woman = target(each);
     const usable = each.prompt !== null && woman !== null;
     const setup = usable ? setupOf(each, woman) : null;
-    const preset = each.key.startsWith("preset-") ? PRO_PRESETS[each.key.slice(7) as PresetId] : null;
+    const preset = each.key.startsWith("preset-") ? (PRO_PRESETS[each.key.slice(7) as PresetId] ?? null) : null;
+    const hers = each.profile !== null ? women.find(({ id }) => id === each.woman?.id) : undefined;
     return (
       <li key={each.key} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-card transition duration-200 hover:border-cobalt">
         <div className="relative aspect-[3/4] overflow-hidden bg-mat">
           <button type="button" aria-label={each.picture ? `Full screen: ${each.title}` : `Details: ${each.title}`} className={`group size-full ${each.picture ? "cursor-zoom-in" : ""}`} onClick={() => (each.picture ? setFull(each.key) : setOpen(each.key))}>
-            {each.picture ? <img src={each.picture} alt={`${each.title}${each.analysis ? `: ${each.analysis.clothing || each.analysis.shot}` : ""}`} loading="lazy" decoding="async" className="size-full object-cover object-top transition duration-300 motion-safe:group-hover:scale-105" /> : preset ? <Scene id={preset.drawing} /> : <span className="flex size-full items-center justify-center font-display text-5xl text-cobalt">{each.title.slice(0, 1)}</span>}
+            {each.picture ? <img src={each.picture} alt={`${each.title}${each.analysis ? `: ${each.analysis.clothing || each.analysis.shot}` : ""}`} loading="lazy" decoding="async" className="size-full object-cover object-top transition duration-300 motion-safe:group-hover:scale-105" /> : preset ? <Scene id={preset.drawing} /> : each.profile !== null ? (
+              <span className="flex size-full flex-col items-center justify-center gap-3 bg-linear-to-b from-wash to-card px-4 text-center">
+                {hers && <Portrait woman={hers} className="size-24 rounded-full text-3xl!" />}
+                <span className="text-sm text-soft">{hers ? `Character reference: ${hers.name}` : `No character here has this ID (${each.profile})`}</span>
+                <span className="text-xs text-soft">Its first photograph appears here</span>
+              </span>
+            ) : <span className="flex size-full items-center justify-center font-display text-5xl text-cobalt">{each.title.slice(0, 1)}</span>}
           </button>
         </div>
         <div className="flex flex-1 flex-col gap-2 p-3">
           <div className="min-w-0">
             <h4 className="truncate font-display text-xl leading-tight font-semibold">{each.title}</h4>
-            {!preset && <p className="truncate text-sm text-soft">{each.lora ? `LoRA: ${each.lora}` : "No LoRA here"}</p>}
+            {!preset && <p className="truncate text-sm text-soft">{each.profile !== null ? (each.woman ? `For ${each.woman.name}` : "Unassigned") : each.lora ? `LoRA: ${each.lora}` : "No LoRA here"}</p>}
           </div>
           <p className="flex flex-wrap gap-1.5 text-xs font-medium">
-            <span className={`rounded-full px-2 py-0.5 ${COLOR[each.source ?? ""] ?? "bg-wash"}`}>{each.source ? SOURCE_LABEL[each.source] : each.problem ? "Couldn’t be read" : "Waiting to be read"}</span>
+            <span className={`rounded-full px-2 py-0.5 ${COLOR[each.before ?? each.source ?? ""] ?? "bg-wash"}`}>{(each.before ?? each.source) ? SOURCE_LABEL[each.before ?? each.source!] : (each.problem ? "Prompt unavailable" : "Waiting to be read")}</span>
+            {each.before && <span className={`rounded-full px-2 py-0.5 ${COLOR.edited}`}>{SOURCE_LABEL.edited}</span>}
+            {each.profile !== null && each.settings.ratio && <span className="rounded-full border border-line px-2 py-0.5">{orientation(each.settings.ratio)}</span>}
             {each.kinds.style && <span className="rounded-full border border-line px-2 py-0.5">{sentence(each.kinds.style)}</span>}
           </p>
-          <p className="line-clamp-3 flex-1 text-sm leading-relaxed text-soft">{each.prompt ?? each.problem ?? "Its prompt appears here once the vision model has read it."}</p>
+          <p className="line-clamp-3 flex-1 text-sm leading-relaxed text-soft">{each.prompt ?? (each.problem ? `Prompt unavailable. ${each.problem}` : "Prompt unavailable until the vision model has read it.")}</p>
           {setup && (
             <>
               {setup.negative && <p className="line-clamp-2 text-xs leading-relaxed text-soft" title={setup.settings.negativePrompt}><strong className="font-semibold text-ink">Avoids:</strong> {setup.settings.negativePrompt}</p>}
@@ -103,7 +122,7 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
     );
   };
   const grid = "grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5";
-  const pictures = [...presets, ...found].filter(({ picture }) => picture);
+  const pictures = [...foundLooks, ...presets, ...found].filter(({ picture }) => picture);
 
   return (
     <div className="grid grid-cols-1 gap-5">
@@ -114,9 +133,9 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
           <label className="text-sm font-semibold">
             Who to photograph
             <select aria-label="Who to photograph" className={`${field} mt-1 font-normal`} value={keep} onChange={({ target }) => setKeep(target.value)}>
-              <option value="">The woman in each photograph</option>
-              {selected && <option value={selected.id}>Keep {selected.name}, who is selected now</option>}
-              {women.filter(({ id }) => id !== selected?.id).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              <option value="">{chosen && selected ? `${selected.name}, who is selected now` : "The woman of each look"}</option>
+              {chosen && <option value={OWN}>The woman of each look</option>}
+              {women.filter(({ id }) => !chosen || id !== selected?.id).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
           <button type="button" aria-pressed={filter.favorites} className={`btn self-end rounded-xl ${filter.favorites ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => change({ favorites: !filter.favorites })}>{filter.favorites ? "♥" : "♡"} Favorites</button>
@@ -139,7 +158,16 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
         </div>
       </div>
 
-      {!filtered && (
+      <section aria-label="Portrait Looks">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-display text-2xl font-semibold">{looks.length > 0 ? `${foundLooks.length === looks.length ? "" : `${foundLooks.length} of `}${looks.length} Portrait Looks` : "Portrait Looks"}</h3>
+          <button type="button" className="btn rounded-xl" onClick={() => setImporting(true)}>Import looks…</button>
+        </div>
+        {looks.length === 0 && <p className="rounded-2xl bg-wash p-5 leading-relaxed">Bring your own looks: a table with a Civitai model ID, a profile, a title, a shape and a prompt in each row.</p>}
+        {foundLooks.length > 0 && <ul aria-label="Portrait looks" className={grid}>{foundLooks.slice(0, allLooks || filtered ? undefined : LOOK_PAGE).map(tile)}</ul>}
+        {!filtered && foundLooks.length > LOOK_PAGE && <button type="button" className="btn mx-auto mt-5 block min-h-11 rounded-xl px-6" onClick={() => setAllLooks(!allLooks)}>{allLooks ? "Show fewer" : `Show all ${foundLooks.length} looks`}</button>}
+      </section>
+      {presets.length > 0 && (
         <section aria-label="Professional presets">
           <h3 className="mb-3 font-display text-2xl font-semibold">Professional presets</h3>
           <ul className={grid}>{presets.map(tile)}</ul>
@@ -154,6 +182,7 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
         {found.length > limit && <button type="button" className="btn mx-auto mt-5 block min-h-11 rounded-xl px-6" onClick={() => setLimit(limit + PAGE)}>Show more</button>}
       </section>
 
+      {importing && <ImportLooks act={act} onClose={() => setImporting(false)} />}
       {full && <FullScreen title="Reference photographs" pictures={pictures.map((each) => ({ id: each.key, src: each.picture!, alt: each.title }))} start={full} onClose={() => setFull(null)} />}
       {card && (
         <Details
@@ -165,6 +194,40 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
         />
       )}
     </div>
+  );
+}
+
+/** "Portrait 4:5" */
+function orientation(ratio: string) {
+  const [width, height] = ratio.split(":").map(Number);
+  return `${width === height ? "Square" : width > height ? "Landscape" : "Portrait"} ${ratio}`;
+}
+
+function ImportLooks({ act, onClose }: { act: PromptsAct; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [said, setSaid] = useState<string[]>([]);
+  return (
+    <Dialog wide title="Import looks" onClose={onClose}>
+      {(close) => (
+        <form className="mt-3 grid gap-3" onSubmit={(event) => {
+          event.preventDefault();
+          void act("import", { text }).then((done) => {
+            const told = done?.imported;
+            if (told) setSaid([`${plural(told.added, "look")} added.${told.known > 0 ? ` ${plural(told.known, "look was", "looks were")} there already, and stayed as ${told.known === 1 ? "it is" : "they are"}.` : ""}`, ...told.problems.map((problem) => `Not imported: ${problem}`)]);
+            else setSaid(["This couldn’t be imported. Each row needs a model ID, a profile, a title, a shape such as 4:5, and a prompt."]);
+          });
+        }}>
+          <p className="text-sm leading-relaxed text-soft">Paste a table, or choose a text file with one. The columns are: Civitai model ID, profile, title, preferred shape, prompt. Importing the same table again adds nothing twice, and keeps your hearts and changes.</p>
+          <textarea aria-label="Table of looks" rows={10} className={`${FIELD} block rounded-xl py-2 font-mono text-sm`} value={text} onChange={({ target }) => setText(target.value)} />
+          <input type="file" aria-label="File with looks" accept=".md,.txt,.tsv,text/plain,text/markdown" onChange={({ target }) => void target.files?.[0]?.text().then(setText)} />
+          <div role="status" className="text-sm">{said.map((line) => <p key={line}>{line}</p>)}</div>
+          <div className="flex gap-2">
+            <button type="submit" className="btn btn-main rounded-xl" disabled={!text.trim()}>Import</button>
+            <button type="button" className="btn rounded-xl" onClick={close}>Close</button>
+          </div>
+        </form>
+      )}
+    </Dialog>
   );
 }
 
@@ -195,7 +258,7 @@ function Details({ card, woman, act, blocked, onUse, onSimilar, onChange, onOpen
             <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
               {card.picture && <img src={card.picture} alt={card.title} className="max-h-96 w-full rounded-xl bg-mat object-contain" />}
               <div className={`grid content-start gap-3 ${card.picture ? "" : "sm:col-span-2"}`}>
-                <p className="text-sm"><strong className="font-semibold">{changed ? SOURCE_LABEL.edited : card.source ? SOURCE_LABEL[card.source] : "Not read yet"}</strong>{card.lora && <span className="text-soft"> · LoRA: {card.lora}</span>}</p>
+                <p className="text-sm"><strong className="font-semibold">{changed ? `${card.before ?? card.source ? `${SOURCE_LABEL[card.before ?? card.source!]}, ` : ""}${SOURCE_LABEL.edited.toLowerCase()}` : card.before ? `${SOURCE_LABEL[card.before]}, ${SOURCE_LABEL.edited.toLowerCase()}` : card.source ? SOURCE_LABEL[card.source] : "Prompt unavailable"}</strong>{card.lora && <span className="text-soft"> · LoRA: {card.lora}</span>}</p>
                 {template && (
                   <form className="flex gap-2" onSubmit={(event) => (event.preventDefault(), void act("rename", { key: card.key, name }).then((done) => done && setSaid("Renamed.")))}>
                     <input aria-label="Name of the template" className={`${FIELD} rounded-xl`} value={name} onChange={({ target }) => setName(target.value)} />
@@ -242,7 +305,7 @@ function Details({ card, woman, act, blocked, onUse, onSimilar, onChange, onOpen
               </details>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              {card.page ? <PageLink href={card.page}>Its page on Civitai</PageLink> : <span />}
+              {card.page ? <p className="text-sm text-soft"><PageLink href={card.page}>Its page on Civitai</PageLink>{card.ids && ` Model ${card.ids.model}${card.ids.version ? `, version ${card.ids.version}` : ""}${card.ids.image ? `, picture ${card.ids.image}` : ""}`}</p> : <span />}
               <button type="button" className={button} onClick={close}>Close</button>
             </div>
           </div>

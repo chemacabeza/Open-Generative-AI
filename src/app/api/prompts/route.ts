@@ -17,6 +17,7 @@ const ACTIONS: Record<string, (prompts: Prompts, body: Body) => unknown> = {
   save: (prompts, { name, value }) => ({ saved: prompts.save(name, value) }),
   duplicate: (prompts, { key }) => ({ saved: prompts.duplicate(key) }),
   rename: (prompts, { key, name }) => prompts.rename(key, name),
+  import: (prompts, { text }) => ({ imported: prompts.import(text) }),
   remove: (prompts, { key }) => prompts.remove(key),
 };
 const MISSING = "The Prompt Gallery needs Local AI, which is part of the desktop app and of the Docker version.";

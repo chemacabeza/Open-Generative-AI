@@ -176,7 +176,7 @@ export function WomenStudio(props: Props) {
       {notice && <p role="alert" className="mb-4 rounded-xl border border-clay bg-clay-wash px-4 py-3">{notice}</p>}
       {tab === "gallery" ? (
         <PromptGallery
-          cards={cards} progress={progress} act={actPrompts} women={women} selected={woman} blocked={blocked} onConfirm={props.onConfirm}
+          cards={cards} progress={progress} act={actPrompts} women={women} selected={woman} chosen={women.some(({ id }) => id === chosen)} blocked={blocked} onConfirm={props.onConfirm}
           setupOf={(card, who) => configure(who, applyLook(card, wordsOf(who), prefsOf(who)), models)}
           onUse={wear}
           onSimilar={(card, who) => generate(who, { ...wear(card, who), seed: null })}
@@ -272,7 +272,7 @@ export function WomenStudio(props: Props) {
                     <label key={choice} className="text-sm font-semibold">
                       {CHOICE_LABEL[choice]}
                       <select aria-label={CHOICE_LABEL[choice]} className={`${FIELD} mt-1 rounded-xl font-normal`} value={prefs.look[choice]} onChange={({ target }) => dress({ ...prefs.look, [choice]: target.value })}>
-                        <option value="auto">{prefs.scene?.[PART[choice]] ? "From the photograph" : "Automatic"}</option>
+                        <option value="auto">{prefs.scene?.[PART[choice]] ? "From this look" : "Automatic"}</option>
                         {Object.entries(CHOICES[choice]).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
                       </select>
                     </label>
@@ -390,7 +390,7 @@ export function WomenStudio(props: Props) {
 
 /** Every choice for one part of the picture, as buttons. */
 function Options({ choice, look, own, onChoose }: { choice: Exclude<Change, "woman">; look: Look; own: string | null; onChoose: (look: Look) => void }) {
-  const all: [string, string][] = [["auto", own ? `As in the photograph: ${own}` : "Automatic"], ...Object.entries(CHOICES[choice]).map(([key, { label }]): [string, string] => [key, label])];
+  const all: [string, string][] = [["auto", own ? `As in this look: ${own}` : "Automatic"], ...Object.entries(CHOICES[choice]).map(([key, { label }]): [string, string] => [key, label])];
   return (
     <div className="mt-4 grid grid-cols-2 gap-2">
       {all.map(([key, label]) => <button key={key} type="button" aria-pressed={look[choice] === key} className={`btn rounded-xl px-3 ${key === "auto" ? "col-span-2 h-auto py-2" : ""} ${look[choice] === key ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => onChoose({ ...look, [choice]: key })}>{label}</button>)}

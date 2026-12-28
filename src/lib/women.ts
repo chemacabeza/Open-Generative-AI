@@ -166,6 +166,12 @@ export const AUTO_LOOK: Look = { style: "auto", clothing: "auto", location: "aut
 export const CHOICES = { clothing: CLOTHING, location: LOCATION, background: BACKGROUND, expression: EXPRESSION, pose: POSE, camera: CAMERA, lighting: LIGHTING } as const satisfies Record<string, Record<string, Option>>;
 export type Choice = keyof typeof CHOICES;
 export const CHOICE_LABEL: Record<Choice, string> = { clothing: "Clothing", location: "Location", background: "Background", expression: "Expression", pose: "Pose", camera: "Camera", lighting: "Lighting" };
+/** The usual size that is closest to a shape such as "4:5". */
+export function nearestRatio(ratio: string, all: readonly string[]): string | null {
+  const shape = (each: string) => { const [width, height] = each.split(":").map(Number); return Math.log(width / height); };
+  return Number.isFinite(shape(ratio)) ? (all.toSorted((a, b) => Math.abs(shape(a) - shape(ratio)) - Math.abs(shape(b) - shape(ratio)))[0] ?? null) : null;
+}
+
 const known = (choice: Choice, key: string): Option | undefined => (Object.hasOwn(CHOICES[choice], key) ? (CHOICES[choice] as Record<string, Option>)[key] : undefined);
 
 export function readLook(value: unknown): Look {
@@ -235,8 +241,14 @@ export const joinParts = (parts: Parts) => `${parts.flatMap(([, text]) => text |
 export function revise(text: string, before: Parts, after: Parts): string {
   let next = text;
   for (const [at, [, was]] of before.entries()) {
-    const is = after[at][1];
+    let is = after[at][1];
     if (was === is) continue;
+    // "in a red coat" is part of a sentence, which goes on with "wearing …".
+    if (is && /^(?:wearing|in|with) /.test(was) && before[at][0] === "clothing" && next.includes(was) && !/^(?:wearing|in|with) /.test(is)) is = `wearing ${is}`;
+    else if (was && /^(?:wearing|in|with) /.test(is) && before[at][0] === "clothing" && next.includes(`wearing ${was}`)) {
+      next = next.replace(`wearing ${was}`, () => is);
+      continue;
+    }
     if (was && next.includes(was)) next = is ? next.replace(was, () => is) : next.replace(`${was}, `, "").replace(`, ${was}`, "").replace(was, "");
     else if (is && !next.includes(is)) next = at === 0 ? `${is}, ${next}` : `${next.trimEnd().replace(/[.,]$/, "")}, ${is}.`;
   }
@@ -250,7 +262,7 @@ export function readReference(value: unknown): Reference | null {
   if (typeof value !== "object" || value === null) return null;
   const { model, image, preset, template } = value as Record<string, unknown>;
   if (Number.isSafeInteger(model) && Number.isSafeInteger(image) && Number(model) > 0 && Number(image) > 0) return { model: Number(model), image: Number(image) };
-  if (typeof preset === "string" && /^[a-z]{1,20}$/.test(preset)) return { preset };
+  if (typeof preset === "string" && /^(?:[a-z]{1,20}|[a-z][a-z0-9-]{0,40}\/\d{1,12})$/.test(preset)) return { preset };
   return typeof template === "string" && /^[0-9a-f-]{36}$/.test(template) ? { template } : null;
 }
 
@@ -410,7 +422,8 @@ export function configure(woman: Pick<Woman, "loras">, prefs: WomanPrefs, all: r
   const preset = PRESETS[model.variant];
   const standard = model.variant === "standard";
   const sizes = sizesFor(model.family, model.variant);
-  const ratio = [prefs.ratio, styleOf(prefs.look.style).ratio, "2:3"].find((each) => each && each in sizes) ?? Object.keys(sizes)[0];
+  const wanted = prefs.ratio ?? styleOf(prefs.look.style).ratio ?? "2:3";
+  const ratio = wanted in sizes ? wanted : nearestRatio(wanted, Object.keys(sizes)) ?? Object.keys(sizes)[0];
   const parts = promptParts(lora.words, prefs.look, prefs.improved, prefs.scene);
   const strength = prefs.strength ?? lora.strength;
   const automatic = joinParts(parts);
@@ -441,10 +454,20 @@ export function change(prefs: WomanPrefs, words: readonly string[], next: Partia
 /** What was set for herself, such as in "Edit profile". It stays when a look comes or goes. Steps and the like are only hers if no look brought them. */
 export const ownOf = ({ lora, model, strength, quality, reference, steps, guidance, sampler }: WomanPrefs): Partial<WomanPrefs> => ({ lora, model, strength, quality, ...(!reference && { steps, guidance, sampler }) });
 
+/** A text without trigger words and commands for the engine, where they stand between commas. Words inside a sentence stay. */
+export function withoutWords(text: string, words: readonly string[]): string {
+  const gone = new Set(words.flatMap((word) => word.split(",")).map((word) => word.trim().toLowerCase()).filter(Boolean));
+  const plain = text.replace(/\s*<[a-z]+:[^>]*>\s*,?/gi, " ").trim();
+  if (gone.size === 0) return plain;
+  const parts = plain.split(",");
+  const left = parts.filter((part) => !gone.has(part.trim().replace(/\.$/, "").toLowerCase()));
+  return left.length === parts.length ? plain : left.join(",").trim();
+}
+
 /** The same picture of another woman. Her own LoRA, its strength and her trigger words take the place of the last one's. */
 export function forWoman(prefs: WomanPrefs, before: readonly string[], words: readonly string[], own: WomanPrefs = NEW_PREFS): WomanPrefs {
   const [was, is] = [before.join(", "), words.join(", ")];
-  const rest = prefs.prompt && (was && prefs.prompt.startsWith(was) ? prefs.prompt.slice(was.length).replace(/^[\s,]+/, "") : prefs.prompt);
+  const rest = prefs.prompt && withoutWords(was && prefs.prompt.startsWith(was) ? prefs.prompt.slice(was.length).replace(/^[\s,]+/, "") : prefs.prompt, before.filter((word) => !words.includes(word)));
   return { ...prefs, lora: own.lora, model: own.model, strength: own.strength, seed: null, prompt: rest && (is ? `${is}, ${rest}` : rest) };
 }
 
