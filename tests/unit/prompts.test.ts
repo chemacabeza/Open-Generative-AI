@@ -28,6 +28,13 @@ describe("the words for a photograph", () => {
     expect(readAnalysis(JSON.parse(JSON.stringify(seen)))).toEqual(seen); // as it comes back from the database
   });
 
+  it("leave her own colors and a second crop out", () => {
+    const scene = sceneOf(readAnalysis({ ...SEEN, colors: "red dress, gray alley, warm skin tones", composition: "centered, head-and-shoulders framing" })!);
+    expect(scene).toMatchObject({ color: "red dress, gray alley color palette", composition: "centered" });
+    expect(sceneOf(readAnalysis({ ...SEEN, hairstyle: "long straight dark blonde hair, center part", pose: "facing forward, arms and hands not visible" })!)).toMatchObject({ hair: "long straight hair, center part", pose: "facing forward" });
+    expect(sceneOf(readAnalysis({ ...SEEN, colors: "white and beige and brown hair" })!).color).toBe("white, beige color palette");
+  });
+
   it("always describe an adult, and refuse an answer that says nothing", () => {
     const seen = readAnalysis({ ...SEEN, pose: "young girl standing", style: "youthful glamour" })!;
     expect(promptOf(sceneOf(seen))).not.toMatch(/girl|young|youth/i);

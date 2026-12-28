@@ -116,7 +116,7 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
           <select aria-label="Character" className={field} value={filter.woman} onChange={({ target }) => change({ woman: target.value })}>
-            <option value="">Every character</option>
+            <option value="">Every woman</option>
             {women.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
           {(Object.keys(KINDS) as Kind[]).map((kind) => (

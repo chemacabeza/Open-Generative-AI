@@ -25,7 +25,10 @@ export const ANALYSIS_LABEL: Record<(typeof TEXTS)[number] | "shot", string> = {
 };
 
 const choice = (all: readonly string[]) => ({ type: "string", enum: all });
-const FIELDS = { shot: choice(SHOTS), ...Object.fromEntries(TEXTS.map((name) => [name, { type: "string", maxLength: 160 }])), ...Object.fromEntries(Object.entries(KINDS).map(([kind, { all }]) => [`${kind}_kind`, choice(all)])) };
+/** Left alone, the model answers "red dress". These lengths make it look closer, and it may still say that something isn't visible. */
+const LEAST: Partial<Record<(typeof TEXTS)[number], number>> = { clothing: 28, hairstyle: 18, expression: 18, pose: 30, location: 12, background: 22, lighting: 22, camera_angle: 12, style: 12, colors: 14, composition: 16, depth_of_field: 16 };
+const textOf = (name: (typeof TEXTS)[number]) => (LEAST[name] ? { anyOf: [{ type: "string", enum: ["not visible"] }, { type: "string", minLength: LEAST[name], maxLength: 160 }] } : { type: "string", maxLength: 160 });
+const FIELDS = { shot: choice(SHOTS), ...Object.fromEntries(TEXTS.map((name) => [name, textOf(name)])), ...Object.fromEntries(Object.entries(KINDS).map(([kind, { all }]) => [`${kind}_kind`, choice(all)])) };
 export const SCHEMA = { type: "object", properties: FIELDS, required: Object.keys(FIELDS) };
 
 export const QUESTION = `Describe this photograph so precisely that its look can be recreated with another model. The person is an invented adult character.
@@ -39,7 +42,9 @@ const NOTHING = /^(?:not (?:clearly )?(?:visible|determinable|applicable|shown)|
 const phrase = (value: unknown) => {
   const text = (typeof value === "string" ? value : "").replace(/[<>{}[\]|\\]/g, " ").replace(/\s+/g, " ").trim().replace(/[.,;:\s]+$/, "").slice(0, 200)
     .replace(/\b(?:young |teenage |teen )?(?:girl|teenager|teen|lady)\b/gi, "woman").replace(/\b(?:young|youthful|teenage|childlike|girlish|schoolgirl)\b ?/gi, "");
-  return NOTHING.test(text) ? "" : text;
+  // "facing forward, hands not visible": only the first half says something.
+  const said = text.split(/,\s*/).filter((part) => !/\bnot (?:clearly )?visible\b/i.test(part)).join(", ");
+  return NOTHING.test(said) ? "" : said;
 };
 
 /** The model's answer as this studio keeps it. Null when it isn't one. */
@@ -56,6 +61,9 @@ export function readAnalysis(value: unknown): Analysis | null {
   return { ...texts, shot: (SHOTS as readonly unknown[]).includes(raw.shot) ? (raw.shot as string) : "portrait", kinds };
 }
 
+/** Without the phrases that another part decides: the woman herself, or where the picture ends. */
+const without = (text: string, word: RegExp) => text.split(/,\s*|\s+and\s+(?=[^,]*(?:skin|hair)\b)/).filter((part) => part && !word.test(part)).join(", ");
+const HAIR_COLOR = /\b(?:(?:light|dark|deep|golden|warm|platinum|strawberry|jet)[ -])?(?:blonde?|brown|brunette|black|red|auburn|ginger|copper|chestnut|gr[ae]y|silver|white|dark|golden)\b(?=[ ,]|$)/gi;
 const ending = (text: string, word: RegExp, more: string) => (text && !word.test(text) ? `${text} ${more}` : text);
 
 /**
@@ -68,13 +76,13 @@ export function sceneOf(seen: Analysis): Scene {
     subject: `A photorealistic ${seen.shot}${seen.shot === "full-body photograph" ? ", head to toe," : ""} of an adult woman`,
     pose: seen.pose,
     expression: ending(seen.expression, /expression|smil|gaze|look|laugh|face|eyes|lips/i, "expression"),
-    hair: ending(seen.hairstyle, /hair|bun|braid|ponytail|updo|bob|curls|waves|strands/i, "hair"),
+    hair: ending(seen.hairstyle.replace(HAIR_COLOR, "").replace(/\s+/g, " ").trim(), /hair|bun|braid|ponytail|updo|bob|curls|waves|strands/i, "hair"),
     clothing: [seen.clothing && (/^(?:wearing|dressed)\b/i.test(seen.clothing) ? seen.clothing : `wearing ${seen.clothing}`), seen.accessories].filter(Boolean).join(", "),
     location: place.filter(Boolean).join(", "),
     lighting: ending(seen.lighting, /light|lit|sun|shadow|glow|flash/i, "light"),
     camera: [ending(seen.camera_angle, /angle|lens|level|shot|view|camera/i, "camera angle"), ending(seen.depth_of_field, /depth|focus|blur|bokeh/i, "depth of field")].filter(Boolean).join(", "),
-    color: ending(seen.colors, /colou?r|palette|tones/i, "color palette"),
-    composition: ending(seen.composition, /compos|fram|cent(?:er|re)|crop/i, "composition"),
+    color: ending(without(seen.colors, /skin|hair|eyes|lips|blonde|brunette/i), /colou?r|palette|tones/i, "color palette"),
+    composition: ending(without(seen.composition, /close-?up|shoulder|half|waist|full|three|chest|hips|head|knee/i), /compos|fram|cent(?:er|re)|crop/i, "composition"),
     finish: ending(seen.style, /photo|portrait|editorial/i, "photography"),
   };
 }

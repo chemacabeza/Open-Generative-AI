@@ -7,6 +7,7 @@ import { inspectImage } from "../../src/lib/server/image";
 import { expectLoaded, generate, history, picture, preview, prompt } from "../e2e/studio";
 import { fakeCheckpoint, TENSORS } from "../support/fakeCheckpoint";
 import { fakeLora } from "../support/fakeLora";
+import { FakeOllama } from "../support/fakeOllama";
 import { FakeCivitai, FakeHub } from "../support/fakeRemote";
 import { RECOMMENDED } from "../../src/lib/recommended";
 import { SDXL } from "../../src/lib/server/hub/sdxl-local.cjs";
@@ -541,6 +542,38 @@ test("Women Studio: a portrait, everything filled in, and still there after a re
   await expect.poll(() => app.stored()).toEqual({ rows: 1, submissions: 1, images: 0 });
   await expect(page.getByRole("list", { name: "Photographs of Lucia" }).getByRole("listitem")).toHaveCount(1);
   await app.end(page);
+});
+
+test("Image Prompt Gallery: reads a photograph with the vision model of this computer, and takes its look over", async ({ app }) => {
+  const [civitai, ollama] = await Promise.all([new FakeCivitai().start(), new FakeOllama().start()]);
+  try {
+    fakeCheckpoint(path.join(app.home, "Fooocus/models/base.safetensors"), TENSORS.sdxl);
+    const file = readFileSync(fakeLora(path.join(app.loras, "carmen.safetensors"), "carmen"));
+    const bytes = await sharp({ create: { width: 1200, height: 1600, channels: 3, background: "#b04050" } }).png().toBuffer();
+    civitai.models = [{ id: 12, name: "carmen", description: "<p>A completely fictional character, portrayed as a woman from Spain and depicted as being 27 years old.</p>", versions: [{ id: 120, name: "V1", words: ["carmenword"], files: [{ id: 1200, bytes: file }], images: [{ id: 12000, bytes }] }] }];
+    app.configure({ AZULEJO_CIVITAI_URL: civitai.url, CIVITAI_API_KEY: civitai.key, AZULEJO_VISION: ollama.url });
+    const page = await app.open();
+    const shown = await openLibrary(page);
+    await shown.getByRole("button", { name: "Add and use base" }).click();
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => fetch("/api/previews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "import", creator: "maker" }) }));
+    await page.getByRole("link", { name: "Women Studio" }).click();
+    await expect(page.getByRole("button", { name: "Select Carmen" })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("tab", { name: "Image Prompt Gallery" }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    const card = page.getByRole("list", { name: "Reference photographs" }).getByRole("listitem");
+    await expect(card.getByText("AI-generated suggested prompt")).toBeVisible({ timeout: 20_000 });
+    // The package made it smaller by itself.
+    expect(await sharp(Buffer.from(ollama.asked[0].images[0], "base64")).metadata()).toMatchObject({ format: "jpeg", width: 576, height: 768 });
+    await page.screenshot({ path: path.join(process.env.AZULEJO_SMOKE_OUTPUT!, "prompt-gallery.png") });
+    await card.getByRole("button", { name: "Use This Look" }).click();
+    await page.getByText("Advanced Settings").click();
+    await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue(/^carmenword, .*red satin dress/);
+    await app.end(page);
+  } finally {
+    civitai.stop();
+    ollama.stop();
+  }
 });
 
 for (const [size, width, height] of [["normal", 1280, 860], ["small", 900, 620]] as const) {
