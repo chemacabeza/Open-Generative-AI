@@ -35,6 +35,13 @@ describe("the words for a photograph", () => {
     expect(sceneOf(readAnalysis({ ...SEEN, colors: "white and beige and brown hair" })!).color).toBe("white, beige color palette");
   });
 
+  it("don't take the light of a bar for a studio's", () => {
+    const light = (more: object) => readAnalysis({ ...SEEN, light_kind: "studio", ...more })!.kinds.light;
+    expect(light({ place_kind: "restaurant", lighting: "warm ambient lighting from chandeliers" })).toBe("indoor lamps");
+    expect(light({ place_kind: "city", location: "in a narrow alley", background: "blurred urban buildings", lighting: "soft frontal lighting" })).toBeUndefined();
+    expect(light({ place_kind: "studio" })).toBe("studio");
+  });
+
   it("always describe an adult, and refuse an answer that says nothing", () => {
     const seen = readAnalysis({ ...SEEN, pose: "young girl standing", style: "youthful glamour" })!;
     expect(promptOf(sceneOf(seen))).not.toMatch(/girl|young|youth/i);

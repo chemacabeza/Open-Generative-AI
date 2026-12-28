@@ -58,6 +58,13 @@ export function readAnalysis(value: unknown): Analysis | null {
     const said = raw[`${kind}_kind`] ?? saved[kind];
     return (KINDS[kind].all as readonly unknown[]).includes(said) ? [[kind, said as string]] : [];
   }));
+  // The model likes to call any soft light a studio's. Its own words about the place and the light know better.
+  if (kinds.light === "studio" && kinds.place !== "studio") {
+    const told = `${texts.lighting} ${texts.background} ${texts.location}`;
+    const better = /golden hour|golden sun/i.test(told) ? "golden hour" : /sunset/i.test(told) ? "sunset" : /chandelier|lamp|candle|ambient|\bbar\b/i.test(told) ? "indoor lamps" : /sun|daylight|window|natural light/i.test(told) ? "daylight" : null;
+    if (better) kinds.light = better;
+    else delete kinds.light;
+  }
   return { ...texts, shot: (SHOTS as readonly unknown[]).includes(raw.shot) ? (raw.shot as string) : "portrait", kinds };
 }
 
