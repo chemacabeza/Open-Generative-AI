@@ -12,7 +12,7 @@ import { ModelError } from "./checkpoint";
 import type { FileHashes } from "./hashes";
 import type { Uploads } from "../uploads";
 import type { LoraLibrary } from "./loras";
-import { BODY_CHANGE, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, isClose, JOIN_CHANGE, maskFile, maskOf, putBack, SCENES, type Box } from "./people";
+import { BODY_CHANGE, bodyChange, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, isClose, JOIN_CHANGE, maskFile, maskOf, putBack, SCENES, type Box } from "./people";
 import type { Entry, ModelRegistry } from "./registry";
 
 export interface Device {
@@ -353,7 +353,7 @@ export class LocalEngine implements ImageProvider {
       const mask = maskOf(part, faces, at, run.size, what);
       const outline = path.join(work, "mask.png");
       writeFileSync(outline, await maskFile(mask, part, pass.size), { mode: 0o600 });
-      const painted = await paint({ ...pass, from: { file, mask: outline, change: CHANGE[what] } }, what === "face" ? `${name}'s face` : name);
+      const painted = await paint({ ...pass, from: { file, mask: outline, change: what === "body" ? bodyChange(faces[at], run.size) : CHANGE[what] } }, what === "face" ? `${name}'s face` : name);
       if (!Buffer.isBuffer(painted)) return painted;
       picture = await putBack(picture, painted, part, mask);
       if (active.stopped) return null;

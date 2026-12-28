@@ -9,7 +9,7 @@ import {
 import type { LocalModel } from "../../src/lib/models";
 import { Combinations } from "../../src/lib/server/combinations";
 import { openDb, type Db } from "../../src/lib/server/db";
-import { bodyOf, cut, expected, headOf, inOrder, maskOf, putBack, type Box } from "../../src/lib/server/local/people";
+import { bodyChange, bodyOf, cut, expected, headOf, inOrder, maskOf, putBack, type Box } from "../../src/lib/server/local/people";
 import { parseCreateRequest } from "../../src/lib/server/validation";
 import type { WomanLora } from "../../src/lib/women";
 
@@ -146,6 +146,11 @@ describe("passes for each person", () => {
     expect(inOrder([...faces, { left: 550, top: 190, width: 100, height: 130 }], 2)).toBeNull();
     expect(inOrder([faces[0]], 2)).toBeNull();
     expect(expected(3, size).map(({ left }) => left)).toEqual(expected(3, size).map(({ left }) => left).sort((a, b) => a - b));
+  });
+
+  it("changes a woman who is far away less", () => {
+    expect(bodyChange(faces[0], size)).toBeCloseTo(0.9);
+    expect(bodyChange({ ...faces[0], width: 60, height: 80 }, size)).toBeCloseTo(0.8);
   });
 
   it("stays inside the picture, in the shape that the model needs", () => {

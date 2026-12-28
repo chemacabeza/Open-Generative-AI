@@ -9,7 +9,7 @@ export interface Box {
 type Size = readonly [width: number, height: number];
 
 /** How much a pass may change. Each person gets her clothes, hair and shape. Then a light pass over everything joins them with what is behind them, and each face gets its LoRA at full detail. */
-export const BODY_CHANGE = 0.8;
+export const BODY_CHANGE = 0.9;
 export const JOIN_CHANGE = 0.35;
 export const FACE_CHANGE = 0.45;
 /** A scene without the right number of faces is made again with another seed. */
@@ -49,6 +49,8 @@ export function bodyOf(faces: readonly Box[], at: number, size: Size, target: Si
   const face = faces[at];
   return around(face.left + face.width / 2, face.top - face.height * 0.9, face.height * 8, target, size);
 }
+/** Clothes need much change to get their color. Far away, that much would also change the proportions of her body. */
+export const bodyChange = (face: Box, [, height]: Size) => (face.height > height * 0.14 ? BODY_CHANGE : BODY_CHANGE - 0.1);
 /** Whether she is so close to the camera that an upright part would cut off her shoulders. */
 export const isClose = (face: Box, [, height]: Size) => face.width * 4.4 > height * (2 / 3);
 /** Her face with her hair. */
