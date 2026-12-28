@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -152,6 +152,16 @@ export function openDb(dataDir: string): Db {
         prompt       TEXT NOT NULL,
         position     INTEGER NOT NULL,
         added_at     INTEGER NOT NULL
+      );
+    `);
+    // Version 9 added whom each LoRA on this computer shows, so that every one has a picture.
+    if (version < 9) db.exec(`
+      CREATE TABLE lora_people (
+        sha256       TEXT PRIMARY KEY,   -- of the LoRA file
+        model        INTEGER,            -- on Civitai. NULL when it shows nobody from there, or it isn't clear
+        by           TEXT NOT NULL,      -- sha256, weights, training, likeness, chosen
+        compared     TEXT,               -- what it was compared with, so that it is only repeated for new ones
+        at           INTEGER NOT NULL
       );
     `);
     db.pragma(`user_version = ${SCHEMA_VERSION}`);

@@ -1,18 +1,30 @@
 import { useState } from "react";
 import type { PreviewState } from "@/lib/previews";
+import type { Shown } from "./describe";
 import { FIELD, fileSize, plural } from "./shared";
 import type { PreviewAct } from "./usePreviews";
 
 const time = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
 
 /** Everything that fetches pictures of the user's own LoRAs, with its progress and what went wrong. */
-export function PreviewTools({ previews, act, creator: suggested }: { previews: PreviewState; act: PreviewAct; creator: string }) {
+export function PreviewTools({ previews, act, creator: suggested, loras, inBrowser }: { previews: PreviewState; act: PreviewAct; creator: string; loras: readonly Shown[]; inBrowser: boolean }) {
   const { task, models, problems, creator, syncedAt, auto, waiting } = previews;
   const [asking, setAsking] = useState(false);
   const [name, setName] = useState<string | null>(null);
   const typed = name ?? (creator || suggested);
   const busy = task !== null || previews.problem !== null;
+  const [note, setNote] = useState<string | null>(null);
   const known = models.length > 0;
+  const shown = loras.filter(({ model }) => model?.cover);
+  const without = loras.filter(({ sha256, model, preview }) => !model?.cover && !preview && !previews.covers[sha256]).length;
+  const openFolder = async () => {
+    if (inBrowser) {
+      const copied = await navigator.clipboard.writeText(previews.folder).then(() => true, () => false);
+      return setNote(`A browser can’t open folders. The pictures are in ${previews.folder}${copied ? ", and that path was copied" : ""}.`);
+    }
+    const response = await fetch("/desktop/open-previews", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+    setNote(response?.ok ? null : "The folder couldn’t be opened.");
+  };
   const total = (count: (model: PreviewState["models"][number]) => number) => models.reduce((sum, model) => sum + count(model), 0);
   const missing = total(({ images, here }) => images - here);
 
@@ -33,10 +45,18 @@ export function PreviewTools({ previews, act, creator: suggested }: { previews: 
             <button type="button" className="btn btn-main" disabled={busy} title="Reads your profile again and downloads what is new" onClick={() => void act("sync")}>Synchronize all previews</button>
             <button type="button" className="btn" disabled={busy} title="Downloads every known picture that isn’t here" onClick={() => void act("download")}>Download all previews</button>
             <button type="button" className="btn" disabled={busy} title="Checks every stored picture, and replaces lost and damaged ones" onClick={() => void act("repair")}>Download missing previews{missing > 0 && ` (${missing})`}</button>
-            <button type="button" className="btn" disabled={busy} title="Asks Civitai again for the pictures, prompts and trigger words of these LoRAs" onClick={() => void act("refresh", { models: models.map(({ id }) => id) })}>Refresh Civitai images</button>
+            <button type="button" className="btn" disabled={busy} title="Asks Civitai again for the pictures, prompts and trigger words of these LoRAs" onClick={() => void act("refresh", { models: models.map(({ id }) => id) })}>Refresh previews</button>
+            <button type="button" className="btn" disabled={previews.comparing} title="Finds the person for LoRAs that have no pictures yet, on this computer. What you chose stays." onClick={() => void act("match")}>{previews.comparing ? "Matching…" : "Match existing photographs"}</button>
+            <button type="button" className="btn" onClick={() => void openFolder()}>Open image folder</button>
           </>
         )}
       </div>
+      {known && loras.length > 0 && (
+        <p role="status" className="mt-2 text-sm">
+          {shown.length} of {plural(loras.length, "LoRA")} here {shown.length === 1 ? "shows its" : "show their"} person’s photograph{previews.comparing ? ". The others are being compared." : without > 0 ? `. ${without} ${without === 1 ? "has" : "have"} no match: use “Choose Cover”.` : "."}
+        </p>
+      )}
+      {note && <p role="status" className="mt-2 text-sm break-words">{note}</p>}
       {asking && !task && (
         <form
           className="mt-3 flex flex-wrap items-end gap-2"

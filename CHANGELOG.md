@@ -7,6 +7,8 @@
 - Local editing: change a picture, repaint a part or extend it, with LoRAs.
 - LoRA Training Studio: imports your own Civitai or local pictures, checks and captions them, trains SDXL LoRAs on the NVIDIA card, compares each one at four strengths and installs it.
 - Civitai images: imports the pictures of your published LoRAs, matches them to your files by SHA-256, and shows them on larger LoRA cards and in a full-size gallery. They work offline, and can become a prompt, a reference picture or a training dataset.
+- Local LoRAs show the person’s photograph: LoRAs trained here inherit it, other files are matched by comparing their weights on this computer, and “Choose Cover” asks when it isn’t clear. Cards are portraits in three sizes, with Add to Mix, View Gallery and Change Cover, and “Use this look” takes a photograph’s look to Women Studio.
+- “Read Again” lets the vision model describe a photograph once more.
 - Choosing LoRAs by their pictures: “Add LoRAs…” opens a gallery with covers, compatibility, strengths, favorites, recently used ones and three picture sizes. The form shows the chosen ones with their pictures. The Model Library’s list is now under “Manage LoRAs…”.
 - Covers: any published picture or one from this computer, kept through synchronizations, with a way back to the original. Galleries can fill the screen.
 - Google Photos: keeps your shared album links with their titles and covers, imports pictures from files, ZIP downloads or Google’s official picker, and uses them as references, LoRA covers or training datasets. Everything stays on this computer.

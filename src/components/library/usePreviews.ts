@@ -23,11 +23,12 @@ export function usePreviews(enabled: boolean): PreviewLibrary {
     if (enabled) void read();
   }, [enabled, read]);
   const working = previews !== null && (previews.task !== null || previews.waiting > 0);
+  const soon = working || previews?.comparing === true;
   useEffect(() => {
     if (!enabled) return;
-    const timer = setInterval(() => void read(), working ? 1000 : 15_000); // it can also start by itself
+    const timer = setInterval(() => void read(), soon ? 1000 : 15_000); // it can also start by itself
     return () => clearInterval(timer);
-  }, [enabled, read, working]);
+  }, [enabled, read, soon]);
 
   const actFor = useCallback(
     (setProblem: (problem: string | null) => void): PreviewAct =>

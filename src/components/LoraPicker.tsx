@@ -3,12 +3,14 @@ import { FAMILY_LABEL, LORA_LIMITS, LORA_TILES, type AppliedLora, type CatalogVi
 import type { PreviewLibrary } from "./library/usePreviews";
 import { LoraList, loraProblem } from "./LoraControls";
 import { LoraPicture } from "./LoraPicture";
+import { ChooseCover } from "./library/ChooseCover";
 import { CoverButton } from "./library/CoverButton";
 import { describe, found, parentOf, type Shown } from "./library/describe";
 import { Gallery } from "./library/Gallery";
 import { PreviewTools } from "./library/PreviewTools";
 import { FIELD, plural, useSend } from "./library/shared";
 import { sortLoras } from "@/lib/loraList";
+import { wearLook } from "./useRoute";
 
 const GRID: Record<LoraTiles, string> = {
   small: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6",
@@ -51,6 +53,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
   const [fitting, setFitting] = useState(true);
   const [strengths, setStrengths] = useState<Readonly<Record<string, number>>>({});
   const [opened, setOpened] = useState<{ model: number; sha256: string } | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
   useEffect(() => dialog.current?.showModal(), []);
 
   const scanned = useRef(false);
@@ -79,7 +82,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
     return others.find(({ path }) => path.endsWith("/sd_xl_base_1.0.safetensors")) ?? others[0];
   };
   const usedBy = (lora: Shown) => loras.find(({ sha256 }) => sha256 === lora.sha256);
-  const strengthOf = (lora: Shown) => usedBy(lora)?.strength ?? strengths[lora.sha256] ?? lora.model?.strength ?? 0.8;
+  const strengthOf = (lora: Shown) => usedBy(lora)?.strength ?? strengths[lora.sha256] ?? lora.advised ?? 0.8;
   const whyNot = (lora: Shown) => {
     if (usedBy(lora)) return null;
     if (!checkpointFor(lora.family)) return `It needs a ${FAMILY_LABEL[lora.family]} checkpoint. Add one in the Model Library.`;
@@ -101,6 +104,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
     dialog.current?.close();
     work();
   };
+  const asked = asking === null ? undefined : all.find(({ sha256 }) => sha256 === asking);
   const openedLora = opened && all.find(({ sha256 }) => sha256 === opened.sha256);
 
   return (
@@ -150,7 +154,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
           {previews && (
             <details className="mb-3" open={working || undefined}>
               <summary className="w-fit cursor-pointer text-sm font-medium text-cobalt">Update pictures from Civitai</summary>
-              <div className="mt-2"><PreviewTools previews={previews} act={act} creator={catalog?.creator ?? ""} /></div>
+              <div className="mt-2"><PreviewTools previews={previews} act={act} creator={catalog?.creator ?? ""} loras={all} inBrowser={inBrowser} /></div>
             </details>
           )}
           <p role="status" className="text-sm text-soft">
@@ -187,6 +191,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
                           {previews.covers[lora.sha256] || lora.preview ? "Change cover" : "Add cover image"}
                         </CoverButton>
                       )}
+                      {(!lora.model || (lora.kin && lora.kin !== "training")) && previews.models.length > 0 && <button type="button" className={LINK} aria-label={`Say whom ${lora.label} shows`} onClick={() => setAsking(lora.sha256)}>{lora.model ? "Someone else?" : "Whom does it show?"}</button>}
                       {(previews.covers[lora.sha256] || lora.model?.changed) && (
                         <button type="button" className={LINK} aria-label={`Restore original cover of ${lora.label}`} onClick={() => void act("restore-cover", { lora: lora.sha256, model: lora.model?.id ?? null })}>Restore original</button>
                       )}
@@ -214,6 +219,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
         </aside>
       </div>
 
+      {asked && previews && <ChooseCover key={asked.sha256} lora={asked} previews={previews} act={act} onClose={() => setAsking(null)} />}
       {opened && (
         <Gallery
           key={opened.model}
@@ -227,6 +233,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
             blocked: openedLora ? whyNot(openedLora) : "This LoRA isn’t on this computer anymore.",
             switchTo: openedLora && checkpointFor(openedLora.family)?.id !== model?.id ? (checkpointFor(openedLora.family)?.name ?? null) : null,
           }}
+          onLook={(person, image) => leave(() => wearLook(person, image))}
           onPrompt={(prompt) => leave(() => onPrompt(prompt))}
           onReference={(url) => leave(() => onReference(url))}
           onDataset={(id) => leave(() => onDataset(id))}
@@ -258,7 +265,7 @@ interface CardProps {
 }
 
 function Card({ lora, place, fits, blocked, switchTo, strength, favorite, cover, onToggle, onStrength, onFavorite, onGallery }: CardProps) {
-  const { label, name, path, version, family, baseModel, model } = lora;
+  const { label, name, path, version, family, baseModel, model, person } = lora;
   const selected = place > 0;
   const [low, high] = LORA_LIMITS.strength;
   const pictures = model?.here ?? 0;
@@ -276,7 +283,8 @@ function Card({ lora, place, fits, blocked, switchTo, strength, favorite, cover,
           </svg>
         </button>
         <div className="flex flex-1 flex-col gap-1 p-3">
-          <p className="font-display text-lg leading-tight font-semibold break-words">{name}</p>
+          <p className="font-display text-lg leading-tight font-semibold break-words">{person ?? name}</p>
+          {person && <p className="text-sm break-words text-soft">{name}</p>}
           {label !== name && <p className="text-sm break-all text-soft">In {parentOf(path)}</p>}
           <p className="text-sm text-soft">{[version && `Version ${version}`, baseModel ?? FAMILY_LABEL[family]].filter(Boolean).join(" · ")}</p>
           {fits !== null && <p className={`text-sm font-medium ${fits ? "text-cobalt-deep" : "text-clay"}`}>{fits ? "Compatible" : "Made for another kind of model"}</p>}

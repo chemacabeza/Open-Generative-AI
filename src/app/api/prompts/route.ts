@@ -11,6 +11,7 @@ const ACTIONS: Record<string, (prompts: Prompts, body: Body) => unknown> = {
   start: (prompts) => prompts.start(),
   pause: (prompts) => prompts.pause(),
   retry: (prompts) => prompts.retry(),
+  again: (prompts, { keys }) => prompts.again(keys),
   favorite: (prompts, { key, on }) => prompts.favorite(key, on),
   edit: (prompts, { key, prompt, negative }) => prompts.edit(key, prompt, negative),
   restore: (prompts, { key }) => prompts.restore(key),

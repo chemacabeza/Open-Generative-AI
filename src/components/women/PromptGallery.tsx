@@ -287,6 +287,7 @@ function Details({ card, woman, act, blocked, onUse, onSimilar, onChange, onOpen
               {(Object.keys(CHANGE_LABEL) as Change[]).map((what) => <button key={what} type="button" className={button} disabled={!usable} onClick={() => leave(() => onChange(now, woman!, what))}>{CHANGE_LABEL[what]}</button>)}
               <button type="button" className={button} disabled={!prompt.trim()} onClick={() => void act("save", { name: `${card.title} template`, value: { ...now, woman: card.woman?.id ?? null, from: card.reference } }).then((done) => done?.saved && (onOpen(done.saved), setSaid("Saved.")))}>Save as Template</button>
               <button type="button" className={button} disabled={card.prompt === null} onClick={() => void act("duplicate", { key: card.key }).then((done) => done?.saved && onOpen(done.saved))}>Duplicate</button>
+              {card.analysis && <button type="button" className={button} title="The vision model looks at it once more. Your own words stay." onClick={() => void act("again", { keys: [card.key] }).then((done) => done && setSaid("It is read again, and stays as it is until then."))}>Read Again</button>}
               {template && <button type="button" className="btn btn-risk rounded-xl px-2" onClick={() => leave(onRemove)}>Delete Template</button>}
             </div>
             {woman && <p className="text-sm text-soft">This will photograph {woman.name}, with her own LoRA and trigger words.</p>}

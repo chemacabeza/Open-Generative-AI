@@ -317,6 +317,20 @@ test.describe("with a vision model", () => {
     expect(calls()[0]).toContain("carmenword, A photorealistic half-body portrait");
     await shot(page, "prompt-side-by-side");
 
+    // The same from the pictures of a LoRA in the Model Library. Nothing is made before it is asked for.
+    await page.goto(studio.url);
+    await page.getByRole("form").getByText("Local AI", { exact: true }).click();
+    await page.getByRole("button", { name: "Manage LoRAs…" }).or(page.getByRole("button", { name: "Open Model Library" })).first().click();
+    const library = page.getByRole("dialog", { name: "Model Library" });
+    await library.getByRole("tab", { name: "Local LoRAs" }).click();
+    await library.getByRole("button", { name: "Open the pictures of alina" }).click();
+    await page.getByRole("dialog", { name: "alina" }).getByRole("button", { name: "Use this look" }).click();
+    await expect(page).toHaveURL(/\/women-studio$/);
+    await expect(library).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Select Alina" })).toHaveAttribute("aria-pressed", "true");
+    await expect(inUse(page)).toContainText("Look: Alina");
+    expect(calls()).toHaveLength(1);
+
     // It is remembered, with its reference.
     await studio.stop();
     await studio.launch();

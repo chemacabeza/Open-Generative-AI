@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyFormats, sortLoras } from "@/lib/loraList";
-import { FAMILY_LABEL, LORA_LIMITS, LORA_SORTS, type AppliedLora, type Family, type LocalLora } from "@/lib/models";
+import { FAMILY_LABEL, LORA_LIMITS, LORA_SORTS, LORA_TILES, type AppliedLora, type Family, type LocalLora, type LoraTiles } from "@/lib/models";
 import { LoraList, loraProblem } from "../LoraControls";
+import { ChooseCover } from "./ChooseCover";
 import { Gallery } from "./Gallery";
+import { wearLook } from "../useRoute";
 import { describe, found, type Shown } from "./describe";
 import { LoraCard } from "./LoraCard";
 import { CopyMix, SavedMixes } from "./MixTools";
@@ -11,14 +13,20 @@ import type { ViewProps } from "./ModelLibrary";
 import { PreviewTools } from "./PreviewTools";
 import { FIELD, PageLink, PathForm, plural } from "./shared";
 
+const GRID: Record<LoraTiles, string> = {
+  small: "grid-cols-[repeat(auto-fill,minmax(min(100%,10.5rem),1fr))] gap-3",
+  medium: "grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-4",
+  large: "grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-5",
+};
 const LINK = "font-medium text-cobalt underline underline-offset-4";
 const inFolder = (folder: string, { path, copies }: LocalLora) => [path, ...copies].some((each) => each.startsWith(`${folder}/`));
 
 export function Loras({ local, model, loras, catalog, mix: edited, onMix, onApplyLoras, change, send, busy, close, setProblem, footer, inBrowser, onShowImage, onPrompt, onReference, onDataset, pictures }: ViewProps) {
-  const { view, sort, favorites, mixes } = local.loraPrefs;
+  const { view, tiles, sort, favorites, mixes } = local.loraPrefs;
   const { previews, actFor, working } = pictures;
   const act = useMemo(() => actFor(setProblem), [actFor, setProblem]);
   const [opened, setOpened] = useState<{ model: number; sha256: string | null } | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
   const [strengths, setStrengths] = useState<Readonly<Record<string, number>>>({});
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState<Family | "">("");
@@ -56,7 +64,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
         ? "Add a LoRA first."
         : null;
 
-  const strengthOf = (lora: Shown) => mix.find(({ sha256 }) => sha256 === lora.sha256)?.strength ?? strengths[lora.sha256] ?? lora.model?.strength ?? 0.8;
+  const strengthOf = (lora: Shown) => mix.find(({ sha256 }) => sha256 === lora.sha256)?.strength ?? strengths[lora.sha256] ?? lora.advised ?? 0.8;
   const entry = (lora: Shown): AppliedLora => ({ sha256: lora.sha256, name: lora.label, strength: strengthOf(lora), modelId: null, versionId: null, versionName: null });
   const setStrength = ({ sha256 }: Shown, strength: number) => {
     setStrengths((now) => ({ ...now, [sha256]: strength }));
@@ -95,7 +103,8 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
     return target && target.id !== model?.id ? target.name : null;
   };
   const galleryLora = opened ? all.find(({ sha256, model }) => sha256 === opened.sha256 || (opened.sha256 === null && model?.id === opened.model)) : undefined;
-  const absent = (previews?.models ?? []).filter(({ id, images }) => images > 0 && !all.some((lora) => lora.model?.id === id));
+  const asked = asking === null ? undefined : all.find(({ sha256 }) => sha256 === asking);
+  const absent = (previews?.models ?? []).filter(({ id, images }) => images > 0 && !all.some((lora) => lora.model?.id === id && !lora.kin));
   const addFolder = async (url: string, path?: string) => {
     const next = await change(url, "POST", path === undefined ? undefined : { path });
     if (!next) return setProblem((now) => now ?? "Nothing was chosen. You can also type the folder’s path.");
@@ -154,7 +163,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
 
   return (
     <>
-      {previews && <PreviewTools previews={previews} act={act} creator={catalog?.creator ?? ""} />}
+      {previews && <PreviewTools previews={previews} act={act} creator={catalog?.creator ?? ""} loras={all} inBrowser={inBrowser} />}
       {opened && (
         <Gallery
           key={opened.model}
@@ -164,12 +173,14 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
           act={act}
           inBrowser={inBrowser}
           use={{ run: () => galleryLora && applyOne(galleryLora), blocked: whyNot(galleryLora), switchTo: switchTo(galleryLora) }}
+          onLook={(person, image) => (close(), wearLook(person, image))}
           onPrompt={(prompt) => (close(), onPrompt(prompt))}
           onReference={(url) => (close(), onReference(url))}
           onDataset={(id) => (close(), onDataset(id))}
           onClose={() => setOpened(null)}
         />
       )}
+      {asked && previews && <ChooseCover key={asked.sha256} lora={asked} previews={previews} act={act} onClose={() => setAsking(null)} />}
       <div className="flex flex-wrap items-end gap-3">
         <label className="min-w-0 flex-1 basis-56 text-sm font-semibold">
           Search LoRAs
@@ -219,6 +230,14 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
             </button>
           ))}
         </fieldset>
+        {view === "grid" && (
+          <fieldset className="flex">
+            <legend className="sr-only">Picture size</legend>
+            {(Object.keys(LORA_TILES) as LoraTiles[]).map((each) => (
+              <button key={each} type="button" aria-pressed={tiles === each} className={`btn px-2.5 ${tiles === each ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => void change("/api/local/loras", "PUT", { tiles: each })}>{LORA_TILES[each]}</button>
+            ))}
+          </fieldset>
+        )}
         <button type="button" aria-keyshortcuts="F5" className="btn" disabled={busy} onClick={refresh}>
           Refresh
         </button>
@@ -251,7 +270,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
           </div>
           {onlyFavorites && lostFavorites > 0 && <p className="mt-1 text-sm">{plural(lostFavorites, "favorite isn’t", "favorites aren’t")} on this computer right now.</p>}
           {shown.length === 0 && local.checking === 0 && <p className="mt-2">{all.length === 0 ? "No LoRAs were found. Choose the folder that has them." : "No LoRA matches. Change the search or the filters."}</p>}
-          <ul ref={list} tabIndex={-1} aria-label="Local LoRAs" onFocus={() => (focused.current = true)} onBlur={() => (focused.current = false)} className={view === "grid" ? "mt-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-4" : "mt-2 divide-y divide-line border-y border-line empty:hidden"}>
+          <ul ref={list} tabIndex={-1} aria-label="Local LoRAs" onFocus={() => (focused.current = true)} onBlur={() => (focused.current = false)} className={view === "grid" ? `mt-2 grid ${GRID[tiles]}` : "mt-2 divide-y divide-line border-y border-line empty:hidden"}>
             {shown.map((lora) => (
               <LoraCard
                 key={lora.sha256}
@@ -266,6 +285,8 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
                 busy={busy}
                 onStrength={(strength) => setStrength(lora, strength)}
                 onUse={() => applyOne(lora)}
+                onPerson={() => setAsking(lora.sha256)}
+                onRestore={() => void act("restore-cover", { lora: lora.sha256, model: lora.model?.id ?? null })}
                 onGallery={() => lora.model && setOpened({ model: lora.model.id, sha256: lora.sha256 })}
                 favorite={favorites.includes(lora.sha256)}
                 onToggle={() => toggle(lora)}

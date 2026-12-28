@@ -20,6 +20,8 @@ const ACTIONS: Record<string, (previews: Previews, body: Body) => void> = {
     previews.setOwnCover(lora, file.path);
   },
   "restore-cover": (previews, { lora, model }) => previews.restoreCover(lora, model),
+  link: (previews, { lora, model }) => previews.link(lora, model),
+  match: (previews) => previews.matchAgain(),
   auto: (previews, { on }) => previews.setAuto(on),
   cancel: (previews) => previews.cancel(),
   dismiss: (previews) => previews.dismiss(),

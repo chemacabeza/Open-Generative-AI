@@ -1,3 +1,4 @@
+import { pictureUrl, smallUrl, type PreviewState } from "@/lib/previews";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { batchBlock, totalSize, type Block } from "@/lib/batch";
@@ -351,7 +352,15 @@ function Review({ plan, unchecked, reload, onBack, ...props }: ViewProps & { pla
   );
 }
 
-function Catalog({ catalog, local, model: base, loras, busy, onAddLora, update }: ViewProps & { catalog: CatalogView; update: (method: string, body: object) => Promise<unknown> }) {
+/** Her cover, or a tile. It never asks Civitai for a picture. */
+function Portrait({ model, previews }: { model: number; previews: PreviewState | null }) {
+  const cover = previews?.models.find(({ id }) => id === model)?.cover;
+  const shape = "h-32 w-24 shrink-0 rounded-lg max-sm:h-24 max-sm:w-18";
+  // eslint-disable-next-line @next/next/no-img-element -- local pictures need no optimizing
+  return cover ? <img src={smallUrl(pictureUrl(model, cover))} alt="" loading="lazy" decoding="async" className={`${shape} bg-wash object-cover object-top`} /> : <div aria-hidden data-tile className={`motif bg-wash bg-size-[48px_48px] ${shape}`} />;
+}
+
+function Catalog({ catalog, local, model: base, loras, busy, onAddLora, update, pictures }: ViewProps & { catalog: CatalogView; update: (method: string, body: object) => Promise<unknown> }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const family: Family | undefined = base?.family;
@@ -382,7 +391,9 @@ function Catalog({ catalog, local, model: base, loras, busy, onAddLora, update }
       {shown.length === 0 && <p className="mt-3">Nothing matches.</p>}
       <ul aria-label="LoRAs" className="mt-3 divide-y divide-line border-y border-line empty:hidden">
         {shown.map((model) => (
-          <li key={model.id} className="py-3" data-model={model.id}>
+          <li key={model.id} className="flex gap-4 py-3" data-model={model.id}>
+            <Portrait model={model.id} previews={pictures.previews} />
+            <div className="min-w-0 flex-1">
             <p className="font-medium break-words">
               {model.name} <span className="font-normal text-soft">by {model.author || "unknown"}, model {model.id}</span>
             </p>
@@ -441,6 +452,7 @@ function Catalog({ catalog, local, model: base, loras, busy, onAddLora, update }
                 );
               })}
             </ul>
+            </div>
           </li>
         ))}
       </ul>

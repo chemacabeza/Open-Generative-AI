@@ -58,6 +58,8 @@ export function readAnalysis(value: unknown): Analysis | null {
   const texts = Object.fromEntries(TEXTS.map((name) => [name, phrase(raw[name])])) as Record<(typeof TEXTS)[number], string>;
   const said = Object.values(texts).filter(Boolean);
   if (said.length < 5) return null;
+  // Hair, face, posture and light are in every photograph of a person.
+  if ([texts.hairstyle, texts.expression, texts.pose, texts.lighting].filter(Boolean).length < 3) return null;
   // Now and then the model gets stuck, and repeats itself or the question instead of looking at the picture.
   if (new Set(said).size < said.length - 2 || said.some((text) => /\.\.\.|[`?]|full stop|4 to 16|answer in english|specific phrase/i.test(text))) return null;
   const saved = (typeof raw.kinds === "object" && raw.kinds !== null ? raw.kinds : {}) as Record<string, unknown>;
@@ -85,7 +87,7 @@ const ending = (text: string, word: RegExp, more: string) => (text && !word.test
  * The color of hair belongs to the woman and her LoRA, so it isn't among them.
  */
 export function sceneOf(seen: Analysis): Scene {
-  const place = seen.location && (/^(?:in|on|at|by|beside|near|under|against|inside|outside|next|along|indoors|outdoors)\b/i.test(seen.location) ? seen.location : `in ${/^(?:an?|the)\b/i.test(seen.location) ? "" : "a "}${seen.location}`);
+  const place = seen.location && (/^(?:in|on|at|by|beside|near|under|against|inside|outside|next|along|indoors|outdoors)\b/i.test(seen.location) ? seen.location : `in ${/^(?:an?|the)\b/i.test(seen.location) ? "" : "a "}${seen.location}`).replace(/\ba (?=[aeio])/gi, "an ");
   return {
     subject: `A photorealistic ${seen.shot}${seen.shot === "full-body photograph" ? ", head to toe," : ""} of an adult woman`,
     pose: seen.pose,

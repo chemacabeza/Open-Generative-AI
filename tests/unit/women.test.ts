@@ -123,7 +123,7 @@ describe("the database", () => {
 
       // As version 5 left it, with an entry, a preset and an album.
       const old = openDb(path.join(root, "old"));
-      old.exec("DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; PRAGMA user_version = 5;");
+      old.exec("DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; PRAGMA user_version = 5;");
       old.prepare("INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, created_at, image_file, settings) VALUES ('a', 'h', 'local', 'm', 'old one', '2:3', 'completed', 1, 1, 'a.png', '{\"steps\":20}')").run();
       old.prepare("INSERT INTO presets (id, kind, name, value, created_at) VALUES ('p', 'image', 'mine', '{}', 1)").run();
       old.prepare("INSERT INTO photo_albums (id, url, added_at) VALUES ('x', 'https://photos.example/x', 1)").run();
@@ -131,7 +131,7 @@ describe("the database", () => {
       old.close();
       for (let time = 0; time < 3; time++) {
         const db = openDb(path.join(root, "old"));
-        expect(db.pragma("user_version", { simple: true })).toBe(8);
+        expect(db.pragma("user_version", { simple: true })).toBe(9);
         expect(columns(db)).toEqual(wanted);
         expect(db.prepare("SELECT * FROM jobs").all()).toEqual([{ ...before, woman: null, look: null, reference: null }]);
         expect(db.prepare("SELECT (SELECT count(*) FROM presets) + (SELECT count(*) FROM photo_albums) AS n").get()).toEqual({ n: 2 });
@@ -198,10 +198,10 @@ describe("the women", () => {
     await local.add(fakeCheckpoint(path.join(root, "models/RealVisXL.safetensors"), TENSORS.sdxl));
     local.chooseDownloadFolder(drive());
     await look();
-    previews = new Previews({ folder: drive("Previews"), data: path.join(root, "data"), loras: () => local.loras.list(), civitai: civitai.url });
+    db = openDb(path.join(root, "data"));
+    previews = new Previews({ db, folder: drive("Previews"), data: path.join(root, "data"), loras: () => local.loras.list(), civitai: civitai.url });
     previews.sync("maker");
     await idle();
-    db = openDb(path.join(root, "data"));
     const bytes = encodePng(8, 12, new Uint8Array(8 * 12 * 3));
     jobs = new JobService({ db, storage: new ImageStorage(path.join(root, "data")), providers: { local: { submit: async () => ({ providerJobId: randomUUID() }), check: async () => ({ state: "completed", load: async () => bytes }) } } });
     start();
@@ -255,6 +255,8 @@ describe("the women", () => {
     expect(() => women.cover("civitai-12", id)).toThrow("isn’t here"); // it shows someone else
     db.close();
     db = openDb(path.join(root, "data"));
+    await previews.close();
+    previews = new Previews({ db, folder: drive("Previews"), data: path.join(root, "data"), loras: () => local.loras.list(), civitai: civitai.url });
     jobs = new JobService({ db, storage: new ImageStorage(path.join(root, "data")), providers: {} });
     start();
     expect(at("Sofia")).toMatchObject({ favorite: true, prefs, looks: [prefs.look], images: 1, cover: expect.stringContaining("lora=") });

@@ -81,6 +81,8 @@ function start(): Runtime {
   });
   training.connect(jobs);
   const previews = new Previews({
+    db,
+    trained: () => training.trained(),
     folder: path.join(process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER, "Previews"),
     data: dataDir,
     loras: () => local?.loras.list() ?? [],

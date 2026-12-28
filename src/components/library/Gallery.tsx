@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- local pictures need no optimizing */
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { pictureUrl, type PreviewGallery } from "@/lib/previews";
+import { pictureUrl, smallUrl, type PreviewGallery } from "@/lib/previews";
 import { Pictures } from "../LoraPicture";
 import { Rights } from "../training/shared";
 import { CoverButton } from "./CoverButton";
@@ -20,13 +20,15 @@ interface Props {
   inBrowser: boolean;
   /** Uses the LoRA that belongs to these pictures, or says why it can't be used. */
   use: { run: () => void; blocked: string | null; switchTo: string | null };
+  /** Sets Women Studio up like one of the photographs. */
+  onLook: (model: number, image: number) => void;
   onPrompt: (prompt: string) => void;
   onReference: (url: string) => void;
   onDataset: (id: string) => void;
   onClose: () => void;
 }
 
-export function Gallery({ model, lora, working, act, inBrowser, use, onPrompt, onReference, onDataset, onClose }: Props) {
+export function Gallery({ model, lora, working, act, inBrowser, use, onLook, onPrompt, onReference, onDataset, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const grip = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -173,7 +175,7 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onPrompt, o
             {pictures.map((each, index) => (
               <li key={each.id} className="relative shrink-0">
                 <button type="button" aria-label={`Show picture ${index + 1}`} aria-current={index === at} className={`block h-20 w-16 overflow-hidden rounded-tile border-2 ${index === at ? "border-cobalt" : "border-line"}`} onClick={() => { setShown(each.id); setZoom(1); setNote(null); }}>
-                  {each.here ? <img src={pictureUrl(model, each)} alt="" loading="lazy" decoding="async" className="size-full object-cover object-top" /> : <span className="text-sm text-clay">Missing</span>}
+                  {each.here ? <img src={smallUrl(pictureUrl(model, each))} alt="" loading="lazy" decoding="async" className="size-full object-cover object-top" /> : <span className="text-sm text-clay">Missing</span>}
                 </button>
                 {chosen && each.here && each.sameAs === null && (
                   <input type="checkbox" aria-label={`Use picture ${index + 1} for training`} className="absolute top-1 left-1 size-5 accent-cobalt" checked={chosen.has(each.id)} onChange={({ target }) => {
@@ -210,7 +212,7 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onPrompt, o
             gallery && (
               <>
                 <div className="grid gap-2">
-                  <button type="button" className="btn btn-main" disabled={use.blocked !== null} onClick={leave(use.run)}>Use LoRA</button>
+                  <button type="button" className="btn btn-main" disabled={use.blocked !== null} onClick={leave(use.run)}>Use this LoRA</button>
                   {use.blocked && <p className="text-sm">{use.blocked}</p>}
                   {use.switchTo && <p className="text-sm text-soft">It also chooses the checkpoint {use.switchTo}.</p>}
                 </div>
@@ -247,8 +249,9 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onPrompt, o
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      <button type="button" className="btn border-cobalt text-cobalt" disabled={!image.here} title="Opens Women Studio with everything filled in from this photograph. You start the picture yourself." onClick={leave(() => onLook(model, image.sameAs ?? image.id))}>Use this look</button>
                       <button type="button" className="btn" disabled={!image.here} onClick={leave(() => onReference(pictureUrl(model, image)))}>Use as reference image</button>
-                      <button type="button" className="btn" disabled={!image.here || isCover} onClick={() => void change("cover", { model, image: image.id, lora }, "This is the cover now.")}>{isCover ? "This is the cover" : "Choose as cover image"}</button>
+                      <button type="button" className="btn" disabled={!image.here || isCover} onClick={() => void change("cover", { model, image: image.id, lora }, "This is the cover now.")}>{isCover ? "This is the cover" : "Set as cover"}</button>
                     </div>
                   </>
                 )}

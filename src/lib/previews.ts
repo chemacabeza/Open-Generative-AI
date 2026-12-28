@@ -64,6 +64,13 @@ export interface PreviewMatch {
   by: "sha256" | "weights";
 }
 
+/** A LoRA that isn't the published file, but shows the same person. It has her pictures, and nothing else of the published one. */
+export interface PreviewKin {
+  model: number;
+  /** It was trained here from her pictures, it learned the same as her published LoRA, or the user said so. */
+  by: "training" | "likeness" | "chosen";
+}
+
 export interface PreviewState {
   folder: string;
   creator: string;
@@ -77,6 +84,10 @@ export interface PreviewState {
   models: PreviewModel[];
   /** By the SHA-256 of a LoRA file on this computer. */
   matches: Record<string, PreviewMatch>;
+  /** Other LoRAs of the same people, by SHA-256. */
+  kin: Record<string, PreviewKin>;
+  /** LoRAs are being compared with each other. */
+  comparing: boolean;
   /** Covers from the user's own files, by the SHA-256 of the LoRA. The value changes with the picture. */
   covers: Record<string, string>;
   /** The Google Photos album that the user linked to a LoRA, by the SHA-256 of the LoRA. */
@@ -85,12 +96,18 @@ export interface PreviewState {
 
 export const pictureUrl = (model: number, { id, here }: { id: number; here: string | null }) => `/api/previews/file?model=${model}&image=${id}&v=${here ?? ""}`;
 
-/** The picture that stands for a LoRA: the user's own, the one of its published model, or the one next to its file. */
+/** The same picture for a card: smaller, and cut to a portrait around what matters. */
+export const smallUrl = (url: string) => (url.startsWith("/api/previews/file?") ? `${url}&small=1` : url);
+
+/** The published model whose pictures belong to this LoRA. */
+export const modelOf = (sha256: string, previews: PreviewState | null) => previews?.matches[sha256]?.model ?? previews?.kin[sha256]?.model ?? null;
+
+/** The picture that stands for a LoRA: the user's own, the one of the person it shows, or the one next to its file. */
 export function coverUrl({ sha256, preview }: { sha256: string; preview: boolean }, previews: PreviewState | null): string | null {
   const own = previews?.covers[sha256];
   if (own) return `/api/previews/file?lora=${sha256}&v=${own}`;
-  const match = previews?.matches[sha256];
-  const model = match && previews!.models.find(({ id }) => id === match.model);
+  const person = modelOf(sha256, previews);
+  const model = person === null ? undefined : previews!.models.find(({ id }) => id === person);
   if (model?.cover) return pictureUrl(model.id, model.cover);
   return preview ? `/api/local/loras/${sha256}/preview` : null;
 }

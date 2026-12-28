@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- local pictures need no optimizing */
 import { createContext, useContext, useState } from "react";
-import { coverUrl, type PreviewState } from "@/lib/previews";
+import { coverUrl, smallUrl, type PreviewState } from "@/lib/previews";
 
 /** What is known about pictures of LoRAs, for every place that shows one. */
 export const Pictures = createContext<PreviewState | null>(null);
@@ -9,7 +9,8 @@ const TILES = ["bg-wash bg-size-[48px_48px]", "bg-paper bg-size-[32px_32px]", "b
 
 /** The LoRA's cover, or a tile that is always the same for the same LoRA. */
 export function LoraPicture({ lora, className }: { lora: { sha256: string; preview: boolean }; className: string }) {
-  const source = coverUrl(lora, useContext(Pictures));
+  const cover = coverUrl(lora, useContext(Pictures));
+  const source = cover && smallUrl(cover);
   const [loaded, setLoaded] = useState<string | null>(null);
   const [broken, setBroken] = useState<string | null>(null);
   if (!source || broken === source) return <div aria-hidden data-tile className={`motif ${TILES[parseInt(lora.sha256.slice(0, 2), 16) % TILES.length]} ${className}`} />;

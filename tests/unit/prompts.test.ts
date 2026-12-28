@@ -50,6 +50,11 @@ describe("the words for a photograph", () => {
     expect(sceneOf(readAnalysis({ ...SEEN, expression: "lips parted, teal eyes, sultry mood" })!).expression).toBe("lips parted, sultry mood");
   });
 
+  it("are refused when they leave out what every portrait has", () => {
+    expect(readAnalysis({ ...SEEN, hairstyle: "not visible", expression: "not visible" })).toBeNull();
+    expect(sceneOf(readAnalysis({ ...SEEN, location: "in a outdoor street" })!).location).toBe("in an outdoor street");
+  });
+
   it("always describe an adult, and refuse an answer that says nothing", () => {
     const seen = readAnalysis({ ...SEEN, pose: "young girl standing", style: "youthful glamour" })!;
     expect(promptOf(sceneOf(seen))).not.toMatch(/girl|young|youth/i);
@@ -260,6 +265,28 @@ describe("reading photographs", () => {
     prompts.retry();
     await until(async () => (await progress()).done === 1);
     expect((await progress()).failed).toBe(0);
+  });
+
+  it("reads a photograph again when asked, and keeps the old result and the user's words if nothing better comes", async () => {
+    prompts.start();
+    await until(async () => (await progress()).state === "finished");
+    prompts.edit("photo-21", "my words", null);
+    ollama.answer = () => ({ ...SEEN, clothing: "blue linen dress" });
+    prompts.again(["photo-11"]);
+    expect(await progress()).toMatchObject({ remaining: 1, done: 1 });
+    expect((await cards()).get("photo-11")!.prompt).toContain("red satin dress"); // until the new one is there
+    await until(async () => (await progress()).state === "finished");
+    expect((await cards()).get("photo-11")!.prompt).toContain("blue linen dress");
+    expect((await cards()).get("photo-21")).toMatchObject({ prompt: "my words", before: "suggested" });
+    ollama.answer = () => "not an answer";
+    prompts.again(["photo-11"]);
+    await until(async () => {
+      clock += 60_000;
+      return (await progress()).state === "finished";
+    });
+    expect((await progress()).failed).toBe(0);
+    expect((await cards()).get("photo-11")!.prompt).toContain("blue linen dress");
+    expect(() => prompts.again(["preset-seville"])).toThrow();
   });
 
   it("waits for memory and for Ollama, without blaming a picture", async () => {

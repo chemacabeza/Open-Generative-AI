@@ -10,6 +10,7 @@ import { FIELD } from "../library/shared";
 import type { PreviewLibrary } from "../library/usePreviews";
 import { Dialog } from "../photos/dialogs";
 import { minutes } from "../training/shared";
+import { takeLook, wearLook } from "../useRoute";
 import { AddWoman } from "./AddWoman";
 import { Advanced } from "./Advanced";
 import { EditWoman } from "./EditWoman";
@@ -130,6 +131,19 @@ export function WomenStudio(props: Props) {
     window.scrollTo({ top: 0 });
     return next;
   };
+  // A look chosen in a gallery elsewhere. It waits until the women and the photographs are known.
+  const asked = useRef<ReturnType<typeof takeLook>>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- it looks every time, and acts once
+  useEffect(() => {
+    asked.current ??= takeLook();
+    const want = asked.current;
+    if (!want || !state || !cards) return;
+    asked.current = null;
+    const who = women.find(({ id }) => id === `civitai-${want.model}`);
+    const card = cards.find(({ key }) => key === `photo-${want.image}`);
+    if (who && card && card.prompt !== null) wear(card, who);
+    else setNotice(who ? "That photograph hasn’t been described yet. It’s possible as soon as the photograph analysis has read it." : "She isn’t in Women Studio. Add her first, then choose the look in the Prompt Gallery.");
+  });
   /** The same photograph once more, with other chances. */
   const again = ({ mode, model, prompt, aspectRatio, settings, woman: shownWoman }: JobView, times: number) => {
     if (busy || !settings) return;
@@ -319,6 +333,7 @@ export function WomenStudio(props: Props) {
         <Gallery
           model={editing.gallery.model} lora={editing.loras[0]?.sha256 ?? null} working={pictures.working} act={pictures.actFor(setNotice)} inBrowser={props.inBrowser}
           use={{ run: () => (select(editing), setOpen(null)), blocked: editing.problem, switchTo: null }}
+          onLook={wearLook}
           onPrompt={props.onPrompt} onReference={props.onReference} onDataset={props.onDataset} onClose={() => setOpen(null)}
         />
       )}

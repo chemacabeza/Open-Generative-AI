@@ -82,6 +82,17 @@ test("imports my pictures, and shows them on the matching LoRA and in a gallery"
   await expect(card(page, "private").locator("img")).toHaveCount(0);
   await expect(mine.getByRole("link", { name: "Civitai page" })).toHaveAttribute("href", "https://civitai.com/models/11");
   await expect(library(page).getByRole("region", { name: "Published, but not here" })).toContainText("Not Here");
+  // Someone nobody could be found for: the user says whom it shows, and it stays after a restart.
+  await expect(library(page).getByText("1 of 2 LoRAs here shows its person’s photograph. 1 has no match")).toBeVisible();
+  await card(page, "private").getByRole("button", { name: "Choose cover of private" }).click();
+  await page.getByRole("dialog", { name: "Whom does private show?" }).getByRole("button", { name: "Blue Harbor" }).click();
+  await expectLoaded(card(page, "private").locator("img"));
+  await expect(card(page, "private")).toContainText("You chose this person");
+  await expect(card(page, "private")).not.toContainText("harborstyle"); // it was trained with other words
+  await card(page, "private").getByRole("button", { name: "Change whom private shows" }).click();
+  await shot(page, "choose-cover");
+  await page.getByRole("dialog", { name: "Whom does private show?" }).getByRole("button", { name: "It’s none of them" }).click();
+  await expect(card(page, "private").locator("img")).toHaveCount(0);
   await shot(page, "previews-cards");
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(mine.getByRole("button", { name: "Use LoRA harbor" })).toBeVisible();
@@ -114,7 +125,7 @@ test("imports my pictures, and shows them on the matching LoRA and in a gallery"
   await expect(gallery(page).getByRole("button", { name: "Fit to the window" })).toHaveText("Fit");
 
   // Another cover, which stays after another synchronization and a restart without Civitai.
-  await gallery(page).getByRole("button", { name: "Choose as cover image" }).click();
+  await gallery(page).getByRole("button", { name: "Set as cover" }).click();
   await expect(gallery(page).getByText("This is the cover now.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(gallery(page)).toHaveCount(0);
@@ -183,7 +194,7 @@ test("says which picture failed, repairs it, and makes a dataset only with permi
   // A new picture whose file isn't there.
   const { images } = civitai.models[0].versions[0];
   images!.push({ id: 9, bytes: Buffer.from("not a picture") });
-  await library(page).getByRole("button", { name: "Refresh Civitai images" }).click();
+  await library(page).getByRole("button", { name: "Refresh previews" }).click();
   await expect(library(page).getByRole("alert")).toContainText("Blue Harbor");
   await expect(library(page).getByText(/4 of 5 pictures here/)).toBeVisible();
   await card(page, "harbor").getByRole("button", { name: "View gallery of harbor" }).click();
@@ -285,11 +296,11 @@ test("keeps my own covers, fills the screen, and works offline", async ({ page }
   await page.keyboard.press("ArrowRight");
   await gallery(page).getByRole("button", { name: "Exit full screen (2 of 3)" }).click();
   await expect(gallery(page).getByRole("button", { name: /^Exit full screen/ })).toHaveCount(0);
-  await gallery(page).getByRole("button", { name: "Choose as cover image" }).click();
+  await gallery(page).getByRole("button", { name: "Set as cover" }).click();
   await expect(gallery(page).getByText("This is the cover now.")).toBeVisible();
   await gallery(page).getByLabel("Choose a cover from this computer").setInputFiles(own);
   await expect(gallery(page).getByText("Your picture is the cover now.")).toBeVisible();
-  await gallery(page).getByRole("button", { name: "Use LoRA" }).click();
+  await gallery(page).getByRole("button", { name: "Use this LoRA" }).click();
   await expect(gallery(page)).toHaveCount(0);
   await expect(pick(page, "harbor").getByRole("button", { name: "Remove LoRA harbor" })).toBeVisible();
   await expect(pick(page, "harbor").locator("img")).toHaveAttribute("src", /lora=/);

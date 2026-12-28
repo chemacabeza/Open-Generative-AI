@@ -30,6 +30,22 @@ export function useRoute(home: Section): { section: Section; id: string | null }
   return { section: name in SECTION_LABEL ? (name as Section) : "image", id: id ?? null };
 }
 
+const LOOK = "azulejo-look";
+
+/** Opens Women Studio with the look of one of a person's photographs. */
+export function wearLook(model: number, image: number) {
+  sessionStorage.setItem(LOOK, JSON.stringify({ model, image }));
+  window.location.hash = "#/women";
+}
+
+/** The look that was asked for elsewhere, once. */
+export function takeLook(): { model: number; image: number } | null {
+  if (typeof sessionStorage === "undefined") return null;
+  const text = sessionStorage.getItem(LOOK);
+  sessionStorage.removeItem(LOOK);
+  return text ? (JSON.parse(text) as { model: number; image: number }) : null;
+}
+
 /** Changes the address without another step in the browser's history. */
 export function replaceRoute(section: Section) {
   const now = where();

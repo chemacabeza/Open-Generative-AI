@@ -21,7 +21,8 @@ class PromptError extends KnownError {}
 
 interface Row {
   sha256: string;
-  state: "done" | "failed";
+  /** "again" has a result, and is read once more. That result stays if nothing better comes. */
+  state: "done" | "failed" | "again";
   analysis: string | null;
   model: string | null;
   device: string | null;
@@ -190,7 +191,7 @@ export class Prompts {
   private open(rows: Map<string, Row>) {
     const files = new Map<string, string>();
     for (const { sha256, file } of this.options.previews.references()) if (sha256 && file && !files.has(sha256)) files.set(sha256, file);
-    return { files, open: [...files].filter(([sha256]) => !rows.has(sha256)) };
+    return { files, open: [...files].filter(([sha256]) => !rows.has(sha256) || rows.get(sha256)!.state === "again") };
   }
 
   start() {
@@ -211,6 +212,16 @@ export class Prompts {
   retry() {
     this.options.db.prepare("DELETE FROM image_prompts WHERE state = 'failed'").run();
     this.waits.clear();
+    this.start();
+  }
+
+  /** Reads photographs once more, for a better description. The user's own words stay in any case. */
+  again(keys: unknown) {
+    const wanted = new Set(Array.isArray(keys) ? keys.slice(0, 5000).map((key) => Number(/^photo-(\d+)$/.exec(String(key))?.[1])) : []);
+    const files = this.options.previews.references().filter(({ id, sha256 }) => sha256 && wanted.has(id));
+    if (files.length === 0) throw new PromptError("Only photographs from Civitai can be read again.", 404);
+    const mark = this.options.db.prepare("UPDATE image_prompts SET state = 'again', at = ? WHERE sha256 = ? AND state = 'done'");
+    this.options.db.transaction(() => files.forEach(({ sha256 }) => mark.run(this.now(), sha256)))();
     this.start();
   }
 
@@ -276,6 +287,8 @@ export class Prompts {
       this.tries.set(sha256, tries);
       if (tries < MAX_TRIES) return void this.waits.set(sha256, this.now() + AGAIN_MS * tries);
       this.tries.delete(sha256);
+      const old = this.rows().get(sha256);
+      if (old?.analysis) return this.keep({ ...old, state: "done", at: this.now() });
       this.keep({ sha256, state: "failed", analysis: null, model: name, device, seconds: null, tries, problem: error instanceof Error ? error.message : "It couldn’t be read.", at: this.now() });
     }
   }
@@ -296,8 +309,8 @@ export class Prompts {
     const here = new Set(references.flatMap(({ sha256 }) => sha256 ?? []));
     const known = [...rows.values()].filter(({ sha256 }) => here.has(sha256));
     const done = known.filter(({ state }) => state === "done");
-    const failed = known.length - done.length;
-    const remaining = here.size - known.length;
+    const failed = known.filter(({ state }) => state === "failed").length;
+    const remaining = here.size - done.length - failed;
     const running = this.setting("running") === "1";
     const device = this.working?.device ?? null;
     const recent = done.filter((row) => row.seconds !== null && (!device || row.device === device)).sort((a, b) => b.at - a.at).slice(0, PACE_OVER);

@@ -499,10 +499,11 @@ async function openTraining({ port, secret }: Backend, request: Request): Promis
 /** Opens the pictures of a LoRA. The page gives its number, and the server says where they are. */
 async function openPreviews({ port, secret }: Backend, request: Request): Promise<Response> {
   const { model } = ((await request.json().catch(() => null)) ?? {}) as { model?: unknown };
-  if (!Number.isSafeInteger(model)) return new Response(null, { status: 400 });
-  const answer = await fetch(`http://127.0.0.1:${port}/api/previews/gallery?model=${model}`, { headers: { [LAUNCH_HEADER]: secret } }).catch(() => null);
+  if (model !== undefined && !Number.isSafeInteger(model)) return new Response(null, { status: 400 });
+  const answer = await fetch(`http://127.0.0.1:${port}/api/previews${model === undefined ? "" : `/gallery?model=${model}`}`, { headers: { [LAUNCH_HEADER]: secret } }).catch(() => null);
   if (!answer?.ok) return new Response(null, { status: 404 });
-  return new Response(null, { status: (await shell.openPath(((await answer.json()) as { path: string }).path)) ? 500 : 204 });
+  const { path: one, folder } = (await answer.json()) as { path?: string; folder: string };
+  return new Response(null, { status: (await shell.openPath(model === undefined ? folder : one!)) ? 500 : 204 });
 }
 
 async function openPhotos({ port, secret }: Backend): Promise<Response> {

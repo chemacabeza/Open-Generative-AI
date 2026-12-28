@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { importLibrary, undoInterruptedImport } from "../../desktop/library";
 import { parseSettings, prepareProfile, resolveProfile, writeSetting } from "../../desktop/profile";
-import { openDb } from "../../src/lib/server/db";
+import { openDb, SCHEMA_VERSION } from "../../src/lib/server/db";
 import { JobService } from "../../src/lib/server/jobService";
 import { hasLaunchSecret, LAUNCH_HEADER } from "../../src/lib/server/localOnly";
 import { ImageStorage } from "../../src/lib/server/storage";
@@ -169,7 +169,7 @@ describe("importing a library", () => {
     }],
     ["another version's database", /different version/, () => {
       const db = new Database(path.join(source(), "azulejo.db"));
-      db.pragma("user_version = 9");
+      db.pragma(`user_version = ${SCHEMA_VERSION + 1}`);
       db.close();
     }],
   ];

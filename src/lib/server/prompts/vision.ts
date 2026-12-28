@@ -4,10 +4,10 @@ import { QUESTION, readAnalysis, SCHEMA, type Analysis } from "../../prompts";
 import { KnownError } from "../errors";
 
 /** A photograph in full size takes eight times as long to read, and shows the model nothing more. */
-async function smaller(file: string): Promise<Buffer> {
+async function smaller(file: string, side: number): Promise<Buffer> {
   try {
     const { default: sharp } = await import("sharp");
-    return await sharp(file).rotate().resize(SIDE, SIDE, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 88 }).toBuffer();
+    return await sharp(file).rotate().resize(side, side, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 88 }).toBuffer();
   } catch {
     return readFile(file); // it still works, only slower
   }
@@ -28,6 +28,8 @@ interface Tag {
 const PATIENCE_MS = 15 * 60_000;
 const CONTEXT = 4096;
 const SIDE = 768;
+/** The graphics card has time for small things such as earrings. */
+const LARGE_SIDE = 1152;
 
 /**
  * A vision model that runs in Ollama on this computer. Pictures never leave it: models that Ollama would pass on to
@@ -92,7 +94,7 @@ export class Vision {
   }
 
   async look(file: string, model: string, { gpu, threads, signal, again = 0 }: { gpu: boolean; threads: number; signal: AbortSignal; /** Earlier tries that gave nothing. The same question would only get the same answer. */ again?: number }): Promise<Analysis> {
-    const image = (await smaller(file)).toString("base64");
+    const image = (await smaller(file, gpu ? LARGE_SIDE : SIDE)).toString("base64");
     const answer = await this.ask<{ message?: { content?: string } }>("POST", "/api/chat", {
       model, stream: false, think: false, format: SCHEMA, keep_alive: "3m",
       options: { temperature: again > 0 ? 0.4 : 0, seed: again, num_ctx: CONTEXT, num_predict: 700, ...(gpu ? {} : { num_gpu: 0, num_thread: threads }) },

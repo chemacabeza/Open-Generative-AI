@@ -5,7 +5,9 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { LocalLora } from "../../src/lib/models";
 import { recommended } from "../../src/lib/server/training/civitaiImages";
+import { openDb, type Db } from "../../src/lib/server/db";
 import { Previews, SYNC_EVERY_MS, weightsOf } from "../../src/lib/server/previews/previews";
+import { coverUrl } from "../../src/lib/previews";
 import { encodePng } from "../../src/lib/server/png";
 import { FakeCivitai } from "../support/fakeRemote";
 import { fakeLora } from "../support/fakeLora";
@@ -16,9 +18,11 @@ let civitai: FakeCivitai;
 let previews: Previews;
 let loras: LocalLora[];
 let clock: number;
+let db: Db;
+let trained: { sha256: string; modelId: number | null }[];
 
 const folder = () => path.join(root, "LoRAs/Previews");
-const start = () => new Previews({ folder: folder(), data: path.join(root, "data"), loras: () => loras, civitai: civitai.url, now: () => clock });
+const start = () => new Previews({ db, trained: () => trained, folder: folder(), data: path.join(root, "data"), loras: () => loras, civitai: civitai.url, now: () => clock });
 const idle = async () => {
   for (let at = 0; at < 500; at++) {
     const { task, waiting } = previews.view();
@@ -34,6 +38,8 @@ beforeEach(async () => {
   root = mkdtempSync(path.join(tmpdir(), "azulejo previews "));
   clock = Date.parse("2026-12-28T10:00:00Z");
   loras = [];
+  trained = [];
+  db = openDb(path.join(root, "data"));
   civitai = await new FakeCivitai().start();
   const file = (name: string) => readFileSync(fakeLora(path.join(root, `${name}.safetensors`), name));
   civitai.models = [
@@ -48,6 +54,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await previews.close();
   civitai.stop();
+  db.close();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -224,4 +231,61 @@ it("keeps the user's own cover through a synchronization and a restart, and rest
   expect(() => previews.coverFile(other)).toThrow();
   expect(existsSync(mine)).toBe(true);
   expect(previews.gallery(11).here).toBe(3);
+});
+
+/** A LoRA whose weights point where its person's do, with some of its own training in them. */
+function learned(file: string, person: number, training: number) {
+  const random = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  const [rank, wide, tall] = [4, 2048, 64];
+  const tensors: Record<string, object> = {};
+  const parts: Buffer[] = [];
+  let at = 0;
+  for (let layer = 0; layer < 16; layer++) {
+    for (const [half, count, shape] of [["down", rank * wide, [rank, wide]], ["up", tall * rank, [tall, rank]]] as const) {
+      const [hers, own] = [random(person * 100 + layer + 1), random(training * 7919 + layer * 31 + count)];
+      const bytes = Buffer.from(new Float32Array(count).map(() => hers() + 0.6 * own()).buffer);
+      tensors[`lora_unet_input_blocks_4_1_transformer_blocks_${layer}_attn2_to_k.lora_${half}.weight`] = { dtype: "F32", shape, data_offsets: [at, (at += bytes.length)] };
+      parts.push(bytes);
+    }
+  }
+  const header = Buffer.from(JSON.stringify(tensors));
+  const size = Buffer.alloc(8);
+  size.writeBigUInt64LE(BigInt(header.length));
+  const all = Buffer.concat([size, header, ...parts]);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, all);
+  return { file, bytes: all, sha: createHash("sha256").update(all).digest("hex") };
+}
+
+it("finds whom other LoRAs show by their training and their weights, never by their names, and asks when it isn't clear", async () => {
+  const made = (name: string, person: number, training: number) => learned(path.join(root, `made/${name}.safetensors`), person, training);
+  const [sofia, emma, again, stranger, own] = [made("sofia", 1, 1), made("emma", 2, 2), made("emma_lora", 1, 3), made("sofia_lora", 9, 4), made("sofia_sdxl_v1", 5, 5)];
+  civitai.models![0].versions[0].files![0] = { id: 1, bytes: sofia.bytes };
+  civitai.models![1].versions[0].files![0] = { id: 2, bytes: emma.bytes };
+  loras = [sofia, emma, again, stranger, own].map(({ sha, file }) => ({ ...lora(sha, file), name: path.basename(file) }));
+  trained = [{ sha256: own.sha, modelId: 12 }];
+  previews.sync("maker");
+  await idle();
+  const kin = () => previews.view().kin;
+  await expect.poll(() => (kin(), previews.view().comparing || Object.keys(kin()).length < 2)).toBe(false);
+  // Its name says Emma, and its weights say Sofia. The stranger is called Sofia, and is nobody known.
+  expect(kin()).toEqual({ [again.sha]: { model: 11, by: "likeness" }, [own.sha]: { model: 12, by: "training" } });
+  expect(coverUrl({ sha256: again.sha, preview: false }, previews.view())).toMatch(/model=11&image=501/);
+  expect(coverUrl({ sha256: stranger.sha, preview: false }, previews.view())).toBeNull();
+
+  // What the user says counts, and stays after a restart, another synchronization and another comparison.
+  previews.link(stranger.sha, 13);
+  previews.link(again.sha, null);
+  expect(() => previews.link(sofia.sha, 12)).toThrow(/published file itself/);
+  expect(() => previews.link("0".repeat(64), 12)).toThrow(/isn't on this computer/);
+  expect(() => previews.link(stranger.sha, 14)).toThrow();
+  await previews.close();
+  trained = []; // the dataset is gone, and what it told is remembered
+  previews = start();
+  previews.sync();
+  await idle();
+  previews.matchAgain();
+  await expect.poll(() => previews.view().comparing).toBe(false);
+  expect(kin()).toEqual({ [stranger.sha]: { model: 13, by: "chosen" }, [own.sha]: { model: 12, by: "training" } });
+  expect(db.prepare("SELECT count(*) AS n FROM lora_people WHERE by = 'sha256'").get()).toEqual({ n: 2 });
 });

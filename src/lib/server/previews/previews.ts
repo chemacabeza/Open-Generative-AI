@@ -2,13 +2,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { copyFileSync, createReadStream, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { LocalLora } from "../../models";
-import type { PreviewGallery, PreviewImage, PreviewMatch, PreviewModel, PreviewState } from "../../previews";
+import type { PreviewGallery, PreviewImage, PreviewKin, PreviewMatch, PreviewModel, PreviewState } from "../../previews";
 import { isUsername } from "../civitai/civitai";
+import type { Db } from "../db";
 import { KnownError } from "../errors";
 import { inspectImage } from "../image";
 import { isDisconnected, nearest } from "../local/drives";
 import { CivitaiImages, type PostedImage, type ProfileModel, type SourceImage } from "../training/civitaiImages";
 import { save } from "../training/store";
+import { closest, sketchOf, type Sketch } from "./likeness";
 import { FolderLock } from "./lock";
 
 const FOLDER = /^[a-z0-9][a-z0-9-]{0,80}$/;
@@ -64,7 +66,18 @@ interface Task {
   work: (report: Report) => Promise<void>;
 }
 
+/** Whom a LoRA shows, as it is remembered. */
+interface Person {
+  sha256: string;
+  model: number | null;
+  by: PreviewMatch["by"] | PreviewKin["by"];
+  compared: string | null;
+}
+
 interface Options {
+  db: Db;
+  /** LoRAs trained here, with the published model whose pictures they were trained on. */
+  trained?: () => readonly { sha256: string; modelId: number | null }[];
   /** ".../LoRAs/Previews". It is only created when there is something to store. */
   folder: string;
   /** For what is only known on this computer. */
@@ -87,6 +100,8 @@ export class Previews {
   private readonly cache = new Map<string, { stamp: string; saved: Saved }>();
   private weights: Record<string, string> | null = null;
   private weighing = false;
+  private comparing = false;
+  private closed = false;
 
   constructor(private readonly options: Options) {
     this.civitai = new CivitaiImages(options.civitai);
@@ -186,6 +201,8 @@ export class Previews {
   view(): PreviewState {
     const { creator, auto, syncedAt } = this.profile();
     const models = [...this.all()];
+    const matches = this.match(models.map(([, saved]) => saved));
+    const kin = this.kin(matches, models.map(([, saved]) => saved));
     return {
       folder: this.options.folder,
       creator,
@@ -196,7 +213,9 @@ export class Previews {
       waiting: this.tasks.length,
       problems: this.problems,
       models: models.map(([name, saved]) => this.show(name, saved)).sort((a, b) => a.folder.localeCompare(b.folder)),
-      matches: this.match(models.map(([, saved]) => saved)),
+      matches,
+      kin,
+      comparing: this.comparing,
       covers: Object.fromEntries([...this.covers()].map(([lora, file]) => [lora, COVER.exec(file)![2]])),
     };
   }
@@ -308,6 +327,96 @@ export class Previews {
     }
     void this.weigh(rest.filter(({ sha256 }) => !(sha256 in this.weights!)));
     return matches;
+  }
+
+  private remembered(): Map<string, Person> {
+    return new Map((this.options.db.prepare("SELECT sha256, model, by, compared FROM lora_people").all() as Person[]).map((row) => [row.sha256, row]));
+  }
+
+  private keep(rows: readonly Person[]) {
+    if (rows.length === 0) return;
+    const put = this.options.db.prepare("INSERT INTO lora_people (sha256, model, by, compared, at) VALUES (@sha256, @model, @by, @compared, @at) ON CONFLICT (sha256) DO UPDATE SET model = excluded.model, by = excluded.by, compared = excluded.compared, at = excluded.at");
+    this.options.db.transaction(() => rows.forEach((row) => put.run({ ...row, at: this.now() })))();
+  }
+
+  /** LoRAs that aren't a published file, but show someone who has pictures here. Names never decide that. */
+  private kin(matches: Record<string, PreviewMatch>, models: Saved[]): Record<string, PreviewKin> {
+    const kin: Record<string, PreviewKin> = {};
+    const loras = models.length > 0 ? this.options.loras() : [];
+    if (loras.length === 0) return kin;
+    const shown = new Set(models.filter(({ blocked }) => !blocked).map(({ modelId }) => modelId));
+    const known = this.remembered();
+    const trained = new Map((this.options.trained?.() ?? []).map(({ sha256, modelId }) => [sha256, modelId]));
+    const against = checksum(Buffer.from(Object.keys(matches).sort().join())).slice(0, 16);
+    const news: Person[] = [];
+    const unclear: LocalLora[] = [];
+    for (const lora of loras) {
+      const { sha256 } = lora;
+      const old = known.get(sha256);
+      const match = matches[sha256];
+      const taught = trained.get(sha256) ?? null;
+      const now: Person | null = match
+        ? { sha256, model: match.model, by: match.by, compared: null }
+        : old?.by === "chosen"
+          ? old
+          : taught !== null
+            ? { sha256, model: taught, by: "training", compared: null }
+            : old?.by === "training" || (old?.by === "likeness" && (old.model !== null || old.compared === against))
+              ? old
+              : null;
+      if (!now) {
+        unclear.push(lora);
+        continue;
+      }
+      if (now !== old && (now.model !== old?.model || now.by !== old.by)) news.push(now);
+      if (!match && now.model !== null && shown.has(now.model)) kin[sha256] = { model: now.model, by: now.by as PreviewKin["by"] };
+    }
+    this.keep(news);
+    // Files whose content is still being recognized may belong to someone after all.
+    if (unclear.length > 0 && !this.weighing) void this.compare(unclear, loras.filter(({ sha256 }) => matches[sha256] && shown.has(matches[sha256].model)), matches, against);
+    return kin;
+  }
+
+  /** Reads a little of every LoRA. It takes some seconds, once for each new one. */
+  private async compare(unclear: LocalLora[], published: LocalLora[], matches: Record<string, PreviewMatch>, against: string) {
+    if (this.comparing || this.closed) return;
+    this.comparing = true;
+    try {
+      const read = ({ path: file }: LocalLora) => sketchOf(file).catch(() => null);
+      const known: { model: number; family: string; sketch: Sketch }[] = [];
+      for (const lora of published) {
+        if (this.closed) return;
+        const sketch = await read(lora);
+        if (sketch) known.push({ model: matches[lora.sha256].model, family: lora.family, sketch });
+      }
+      for (const lora of unclear) {
+        const sketch = known.length > 0 ? await read(lora) : null;
+        if (this.closed) return;
+        const model = sketch && closest(sketch, known.filter(({ family }) => family === lora.family));
+        // The user may have said it in the meantime.
+        if (this.remembered().get(lora.sha256)?.by !== "chosen") this.keep([{ sha256: lora.sha256, model, by: "likeness", compared: against }]);
+      }
+    } catch (error) {
+      console.error("[azulejo] LoRAs couldn't be compared:", error instanceof Error ? error.message : "unknown error");
+    } finally {
+      this.comparing = false;
+    }
+  }
+
+  /** The user says whom a LoRA shows, or that it's nobody with pictures here. */
+  link(lora: unknown, model: unknown) {
+    const found = this.options.loras().find(({ sha256 }) => sha256 === lora);
+    if (!found) throw new PreviewError("That LoRA isn't on this computer.", 404);
+    if (this.match([...this.all().values()])[found.sha256]) throw new PreviewError("That is the published file itself. Its pictures are certain.");
+    const person = model === null || model === undefined ? null : this.find(model).saved;
+    if (person?.blocked) throw new PreviewError(person.blocked);
+    this.keep([{ sha256: found.sha256, model: person?.modelId ?? null, by: "chosen", compared: null }]);
+  }
+
+  /** Looks at every LoRA again that nobody was found for. What the user chose stays. */
+  matchAgain() {
+    this.options.db.prepare("DELETE FROM lora_people WHERE by = 'likeness' AND model IS NULL").run();
+    this.view();
   }
 
   private weightsFile() {
@@ -631,6 +740,7 @@ export class Previews {
   }
 
   async close() {
+    this.closed = true;
     this.cancel();
     for (let at = 0; this.task && at < 50; at++) await new Promise((resolve) => setTimeout(resolve, 100));
     this.lock.release();
