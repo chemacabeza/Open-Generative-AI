@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { KnownError } from "./errors";
 import type { CloudRequest } from "../cloud/tools";
 import type { JobInput } from "../jobs";
-import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type LocalEdit, type LocalSettings, type ModelInfo } from "../models";
+import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type LocalEdit, type LocalSettings, type MixPerson, type ModelInfo } from "../models";
+import { MOST_PASSES, readMix } from "../mixer";
 import { readLook, readReference } from "../women";
 
 /** The IDs that Women Studio makes. */
@@ -51,7 +52,7 @@ export function parseCreateRequest(
 }
 
 function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): LocalSettings {
-  const { negativePrompt, steps, guidance, seed, sampler, loras, edit } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
+  const { negativePrompt, steps, guidance, seed, sampler, loras, edit, people, mixer } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
   const within = (name: keyof typeof LOCAL_LIMITS, number: unknown, whole: boolean): number => {
     const [low, high] = LOCAL_LIMITS[name];
     if (typeof number !== "number" || !(number >= low && number <= high) || (whole && !Number.isInteger(number))) {
@@ -62,6 +63,7 @@ function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): Loc
   if (typeof negativePrompt !== "string" || negativePrompt.length > MAX_PROMPT_LENGTH) throw new ValidationError("The list of things to avoid is too long.");
   if (!PRESETS[variant].samplers.some((known) => known === sampler)) throw new ValidationError("That sampler doesn't work with this model.");
   const applied = parseLoras(loras);
+  const passes = parsePeople(people, applied);
   return {
     ...(applied.length > 0 && { loras: applied }),
     sampler: sampler as string,
@@ -70,7 +72,23 @@ function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): Loc
     guidance: within("guidance", guidance, false),
     seed: seed === null ? null : within("seed", seed, true),
     ...(edit !== undefined && edit !== null && { edit: parseEdit(edit, within) }),
+    ...(passes.length > 0 && { people: passes }),
+    ...(mixer !== undefined && mixer !== null && { mixer: readMix(mixer) }),
   };
+}
+
+/** Several people with a LoRA each, and never the same one twice. */
+function parsePeople(value: unknown, loras: readonly AppliedLora[]): MixPerson[] {
+  if (value === undefined || value === null) return [];
+  const known = (sha256: unknown): sha256 is string => loras.some((each) => each.sha256 === sha256);
+  const text = (each: unknown) => typeof each === "string" && each.trim() !== "" && each.length <= MAX_PROMPT_LENGTH;
+  if (!Array.isArray(value) || value.length < 2 || value.length > MOST_PASSES) throw new ValidationError(`High Quality Mode is for 2 to ${MOST_PASSES} people.`);
+  const people = (value as Partial<MixPerson>[]).map((each) => {
+    if (!known(each?.lora) || typeof each.name !== "string" || !text(each.prompt) || !text(each.face) || !Array.isArray(each.extras) || !each.extras.every(known)) throw new ValidationError("The list of people is malformed.");
+    return { lora: each.lora, name: each.name.slice(0, 60), prompt: each.prompt!.trim(), face: each.face!.trim(), extras: [...each.extras] };
+  });
+  if (new Set(people.map(({ lora }) => lora)).size < people.length) throw new ValidationError("The same character can't be in the picture twice.");
+  return people;
 }
 
 /** The shape only. The local library checks the pictures. */

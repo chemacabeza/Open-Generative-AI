@@ -62,5 +62,8 @@ export interface JobList {
   total: number;
 }
 
+/** A picture whose LoRAs can be opened in the LoRA Mixer. */
+export const inMixer = ({ mode, settings }: Pick<JobInput, "mode" | "settings">) => mode === "local" && !settings?.edit && (settings?.loras?.length ?? 0) > 0;
+
 export const isPending = (status: JobStatus) =>
   status === "submitting" || status === "queued" || status === "processing";

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { isPending, type JobView } from "@/lib/jobs";
+import { inMixer, isPending, type JobView } from "@/lib/jobs";
 import { Result } from "./Result";
 import { CreatedAt, ModeBadge, modelLabel, STATUS_LABEL } from "./JobDetails";
 
@@ -17,6 +17,7 @@ interface Props {
   onOpenFolder: (() => void) | null;
   /** Takes a finished picture to the editor. Null when nothing here can edit. */
   onEdit: ((job: JobView, part: number) => void) | null;
+  onMixer: ((job: JobView) => void) | null;
   /** What to say before there is anything. */
   empty?: { title: string; text: string };
 }
@@ -27,7 +28,7 @@ const PENDING_TEXT = {
   processing: "Your image is being made.",
 };
 
-export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRecheck, onCancel, onRetry, onOpenFolder, onEdit, empty }: Props) {
+export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRecheck, onCancel, onRetry, onOpenFolder, onEdit, onMixer, empty }: Props) {
   const [chosen, setChosen] = useState<{ id: string; part: number } | null>(null);
   const part = job && chosen?.id === job.id && chosen.part < job.files ? chosen.part : 0;
   const imageUrl = job && `/api/jobs/${job.id}/image`;
@@ -106,6 +107,7 @@ export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRechec
                 Download
               </a>
             )}
+            {onMixer && inMixer(job) && <button type="button" className="btn" onClick={() => onMixer(job)}>Open in LoRA Mixer</button>}
             {onEdit && job.status === "completed" && job.media === "image" && (
               <button type="button" className="btn" onClick={() => onEdit(job, part)}>
                 Edit this picture

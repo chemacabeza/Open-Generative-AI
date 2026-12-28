@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { SECTION_LABEL, type Section } from "@/lib/sections";
 
 /** Sections with a page address of their own. The others share the first page. */
-const PATHS: Partial<Record<Section, string>> = { women: "/women-studio", photos: "/google-photos" };
+const PATHS: Partial<Record<Section, string>> = { women: "/women-studio", mixer: "/lora-mixer", photos: "/google-photos" };
 export const pathOf = (section: Section): string | undefined => PATHS[section];
 const sectionAt = (path: string) => (Object.keys(PATHS) as Section[]).find((section) => PATHS[section] === path);
 const addressOf = (section: Section) => PATHS[section] ?? `/#/${section}`;
@@ -58,6 +58,23 @@ export function wearPhoto(photo: string) {
 export function addWoman(lora: string) {
   sessionStorage.setItem(LOOK, JSON.stringify({ add: lora }));
   window.location.hash = "#/women";
+}
+
+const MIX = "azulejo-mix";
+/** What the LoRA Mixer opens with: a picture's LoRAs and settings, somebody, or a list of LoRAs. */
+export type ToMix = { job: string } | { woman: string } | { loras: { sha256: string; strength: number }[] };
+
+export function openInMixer(what: ToMix) {
+  sessionStorage.setItem(MIX, JSON.stringify(what));
+  window.location.hash = "#/mixer";
+}
+
+/** The same, once. */
+export function takeMix(): ToMix | null {
+  if (typeof sessionStorage === "undefined") return null;
+  const text = sessionStorage.getItem(MIX);
+  sessionStorage.removeItem(MIX);
+  return text ? (JSON.parse(text) as ToMix) : null;
 }
 
 type Asked = { model: number; image: number } | { photo: string } | { add: string };

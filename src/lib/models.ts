@@ -1,4 +1,6 @@
 // Shared by the browser and the server. Contains no secrets.
+import type { MixState } from "./mixer";
+
 export type Mode = "demo" | "local" | "live";
 
 export interface ModelInfo {
@@ -87,6 +89,23 @@ export interface LocalSettings {
   loras?: AppliedLora[];
   /** Starts from a picture instead of from nothing. */
   edit?: LocalEdit;
+  /** Each of them is painted in a pass of her own, from left to right, after the scene. */
+  people?: MixPerson[];
+  /** The choices in the LoRA Mixer that led to this, so that it can be opened there again. */
+  mixer?: MixState;
+}
+
+/** One person in a picture of several. */
+export interface MixPerson {
+  /** The SHA-256 of her LoRA, which is also in `loras`. */
+  lora: string;
+  name: string;
+  /** For her alone, without the others. */
+  prompt: string;
+  /** For the pass over her face. */
+  face: string;
+  /** Other LoRAs that only she gets. */
+  extras: string[];
 }
 
 /** Uploaded pictures, already in the size the model works in. */

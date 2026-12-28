@@ -5,7 +5,7 @@ import { FAMILY_LABEL, LORA_LIMITS, LORA_SORTS, LORA_TILES, type AppliedLora, ty
 import { LoraList, loraProblem } from "../LoraControls";
 import { ChooseCover } from "./ChooseCover";
 import { Gallery } from "./Gallery";
-import { wearLook } from "../useRoute";
+import { openInMixer, wearLook } from "../useRoute";
 import { charactersOf, filtered, FILTERS, versionFor, type Character, type Filter } from "./characters";
 import { AlbumGallery } from "../photos/AlbumGallery";
 import { AlbumShelf } from "../photos/AlbumShelf";
@@ -378,6 +378,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
               Remove {plural(problems.length, "LoRA")} that can’t be used
             </button>
           )}
+          {mix.length > 0 && <button type="button" className="btn mt-3 w-full" onClick={() => (close(), openInMixer({ loras: mix.map(({ sha256, strength }) => ({ sha256, strength })) }))}>Open in LoRA Mixer</button>}
           <CopyMix formats={copyFormats(mix, all, (lora) => all.find(({ sha256 }) => sha256 === lora.sha256)?.allWords ?? [])} />
           <form ref={saving} className="mt-3" onSubmit={(event) => (event.preventDefault(), void save())}>
             <label className="text-sm font-semibold">

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import engineInfo from "../../../../desktop/engine.json";
@@ -12,6 +12,7 @@ import { ModelError } from "./checkpoint";
 import type { FileHashes } from "./hashes";
 import type { Uploads } from "../uploads";
 import type { LoraLibrary } from "./loras";
+import { BODY_CHANGE, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, maskOf, putBack, SCENES, type Box } from "./people";
 import type { Entry, ModelRegistry } from "./registry";
 
 export interface Device {
@@ -22,12 +23,35 @@ export interface Device {
 interface Run {
   /** The graphics card it runs on, and the memory it needs there, or null for the processor. */
   needs: { device: string; bytes: number } | null;
-  args: string[];
+  /** What to start for one pass. Most pictures need only one. */
+  args: (pass: Pass) => string[];
+  passes: Pass[];
   size: readonly [number, number];
   result: CheckResult;
   model: string;
   provenance: Provenance;
-  loras: { file: string; name: string }[];
+  loras: Adapter[];
+}
+
+type Adapter = { sha256: string; file: string; name: string; strength: number };
+
+/** One start of the engine. */
+interface Pass {
+  prompt: string;
+  loras: Adapter[];
+  size: readonly [number, number];
+  steps: number;
+  seed: number;
+  /** A picture to start from, and how much of it may change. */
+  from: { file: string; mask: string | null; change: number } | null;
+  /** Whom this pass paints, over the scene. */
+  person: { at: number; name: string; what: "body" | "face" } | null;
+}
+
+interface Active {
+  id: string;
+  child: ChildProcess | null;
+  stopped: boolean;
 }
 
 const MAX_LOG = 64 * 1024;
@@ -51,7 +75,7 @@ export const INTERRUPTED = "Azulejo Studio closed before this image was finished
 export class LocalEngine implements ImageProvider {
   private readonly runs = new Map<string, Run>();
   private readonly queue: string[] = [];
-  private active: { id: string; child: ChildProcess; stopped: boolean } | null = null;
+  private active: Active | null = null;
   private devices: Promise<Device[]> | null = null;
   /** Holds the image being made. Private, and empty whenever nothing is running. */
   private readonly work: string;
@@ -112,24 +136,23 @@ export class LocalEngine implements ImageProvider {
 
     const id = `local_${randomUUID()}`;
     // The engine only learns names made here, which sort in the chosen order. They link to the checked files.
-    const tags = loras.map(({ lora }, index) => `<lora:${alias(index)}:${Number(lora.strength.toFixed(3))}>`).join("");
     // A list of arguments, never a shell command, so nothing in a prompt can be run.
-    const args = [
+    const args = ({ prompt, loras, size, steps, seed, from }: Pass) => [
       "--backend", device.id,
       ...weights(model),
-      ...(tags ? ["--lora-model-dir", path.join(this.work, id, "loras")] : []),
-      "-p", input.prompt + tags,
+      ...(loras.length > 0 ? ["--lora-model-dir", path.join(this.work, id, "loras")] : []),
+      "-p", prompt + loras.map(({ strength }, index) => `<lora:${alias(index)}:${Number(strength.toFixed(3))}>`).join(""),
       ...(settings.negativePrompt && PRESETS[variant].negative ? ["-n", settings.negativePrompt] : []),
-      ...(picture ? ["-i", picture.path, "--strength", String(edit!.strength)] : []),
-      ...(mask ? ["--mask", mask.path] : []),
+      ...(from ? ["-i", from.file, "--strength", String(from.change)] : []),
+      ...(from?.mask ? ["--mask", from.mask] : []),
       "-W", String(size[0]),
       "-H", String(size[1]),
-      "--steps", String(settings.steps),
+      "--steps", String(steps),
       // FLUX dev takes its guidance as an input instead of comparing two predictions.
       ...(variant === "flux-dev" ? ["--cfg-scale", "1", "--guidance", String(settings.guidance)] : ["--cfg-scale", String(settings.guidance)]),
       ...(settings.sampler ? ["--sampling-method", settings.sampler] : []),
       ...(PRESETS[variant].scheduler ? ["--scheduler", PRESETS[variant].scheduler] : []),
-      "--seed", String(settings.seed ?? 0),
+      "--seed", String(seed),
       "--disable-image-metadata",
       "-o", "output.png",
     ];
@@ -142,8 +165,24 @@ export class LocalEngine implements ImageProvider {
       backend: null,
       ...(loras.length > 0 && { loras: loras.map(({ lora, file }) => ({ sha256: lora.sha256, file, tensors: null })) }),
     };
+    const adapters: Adapter[] = loras.map(({ lora, file }) => ({ sha256: lora.sha256, file, name: lora.name, strength: lora.strength }));
+    const { people = [] } = settings;
+    const seed = settings.seed ?? 0;
+    // Whoever gets a pass of her own has no part in the others, so nobody's features spread.
+    const personal = new Set(people.flatMap(({ lora, extras }) => [lora, ...extras]));
+    const shared = adapters.filter(({ sha256 }) => !personal.has(sha256));
+    const sizes = sizesFor(model.family, variant);
+    const passes: Pass[] = [
+      { prompt: input.prompt, loras: shared, size, steps: settings.steps, seed, from: picture ? { file: picture.path, mask: mask?.path ?? null, change: edit!.strength } : null, person: null },
+      ...(["body", "face"] as const).flatMap((what) => people.map((person, at): Pass => ({
+        prompt: what === "face" ? person.face : person.prompt,
+        loras: adapters.filter(({ sha256 }) => sha256 === person.lora || person.extras.includes(sha256) || shared.some((each) => each.sha256 === sha256)),
+        size: what === "face" ? sizes["1:1"] : sizes["2:3"],
+        steps: settings.steps, seed: (seed + 1 + at) % 4294967296, from: null, person: { at, name: person.name, what },
+      }))),
+    ];
     const needs = device.id === "CPU" ? null : { device: device.name, bytes: model.size + ROOM };
-    this.runs.set(id, { needs, args, size, model: model.path, provenance, loras: loras.map(({ lora, file }) => ({ file, name: lora.name })), result: { state: "queued" } });
+    this.runs.set(id, { needs, args, passes, size, model: model.path, provenance, loras: adapters, result: { state: "queued" } });
     this.queue.push(id);
     this.next();
     return { providerJobId: id, device: device.name, provenance };
@@ -176,7 +215,7 @@ export class LocalEngine implements ImageProvider {
   private stop() {
     if (!this.active) return;
     this.active.stopped = true;
-    this.active.child.kill("SIGKILL"); // it keeps nothing worth saving
+    this.active.child?.kill("SIGKILL"); // it keeps nothing worth saving
   }
 
   /** Names the exact file that was used. The first time, that means reading all of it. */
@@ -202,6 +241,9 @@ export class LocalEngine implements ImageProvider {
   memory: (device: string) => Promise<{ free: number; total: number } | null> = async () => null;
   private looking = false;
 
+  /** Finds the faces in a picture, or answers null when this computer can't. */
+  faces: (file: string) => Promise<Box[] | null> = async () => null;
+
   private next() {
     if (this.active || this.looking || this.hold() || this.queue.length === 0) return;
     const first = this.runs.get(this.queue[0])!;
@@ -224,22 +266,102 @@ export class LocalEngine implements ImageProvider {
     if (!id) return;
     const run = this.runs.get(id)!;
     const work = path.join(this.work, id);
-    mkdirSync(path.join(work, "loras"), { recursive: true, mode: 0o700 });
-    run.loras.forEach(({ file }, index) => symlinkSync(file, path.join(work, "loras", `${alias(index)}.safetensors`)));
+    const active = { id, child: null as ChildProcess | null, stopped: false };
+    this.active = active;
+    run.result = { state: "processing", message: "Loading the model." };
+    const done = (result: CheckResult | null) => {
+      if (result) run.result = result;
+      rmSync(work, { recursive: true, force: true });
+      this.active = null;
+      this.next();
+    };
+    const used = new LoraReport();
+    if (run.passes.length > 1) {
+      void this.several(run, active, work, used).then(done, (error: unknown) => {
+        if (!active.stopped) console.error("[azulejo] a picture of several people failed:", error instanceof Error ? error.message : "unknown error");
+        done(active.stopped ? null : { state: "failed", message: "This picture couldn't be put together. Details are in the log." });
+      });
+      return;
+    }
+    void this.once(run, active, work, run.passes[0], used, (step, steps) => (step === steps ? "Finishing the image." : `Step ${step} of ${steps}.`)).then(({ code, signal, log, backend }) => {
+      if (active.stopped) return done(null);
+      done(this.skipped(run.loras, code, used) ?? conclude(path.join(work, "output.png"), run.size, log, code, signal, () => this.identify(run, backend, used)));
+    });
+  }
+
+  private skipped(loras: Adapter[], code: number | null, used: LoraReport): CheckResult | null {
+    const skipped = code === 0 ? used.problem(loras) : null;
+    if (skipped) console.error("[azulejo] a LoRA wasn't fully applied, so the image was discarded:", used.details.slice(-4).join("\n") || "the engine never mentioned it");
+    return skipped ? { state: "failed", message: skipped } : null;
+  }
+
+  /** The scene first, and then each person in a pass of her own that only sees her part of the picture. */
+  private async several(run: Run, active: Active, work: string, used: LoraReport): Promise<CheckResult | null> {
+    const [scene, ...others] = run.passes;
+    const people = others.filter(({ person }) => person!.what === "body").length;
+    // All steps of all passes as one count, so that the time that is left can be told.
+    const length = (pass: Pass) => (pass.person ? Math.max(1, Math.floor(pass.steps * (pass.person.what === "face" ? FACE_CHANGE : BODY_CHANGE))) : pass.steps);
+    const total = run.passes.reduce((sum, pass) => sum + length(pass), 0);
+    let before = 0;
+    let backend: string | null = null;
+    const paint = async (pass: Pass, about: string): Promise<Buffer | CheckResult | null> => {
+      const said = await this.once(run, active, work, pass, used, (step, steps) => `Step ${Math.min(total, before + Math.round((step / steps) * length(pass)))} of ${total}: ${about}.`);
+      if (active.stopped) return null;
+      backend ??= said.backend;
+      const problem = this.skipped(pass.loras, said.code, used);
+      if (problem) return problem;
+      const result = conclude(path.join(work, "output.png"), pass.size, said.log, said.code, said.signal, async () => run.provenance);
+      return result.state === "completed" ? result.load() : result;
+    };
+
+    let picture: Buffer | null = null;
+    let faces: Box[] | null = null;
+    for (let at = 0; at < SCENES && !faces; at++) {
+      const made = await paint({ ...scene, seed: (scene.seed + at * 1009) % 4294967296 }, at === 0 ? "the scene" : `the scene again, because it didn't show ${people} people`);
+      if (!Buffer.isBuffer(made)) return made;
+      picture = made;
+      const file = path.join(work, "scene.png");
+      writeFileSync(file, made, { mode: 0o600 });
+      const found = await this.faces(file).catch(() => null);
+      if (active.stopped) return null;
+      faces = found ? inOrder(found, people) : expected(people, run.size);
+    }
+    if (!picture || !faces) return { state: "failed", message: `The scene never showed exactly ${people} faces, after ${SCENES} tries. Press Generate again, or choose another scene or Fast Mode.` };
+    before = scene.steps;
+
+    for (const pass of others) {
+      const { at, name, what } = pass.person!;
+      const part = (what === "face" ? headOf : bodyOf)(faces, at, run.size, pass.size);
+      const file = path.join(work, "part.png");
+      writeFileSync(file, await cut(picture, part, pass.size), { mode: 0o600 });
+      const painted = await paint({ ...pass, from: { file, mask: null, change: what === "face" ? FACE_CHANGE : BODY_CHANGE } }, what === "face" ? `${name}'s face` : name);
+      if (!Buffer.isBuffer(painted)) return painted;
+      picture = await putBack(picture, painted, part, maskOf(part, faces, at, run.size));
+      if (active.stopped) return null;
+      before += length(pass);
+    }
+    const bytes = picture;
+    return { state: "completed", load: async () => bytes, identify: () => this.identify(run, backend, used) };
+  }
+
+  /** Starts the engine once, and answers when it has ended. */
+  private once(run: Run, active: Active, work: string, pass: Pass, used: LoraReport, say: (step: number, steps: number) => string): Promise<{ code: number | null; signal: NodeJS.Signals | null; log: string; backend: string | null }> {
+    const folder = path.join(work, "loras");
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(path.join(work, "output.png"), { force: true });
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    pass.loras.forEach(({ file }, index) => symlinkSync(file, path.join(folder, `${alias(index)}.safetensors`)));
     // setpriv makes Linux end the engine with this process, even if this process crashes.
-    const child = spawn("/usr/bin/setpriv", ["--pdeathsig", "KILL", "--", path.join(this.folder, "sd-cli"), ...run.args], {
+    const child = spawn("/usr/bin/setpriv", ["--pdeathsig", "KILL", "--", path.join(this.folder, "sd-cli"), ...run.args(pass)], {
       cwd: work,
       env: environment(),
       stdio: ["ignore", "pipe", "pipe"],
     });
-    const active = { id, child, stopped: false };
-    this.active = active;
-    run.result = { state: "processing", message: "Loading the model." };
+    active.child = child;
 
     let log = "";
     let line = "";
     let backend: string | null = null;
-    const used = new LoraReport();
     const read = (chunk: Buffer) => {
       log = (log + chunk.toString()).slice(-MAX_LOG);
       const lines = (line + chunk.toString()).split(/[\r\n]+/);
@@ -248,32 +370,21 @@ export class LocalEngine implements ImageProvider {
       backend ??= /attention auto: (\w+) ->/.exec(log)?.[1] ?? null; // what the engine says it is using
       // Sampling steps are measured in iterations; loading, which looks alike, in megabytes.
       const step = [...chunk.toString().matchAll(/(\d+)\/(\d+) -\s+[\d.]+(?:it\/s|s\/it)/g)].at(-1);
-      if (step && run.result.state === "processing") {
-        run.result = { state: "processing", message: step[1] === step[2] ? "Finishing the image." : `Step ${step[1]} of ${step[2]}.` };
-      }
+      if (step && run.result.state === "processing") run.result = { state: "processing", message: say(Number(step[1]), Number(step[2])) };
     };
     child.stdout.on("data", read);
     child.stderr.on("data", read);
 
-    let settled = false;
-    const finish = (code: number | null, signal: NodeJS.Signals | null) => {
-      if (settled) return;
-      settled = true;
-      used.read(line);
-      if (!active.stopped) {
-        const skipped = code === 0 ? used.problem(run.loras) : null;
-        if (skipped) console.error("[azulejo] a LoRA wasn't fully applied, so the image was discarded:", used.details.slice(-4).join("\n") || "the engine never mentioned it");
-        run.result = skipped
-          ? { state: "failed", message: skipped }
-          : conclude(path.join(work, "output.png"), run.size, log, code, signal, () => this.identify(run, backend, used));
-      }
-      rmSync(work, { recursive: true, force: true });
-      this.active = null;
-      this.next();
-    };
-    child.once("error", () => finish(null, null));
-    child.once("close", finish); // after all of its output has arrived
-    child.once("exit", (code, signal) => active.stopped && finish(code, signal));
+    return new Promise((resolve) => {
+      const finish = (code: number | null, signal: NodeJS.Signals | null) => {
+        used.read(line);
+        line = "";
+        resolve({ code, signal, log, backend });
+      };
+      child.once("error", () => finish(null, null));
+      child.once("close", finish); // after all of its output has arrived
+      child.once("exit", (code, signal) => active.stopped && finish(code, signal));
+    });
   }
 }
 

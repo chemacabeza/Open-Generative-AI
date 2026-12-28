@@ -57,7 +57,7 @@ export function Sidebar({ section, library, training, counts, onSettings }: Prop
       </div>
       <div aria-hidden className="motif motif-strip shrink-0" />
       <nav ref={nav} aria-label="Sections" className="relative flex gap-4 overflow-x-auto px-3 py-3 lg:flex-1 lg:flex-col lg:gap-5 lg:py-5">
-        {group("Create", (["dashboard", ...(library ? (["women"] as const) : []), "image", "editing", "video", "audio"] as const).map(place))}
+        {group("Create", (["dashboard", ...(library ? (["women", "mixer"] as const) : []), "image", "editing", "video", "audio"] as const).map(place))}
         {library &&
           group(
             "Models",

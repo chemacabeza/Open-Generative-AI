@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { Combinations } from "./combinations";
 import { openDb } from "./db";
 import { JobService } from "./jobService";
 import { SdxlWorker } from "./hub/sdxl";
@@ -41,6 +44,8 @@ interface Runtime {
   women: Women | null;
   /** Its Prompt Gallery. */
   prompts: Prompts | null;
+  /** What was saved in the LoRA Mixer. */
+  combinations: Combinations;
   /** Lets submissions in progress get their answer, then closes the database. */
   close: () => Promise<void>;
 }
@@ -107,6 +112,19 @@ function start(): Runtime {
     google: process.env.AZULEJO_GOOGLE_URL || undefined,
     quality: qualities,
   });
+  // A picture of several people is painted person by person, so their faces have to be found first.
+  if (local) local.engine.faces = async (file) => {
+    if (!training.engine.ready || training.engine.off) return null;
+    const folder = path.join(process.env.AZULEJO_TRAINING_FOLDER || TRAINING_FOLDER, ".engine", `.faces-${randomUUID()}`); // its service can read there
+    mkdirSync(folder, { mode: 0o700 });
+    try {
+      copyFileSync(file, path.join(folder, "scene.png"));
+      const { pictures } = await training.engine.run<{ pictures: [number, number, number, number][][] }>("faces", { files: [path.join(folder, "scene.png")] });
+      return pictures[0].map(([left, top, width, height]) => ({ left, top, width, height }));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  };
   const photosTimer = setInterval(() => void photos.tick(), 1000);
   photosTimer.unref();
   const previewTimer = setInterval(() => previews.tick(), 60_000);
@@ -151,6 +169,7 @@ function start(): Runtime {
     photos,
     women,
     prompts,
+    combinations: new Combinations({ db, picture: (id) => jobs.image(id) !== null }),
     close: async () => {
       clearInterval(trainingTimer);
       clearInterval(previewTimer);

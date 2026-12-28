@@ -1,6 +1,7 @@
 import { FAMILY_LABEL, LORA_LIMITS } from "@/lib/models";
 import { LoraPicture, Pictures } from "../LoraPicture";
 import { useContext, type ReactNode } from "react";
+import { openInMixer } from "../useRoute";
 import { KIN, parentOf, type Shown } from "./describe";
 import { fileSize, PageLink, plural } from "./shared";
 
@@ -59,6 +60,9 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
       <input type="range" className="min-w-0 flex-1 accent-cobalt" aria-label={`${label} strength`} min={low} max={high} step={LORA_LIMITS.step} value={strength} onChange={({ target }) => onStrength(Number(target.value))} />
       <output className="w-9 text-right tabular-nums">{strength.toFixed(2)}</output>
     </label>
+  );
+  const mixer = (
+    <button type="button" className="min-h-8 text-sm font-medium text-cobalt underline underline-offset-4" aria-label={`Open ${label} in LoRA Mixer`} onClick={(event) => (event.currentTarget.closest("dialog")?.close(), openInMixer({ loras: [{ sha256: lora.sha256, strength }] }))}>Open in LoRA Mixer</button>
   );
   const album = known?.albums?.[lora.sha256];
   const own = known?.covers[lora.sha256] !== undefined;
@@ -121,6 +125,7 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
                 {gallery && <button type="button" className="btn px-2" aria-label={`View gallery of ${label}`} onClick={onGallery}>View Gallery</button>}
                 {change}
               </div>
+              {!compact && mixer}
               <details className="text-sm">
                 <summary className="flex min-h-8 w-fit cursor-pointer items-center font-medium text-soft">Advanced Settings</summary>
                 <div className="grid grid-cols-1 gap-1.5 pt-1">
@@ -157,6 +162,7 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
           {gallery && <button type="button" className="min-h-8 text-sm font-medium text-cobalt underline underline-offset-4" aria-label={`View gallery of ${label}`} onClick={onGallery}>View gallery ({photos})</button>}
           {links}
           {restore}
+          {mixer}
         </div>
       </div>
       <div className="grid gap-2">

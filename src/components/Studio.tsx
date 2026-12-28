@@ -15,6 +15,7 @@ import { usePreviews } from "./library/usePreviews";
 import { LocalEditor } from "./LocalEditor";
 import { LoraPicker } from "./LoraPicker";
 import { Pictures } from "./LoraPicture";
+import { LoraMixer } from "./mixer/LoraMixer";
 import { withoutWords } from "@/lib/women";
 import { PhotosStudio } from "./photos/PhotosStudio";
 import { Preview } from "./Preview";
@@ -24,7 +25,7 @@ import { Sidebar } from "./Sidebar";
 import { TrainingStudio } from "./training/TrainingStudio";
 import { WomenStudio } from "./women/WomenStudio";
 import { useJobs } from "./useJobs";
-import { isOpen, replaceRoute, useRoute } from "./useRoute";
+import { isOpen, openInMixer, replaceRoute, useRoute } from "./useRoute";
 
 const DEFAULT_INPUT: JobInput = { mode: "demo", model: modelsFor("demo")[0].id, prompt: "", aspectRatio: "1:1" };
 
@@ -41,10 +42,13 @@ const EMPTY: Partial<Record<Making, { title: string; text: string }>> = {
 /** Batches differ by seed. A chosen seed is the first of them. */
 const nth = (input: JobInput, at: number): JobInput => (at === 0 || !input.settings || input.settings.seed === null ? input : { ...input, settings: { ...input.settings, seed: (input.settings.seed + at) % 4294967296 } });
 
+/** The form knows one prompt for the whole picture, and no picture to start from. */
 const withoutEdit = (input: JobInput): JobInput => {
-  if (!input.settings?.edit) return input;
+  if (!input.settings?.edit && !input.settings?.people && !input.settings?.mixer) return input;
   const settings = { ...input.settings };
   delete settings.edit;
+  delete settings.people;
+  delete settings.mixer;
   return { ...input, settings };
 };
 
@@ -111,7 +115,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
       put(job);
       setSelectedId(job.id);
       setNotice(null);
-      replaceRoute(job.woman && isOpen("women") ? "women" : sectionOf(job)); // the picture appears where it was asked for
+      replaceRoute(job.woman && isOpen("women") ? "women" : job.settings?.mixer && isOpen("mixer") ? "mixer" : sectionOf(job)); // the picture appears where it was asked for
     },
     [put],
   );
@@ -415,7 +419,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
         section={section}
         library={local && { open: tab, onOpen: setTab }}
         training
-        counts={{ women: jobs.filter((job) => job.woman && isPending(job.status)).length, image: pending("image"), editing: pending("editing"), video: pending("video"), audio: pending("audio"), queue: jobs.filter((job) => isPending(job.status)).length, downloads: local?.downloads.filter(isActive).length }}
+        counts={{ mixer: jobs.filter((job) => job.settings?.mixer && isPending(job.status)).length, women: jobs.filter((job) => job.woman && isPending(job.status)).length, image: pending("image"), editing: pending("editing"), video: pending("video"), audio: pending("audio"), queue: jobs.filter((job) => isPending(job.status)).length, downloads: local?.downloads.filter(isActive).length }}
         onSettings={() => setSettingsOpen(true)}
       />
 
@@ -467,12 +471,19 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
             onConfirm={setConfirmation}
           />
         )}
+        {section === "mixer" && (local ? (
+          <LoraMixer
+            local={local} catalog={catalog} pictures={pictures} jobs={jobs} busy={busy !== null} recent={recent}
+            onGenerate={(next) => make(next, 1)} onCancel={cancel} onEdit={(job) => editPicture(job, 0)} onDelete={askToDelete} onConfirm={setConfirmation}
+          />
+        ) : <p className="rounded-2xl bg-wash p-6 leading-relaxed">The LoRA Mixer makes its pictures with Local AI, which is part of the desktop app and of the Docker version.</p>)}
         {section === "photos" && <PhotosStudio opened={routed} loras={local?.loras ?? []} inBrowser={inBrowser} onReference={(url) => editFrom(url)} onDataset={showDataset} onConfirm={setConfirmation} />}
-        {section === "history" && <History jobs={jobs} total={total} selectedId={null} title="History" empty="Everything you make is kept here, on this computer." onOpen={open} onShowMore={showMore} />}
+        {section === "history" && <History jobs={jobs} total={total} selectedId={null} title="History" empty="Everything you make is kept here, on this computer." onOpen={open} onShowMore={showMore} onMixer={local ? (job) => openInMixer({ job: job.id }) : null} />}
         {making && (
           <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-2xl font-semibold">{SECTION_LABEL[making]}</h2>
+              {making === "image" && local && !cloud && <button type="button" className="btn ml-auto" onClick={() => openInMixer({ loras: (input.settings?.loras ?? []).map(({ sha256, strength }) => ({ sha256, strength })) })}>Open in LoRA Mixer</button>}
               {(making === "image" || (making === "editing" && local)) && (
                 <div role="group" aria-label="Where to make it" className="flex">
                   {[false, true].map((each) => (
@@ -542,6 +553,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
                   onRetry={retry}
                   onOpenFolder={local && !inBrowser ? openImages : null}
                   onEdit={local ? editPicture : null}
+                  onMixer={local ? (job) => openInMixer({ job: job.id }) : null}
                   empty={EMPTY[making]}
                 />
               </div>
@@ -554,6 +566,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
               empty={making === "video" || making === "audio" ? "What you make is kept here, on this computer." : undefined}
               onOpen={open}
               onShowMore={showMore}
+              onMixer={local ? (job) => openInMixer({ job: job.id }) : null}
             />
           </>
         )}

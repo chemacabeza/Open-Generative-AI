@@ -49,6 +49,16 @@ class Faces:
         return sorted(faces, key=lambda face: -face[0][2] * face[0][3])
 
 
+def find(request):
+    """Every face in each picture, as left, top, width and height in pixels. Changes nothing."""
+    faces = Faces()
+    pictures = []
+    for name in request["files"]:
+        with Image.open(name) as opened:
+            pictures.append([box for box, _ in faces.find(opened.convert("RGB"))])
+    return {"pictures": pictures}
+
+
 def look(request):
     """What each picture is worth as a portrait: its face, how sharp and how bright it is. Changes nothing."""
     faces = Faces()
@@ -343,5 +353,5 @@ def evaluate(request):
 
 
 if __name__ == "__main__":
-    work = {"look": look, "prepare": prepare, "describe": describe, "evaluate": evaluate}[sys.argv[1]]
+    work = {"faces": find, "look": look, "prepare": prepare, "describe": describe, "evaluate": evaluate}[sys.argv[1]]
     print("ANSWER " + json.dumps(work(json.load(sys.stdin))), flush=True)

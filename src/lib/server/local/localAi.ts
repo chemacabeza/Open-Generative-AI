@@ -175,6 +175,7 @@ export class LocalAi {
   /** Checks a local request against what is really here, and names its adapters. */
   prepare(input: JobInput): JobInput {
     if (LORA_TAG.test(input.prompt)) throw new ModelError(LORA_TAG_PROBLEM);
+    if (input.settings?.people?.some(({ prompt, face }) => LORA_TAG.test(prompt) || LORA_TAG.test(face))) throw new ModelError(LORA_TAG_PROBLEM);
     if (input.settings?.edit) this.checkEdit(input);
     const loras = input.settings?.loras;
     if (!input.settings || !loras) return input;

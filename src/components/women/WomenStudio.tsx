@@ -10,7 +10,7 @@ import { FIELD } from "../library/shared";
 import type { PreviewLibrary } from "../library/usePreviews";
 import { Dialog } from "../photos/dialogs";
 import { minutes } from "../training/shared";
-import { takeLook, wearLook } from "../useRoute";
+import { openInMixer, takeLook, wearLook } from "../useRoute";
 import { AddWoman } from "./AddWoman";
 import { Advanced } from "./Advanced";
 import { EditWoman } from "./EditWoman";
@@ -240,6 +240,7 @@ export function WomenStudio(props: Props) {
                       <button type="button" className={button} onClick={() => void act("cover", { id: woman.id, job: job.id })}>Use as cover</button>
                     </>
                   )}
+                  <button type="button" className={button} onClick={() => openInMixer(job?.status === "completed" ? { job: job.id } : { woman: woman.id })}>Open in LoRA Mixer</button>
                   <button type="button" className={button} onClick={props.onOpenFolder ?? (() => setOpen({ kind: "folder" }))}>Open Image Folder</button>
                   {job && !isPending(job.status) && <button type="button" className="btn btn-risk rounded-xl" onClick={() => props.onDelete(job)}>Delete</button>}
                 </div>

@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { JobInput } from "@/lib/jobs";
 import type { LocalModel } from "@/lib/models";
-import { openDb, type Db } from "@/lib/server/db";
+import { openDb, SCHEMA_VERSION, type Db } from "@/lib/server/db";
 import { JobService } from "@/lib/server/jobService";
 import { LocalAi } from "@/lib/server/local/localAi";
 import { encodePng } from "@/lib/server/png";
@@ -135,7 +135,7 @@ describe("the database", () => {
 
       // As version 5 left it, with an entry, a preset and an album.
       const old = openDb(path.join(root, "old"));
-      old.exec("DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; PRAGMA user_version = 5;");
+      old.exec("DROP TABLE combinations; DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; PRAGMA user_version = 5;");
       old.prepare("INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, created_at, image_file, settings) VALUES ('a', 'h', 'local', 'm', 'old one', '2:3', 'completed', 1, 1, 'a.png', '{\"steps\":20}')").run();
       old.prepare("INSERT INTO presets (id, kind, name, value, created_at) VALUES ('p', 'image', 'mine', '{}', 1)").run();
       old.prepare("INSERT INTO photo_albums (id, url, added_at) VALUES ('x', 'https://photos.example/x', 1)").run();
@@ -143,7 +143,7 @@ describe("the database", () => {
       old.close();
       for (let time = 0; time < 3; time++) {
         const db = openDb(path.join(root, "old"));
-        expect(db.pragma("user_version", { simple: true })).toBe(10);
+        expect(db.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
         expect(columns(db)).toEqual(wanted);
         expect(db.prepare("SELECT * FROM jobs").all()).toEqual([{ ...before, woman: null, look: null, reference: null }]);
         expect(db.prepare("SELECT (SELECT count(*) FROM presets) + (SELECT count(*) FROM photo_albums) AS n").get()).toEqual({ n: 2 });

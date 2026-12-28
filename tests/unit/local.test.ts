@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { chmodSync, existsSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { copyFormats, relativePath, sortLoras } from "../../src/lib/loraList";
@@ -22,6 +23,7 @@ import { encodePng } from "../../src/lib/server/png";
 import { ImageStorage } from "../../src/lib/server/storage";
 import { parseCreateRequest } from "../../src/lib/server/validation";
 import { fakeCheckpoint, TENSORS } from "../support/fakeCheckpoint";
+import { fakeEngine } from "../support/fakeEngine";
 import { fakeLora, LORA } from "../support/fakeLora";
 
 let root: string;
@@ -338,6 +340,64 @@ esac`,
     expect(existsSync(path.join(root, "hacked"))).toBe(false);
   });
 
+  describe("several people in one picture", () => {
+    const people = ["ana", "eva"].map((name) => ({ name, sha256: "" }));
+    let input: Parameters<JobService["create"]>[1];
+    const calls = () => (existsSync(path.join(root, "several/calls")) ? readFileSync(path.join(root, "several/calls"), "utf8").trim().split("\n") : []);
+    beforeEach(async () => {
+      engine.close();
+      engine = new LocalEngine(fakeEngine(path.join(root, "several")), registry, hashes, loras);
+      jobs = service();
+      model = registry.add(fakeCheckpoint(path.join(root, "xl.safetensors"), TENSORS.sdxl)).id;
+      const files = ["ana", "eva", "film"].map((name) => ({ path: fakeLora(path.join(root, `${name}.safetensors`), name), size: 1, family: "sdxl", kind: "LoRA" }) as const);
+      await loras.update(files);
+      const applied: AppliedLora[] = files.map(({ path: file }) => ({ sha256: createHash("sha256").update(readFileSync(file)).digest("hex"), name: path.basename(file, ".safetensors"), strength: 0.7, modelId: null, versionId: null, versionName: null }));
+      people.forEach((each, at) => (each.sha256 = applied[at].sha256));
+      input = { mode: "local", model, prompt: "scene of two", aspectRatio: "3:2", settings: { ...DEFAULT_LOCAL_SETTINGS, seed: 5, loras: applied, people: people.map(({ name, sha256 }) => ({ lora: sha256, name, prompt: `${name} whole`, face: `${name} close`, extras: [] })) } };
+    });
+    const make = async () => void (await jobs.create(uuid(1), input, "xl").submission);
+    const box = (left: number) => ({ left, top: 150, width: 120, height: 150 });
+
+    it("paints the scene without anybody's LoRA, and then each one with only her own", async () => {
+      engine.faces = async () => [box(850), box(250)];
+      await make();
+      await until(1, "completed");
+      expect(jobs.get(uuid(1))).toMatchObject({ width: 1216, height: 832 });
+      const all = calls();
+      expect(all.map((call) => /\|-p\|(\w+ \w+)/.exec(call)![1])).toEqual(["scene of", "ana whole", "eva whole", "ana close", "eva close"]);
+      expect(all.map((call) => call.match(/<lora:/g)!.length)).toEqual([1, 2, 2, 2, 2]); // the style is for everybody
+      expect(all.map((call) => /\|-W\|(\d+)\|-H\|(\d+)/.exec(call)!.slice(1).join("x"))).toEqual(["1216x832", "832x1216", "832x1216", "1024x1024", "1024x1024"]);
+      expect(all.map((call) => call.includes("|-i|"))).toEqual([false, true, true, true, true]);
+      expect(readdirSync(path.join(root, "several")).some((name) => name.startsWith("part"))).toBe(false);
+    });
+
+    it("tries the scene again when it shows someone too many, and says so when that never helps", async () => {
+      const answers = [[box(250)], [box(250), box(850)]];
+      engine.faces = async () => answers.shift() ?? [];
+      await make();
+      await until(1, "completed");
+      expect(calls()).toHaveLength(6);
+      expect(new Set(calls().slice(0, 2).map((call) => /--seed\|(\d+)/.exec(call)![1])).size).toBe(2);
+      await jobs.create(uuid(2), input, "xl").submission;
+      await until(2, "failed");
+      expect(jobs.get(uuid(2))!.message).toMatch(/never showed exactly 2 faces/);
+      expect(calls()).toHaveLength(9);
+    });
+
+    it("works without a face detector, and stops between passes", async () => {
+      await make();
+      await until(1, "completed");
+      expect(calls()).toHaveLength(5);
+      await jobs.create(uuid(2), input, "xl").submission;
+      await vi.waitFor(() => expect(calls().length).toBeGreaterThan(5), 3000);
+      await jobs.cancel(uuid(2));
+      const now = calls().length;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(calls().length).toBe(now);
+      expect(now).toBeLessThan(10);
+    });
+  });
+
   it("goes on saying that it reads files while a second folder waits for the first", async () => {
     const scanned = (name: string) => ({ path: fakeLora(path.join(root, `${name}.safetensors`), name), size: 1, family: "sdxl", kind: "LoRA" }) as const;
     const [one, two] = [scanned("one"), scanned("two")];
@@ -494,7 +554,7 @@ esac`,
 
 it("brings an older library up to date without losing anything", () => {
   const db = openDb(root);
-  db.exec("DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; ALTER TABLE jobs DROP COLUMN settings; ALTER TABLE jobs DROP COLUMN model_name; ALTER TABLE jobs DROP COLUMN device; ALTER TABLE jobs DROP COLUMN provenance; ALTER TABLE jobs DROP COLUMN cloud; ALTER TABLE jobs DROP COLUMN media; ALTER TABLE jobs DROP COLUMN extra_files; DROP TABLE presets; PRAGMA user_version = 1;");
+  db.exec("DROP TABLE combinations; DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; ALTER TABLE jobs DROP COLUMN settings; ALTER TABLE jobs DROP COLUMN model_name; ALTER TABLE jobs DROP COLUMN device; ALTER TABLE jobs DROP COLUMN provenance; ALTER TABLE jobs DROP COLUMN cloud; ALTER TABLE jobs DROP COLUMN media; ALTER TABLE jobs DROP COLUMN extra_files; DROP TABLE presets; PRAGMA user_version = 1;");
   db.prepare("INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, created_at) VALUES (?, 'h', 'demo', 'demo-print', 'old', '1:1', 'failed', 1, 1)").run(uuid(1));
   db.close();
   const upgraded = openDb(root);

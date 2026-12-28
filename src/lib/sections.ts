@@ -2,12 +2,13 @@ import type { CloudKind } from "./cloud/tools";
 import type { JobInput, JobView } from "./jobs";
 import type { Tab } from "@/components/library/ModelLibrary";
 
-export type Section = "dashboard" | "women" | "image" | "editing" | "video" | "audio" | "training" | "photos" | "queue" | "history";
+export type Section = "dashboard" | "women" | "mixer" | "image" | "editing" | "video" | "audio" | "training" | "photos" | "queue" | "history";
 export type Making = "image" | "editing" | "video" | "audio";
 
 export const SECTION_LABEL: Record<Section, string> = {
   dashboard: "Dashboard",
   women: "Women Studio",
+  mixer: "LoRA Mixer",
   image: "Image Generation",
   editing: "Image Editing",
   video: "Video Generation",

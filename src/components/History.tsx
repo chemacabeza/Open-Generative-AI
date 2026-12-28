@@ -1,4 +1,4 @@
-import { isPending, type JobView } from "@/lib/jobs";
+import { inMixer, isPending, type JobView } from "@/lib/jobs";
 import { Thumbnail } from "./Result";
 import { CreatedAt, ModeBadge, modelLabel, STATUS_LABEL } from "./JobDetails";
 
@@ -8,11 +8,13 @@ interface Props {
   selectedId: string | null;
   onOpen: (job: JobView) => void;
   onShowMore: () => void;
+  /** Opens the LoRAs and settings of a picture in the LoRA Mixer. */
+  onMixer?: ((job: JobView) => void) | null;
   title?: string;
   empty?: string;
 }
 
-export function History({ jobs, total, selectedId, onOpen, onShowMore, title = "Recent images", empty = "Images you make are kept here, on this computer." }: Props) {
+export function History({ jobs, total, selectedId, onOpen, onShowMore, onMixer, title = "Recent images", empty = "Images you make are kept here, on this computer." }: Props) {
   return (
     <section aria-labelledby="history" className="mt-10">
       <h2 id="history" className="font-display text-2xl font-semibold">
@@ -52,6 +54,7 @@ export function History({ jobs, total, selectedId, onOpen, onShowMore, title = "
                   </span>
                 </span>
               </button>
+              {onMixer && inMixer(job) && <button type="button" className="mt-1 min-h-8 text-xs font-medium text-cobalt underline underline-offset-4" onClick={() => onMixer(job)}>Open in LoRA Mixer</button>}
             </li>
           ))}
         </ul>

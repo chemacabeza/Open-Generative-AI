@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -168,6 +168,19 @@ export function openDb(dataDir: string): Db {
     if (version < 10) db.exec(`
       CREATE TABLE picture_quality (sha256 TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL);
       ALTER TABLE photo_datasets ADD COLUMN album TEXT;
+    `);
+    // Version 11 added the LoRA Mixer's saved combinations. Only a new table.
+    if (version < 11) db.exec(`
+      CREATE TABLE combinations (
+        id           TEXT PRIMARY KEY,
+        name         TEXT NOT NULL,
+        mix          TEXT NOT NULL,      -- every choice, with the exact LoRA files and strengths
+        about        TEXT NOT NULL,      -- prompt, negative prompt, model and names, as they were
+        job          TEXT,               -- the picture that shows it
+        favorite     INTEGER NOT NULL DEFAULT 0,
+        created_at   INTEGER NOT NULL,
+        updated_at   INTEGER NOT NULL
+      );
     `);
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }).immediate();
