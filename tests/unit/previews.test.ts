@@ -187,6 +187,17 @@ it("gives two people different covers when one photograph was published for both
   expect(model(13).cover?.id).toBe(701);
 });
 
+it("recognizes that photograph when it was stored anew for the second person", async () => {
+  civitai.models[1].versions[0].images = [{ id: 601, bytes: png(7) }, { id: 602, bytes: png(5) }];
+  civitai.models[2].versions[0].images = [{ id: 701, bytes: png(8) }, { id: 702, bytes: png(6) }];
+  await previews.close();
+  const same = [png(7), png(8)].map((bytes) => createHash("sha256").update(bytes).digest("hex"));
+  previews = new Previews({ db, trained: () => trained, folder: folder(), data: path.join(root, "data"), loras: () => loras, civitai: civitai.url, now: () => clock, best: ([first]) => first ?? null, print: (sha256) => (same.includes(sha256) ? "a1" : null) });
+  previews.sync("maker");
+  await idle();
+  expect([model(12).cover?.id, model(13).cover?.id]).toEqual([602, 702]);
+});
+
 it("synchronizes once a day by itself, and lets only one copy of the app write", async () => {
   previews.tick();
   expect(previews.view().task).toBeNull(); // nobody chose a creator

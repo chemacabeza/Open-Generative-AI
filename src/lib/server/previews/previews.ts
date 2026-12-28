@@ -86,6 +86,8 @@ interface Options {
   civitai?: string;
   /** The best portrait among photographs, by content, or null while that isn't known. */
   best?: (images: readonly string[]) => string | null;
+  /** The same for the same photograph, however it was stored. Null while that isn't known. */
+  print?: (sha256: string) => string | null;
   now?: () => number;
 }
 
@@ -206,8 +208,10 @@ export class Previews {
     if (!this.options.best || saved.cover !== null) return undefined;
     const byContent = new Map(here.filter(({ sameAs }) => sameAs === null).map((image) => [image.sha256!, image]));
     // A photograph that was published for two people doesn't tell them apart, so it is the last choice.
-    const others = new Set([...this.all().values()].flatMap((each) => (each.modelId === saved.modelId ? [] : each.images.map(({ sha256 }) => sha256))));
-    const best = this.options.best([...byContent.keys()].filter((sha256) => !others.has(sha256))) ?? this.options.best([...byContent.keys()]);
+    // Civitai stores it anew for each page, so its content differs and only its looks are the same.
+    const marks = (sha256: string | null) => (sha256 ? [sha256, this.options.print?.(sha256) ?? sha256] : []);
+    const others = new Set([...this.all().values()].flatMap((each) => (each.modelId === saved.modelId ? [] : each.images.flatMap(({ sha256 }) => marks(sha256)))));
+    const best = this.options.best([...byContent.keys()].filter((sha256) => !marks(sha256).some((mark) => others.has(mark)))) ?? this.options.best([...byContent.keys()]);
     return best === null ? undefined : byContent.get(best);
   }
 

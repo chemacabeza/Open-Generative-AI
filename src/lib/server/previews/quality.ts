@@ -49,6 +49,12 @@ export class Qualities {
     return quality ? { ...judge(quality, this.words().get(sha256)), faces: quality.faces, print: quality.print } : null;
   }
 
+  /** Looks the same for the same photograph. A picture that can't be read has none. */
+  print(sha256: string): string | null {
+    const print = this.all().get(sha256)?.print;
+    return print && !/^0+$/.test(print) ? print : null;
+  }
+
   /** The best portrait among them, or null while no face is known in any. */
   best(images: readonly string[]): string | null {
     let best: { sha256: string; score: number } | null = null;

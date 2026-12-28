@@ -89,6 +89,7 @@ function start(): Runtime {
     loras: () => local?.loras.list() ?? [],
     civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
     best: (images) => qualities.best(images),
+    print: (sha256) => qualities.print(sha256),
   });
   const qualities: Qualities = new Qualities({
     db,
