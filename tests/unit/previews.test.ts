@@ -174,6 +174,19 @@ it("changes the cover without copying it, and keeps that choice", async () => {
   expect(model(11).cover?.id).toBe(502);
 });
 
+it("gives two people different covers when one photograph was published for both", async () => {
+  const both = png(9);
+  civitai.models[1].versions[0].images = [{ id: 601, bytes: both }, { id: 602, bytes: png(5) }];
+  civitai.models[2].versions[0].images = [{ id: 701, bytes: both }, { id: 702, bytes: png(6) }];
+  await previews.close();
+  previews = new Previews({ db, trained: () => trained, folder: folder(), data: path.join(root, "data"), loras: () => loras, civitai: civitai.url, now: () => clock, best: ([first]) => first ?? null });
+  previews.sync("maker");
+  await idle();
+  expect([model(12).cover?.id, model(13).cover?.id]).toEqual([602, 702]);
+  previews.setCover(13, 701); // the user may still choose it
+  expect(model(13).cover?.id).toBe(701);
+});
+
 it("synchronizes once a day by itself, and lets only one copy of the app write", async () => {
   previews.tick();
   expect(previews.view().task).toBeNull(); // nobody chose a creator

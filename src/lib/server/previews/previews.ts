@@ -205,7 +205,9 @@ export class Previews {
   private bestOf(name: string, saved: Saved, here: SavedImage[]): SavedImage | undefined {
     if (!this.options.best || saved.cover !== null) return undefined;
     const byContent = new Map(here.filter(({ sameAs }) => sameAs === null).map((image) => [image.sha256!, image]));
-    const best = this.options.best([...byContent.keys()]);
+    // A photograph that was published for two people doesn't tell them apart, so it is the last choice.
+    const others = new Set([...this.all().values()].flatMap((each) => (each.modelId === saved.modelId ? [] : each.images.map(({ sha256 }) => sha256))));
+    const best = this.options.best([...byContent.keys()].filter((sha256) => !others.has(sha256))) ?? this.options.best([...byContent.keys()]);
     return best === null ? undefined : byContent.get(best);
   }
 
