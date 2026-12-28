@@ -15,12 +15,16 @@ async function smaller(file: string, side: number): Promise<Buffer> {
 
 /** Nobody answers, so the picture isn't to blame and isn't counted as failed. */
 export class VisionGone extends KnownError {}
+/** The graphics card has too little memory left. The picture isn't to blame, and the processor can read it. */
+export class VisionFull extends Error {}
 /** The request was given up on purpose. */
 export class VisionStopped extends Error {}
 
 interface Tag {
   name: string;
   size: number;
+  /** How much of it is on the graphics card, once it is loaded. */
+  size_vram?: number;
   remote_host?: string;
   remote_model?: string;
 }
@@ -30,6 +34,11 @@ const CONTEXT = 4096;
 const SIDE = 768;
 /** The graphics card has time for small things such as earrings. */
 const LARGE_SIDE = 1152;
+/** Models that come with a small helper load it as well. On a card with 16 GB, there is no room for both. */
+const ON_CARD = { draft_num_predict: 0 };
+/** Below this share on the graphics card, a model works at the pace of the processor. */
+const MOSTLY = 0.8;
+const FULL = /out of memory|cudamalloc|failed to allocate|resource limitations|unable to allocate/i;
 
 /**
  * A vision model that runs in Ollama on this computer. Pictures never leave it: models that Ollama would pass on to
@@ -87,6 +96,13 @@ export class Vision {
     return null;
   }
 
+  /** Ollama leaves a model where it is, even if the processor was only meant for the last picture. */
+  private async move(model: string) {
+    const { models } = await this.ask<{ models?: Tag[] }>("GET", "/api/ps");
+    const here = models?.find(({ name }) => name === model);
+    if (here && (here.size_vram ?? 0) < here.size * MOSTLY) await this.unload(model);
+  }
+
   /** Whether a model is in memory already. */
   async loaded(model: string): Promise<boolean> {
     const { models } = await this.ask<{ models?: Tag[] }>("GET", "/api/ps");
@@ -94,12 +110,16 @@ export class Vision {
   }
 
   async look(file: string, model: string, { gpu, threads, signal, again = 0 }: { gpu: boolean; threads: number; signal: AbortSignal; /** Earlier tries that gave nothing. The same question would only get the same answer. */ again?: number }): Promise<Analysis> {
+    if (gpu) await this.move(model);
     const image = (await smaller(file, gpu ? LARGE_SIDE : SIDE)).toString("base64");
     const answer = await this.ask<{ message?: { content?: string } }>("POST", "/api/chat", {
       model, stream: false, think: false, format: SCHEMA, keep_alive: "3m",
-      options: { temperature: again > 0 ? 0.4 : 0, seed: again, num_ctx: CONTEXT, num_predict: 700, ...(gpu ? {} : { num_gpu: 0, num_thread: threads }) },
+      options: { temperature: again > 0 ? 0.4 : 0, seed: again, num_ctx: CONTEXT, num_predict: 700, ...(gpu ? ON_CARD : { num_gpu: 0, num_thread: threads }) },
       messages: [{ role: "user", content: QUESTION, images: [image] }],
-    }, signal, PATIENCE_MS);
+    }, signal, PATIENCE_MS).catch((error: unknown) => {
+      if (gpu && error instanceof Error && FULL.test(error.message)) throw new VisionFull();
+      throw error;
+    });
     let said: unknown = null;
     try {
       said = JSON.parse(answer.message?.content ?? "");

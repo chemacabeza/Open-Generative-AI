@@ -287,8 +287,25 @@ export interface WomanLora {
   strength: number;
   /** Where the strength comes from. */
   why: string;
-  /** Only words from the training, the file or its page. Never guessed. */
+  /** Words from the training, the file or its page, never guessed. Then the color of her hair, if it is known. */
   words: string[];
+  /** "red hair", as most of her photographs show it. A LoRA alone can lose it in a long prompt. */
+  hair?: string | null;
+}
+
+/** The words that the LoRA itself was made for. */
+export const triggersOf = ({ words, hair }: Pick<WomanLora, "words" | "hair">) => words.filter((word) => word !== hair);
+
+const HAIR: [family: string, pattern: RegExp][] = [["red", /\b(?:red|auburn|copper\w*|ginger|strawberry)\b|reddish/i], ["blonde", /blond|golden|platinum/i], ["dark brown", /dark (?:chocolate )?brown|deep brown|brunette/i], ["black", /black|raven/i], ["brown", /brown|chestnut|caramel/i], ["gray", /gr[ae]y|silver|white/i]];
+const FEWEST = 3;
+/** The color that most of her photographs agree on. Null while there are too few of them, or no agreement. */
+export function hairOf(colors: readonly string[]): string | null {
+  const families = colors.flatMap((color) => HAIR.find(([, pattern]) => pattern.test(color))?.[0] ?? []);
+  const share = (...names: string[]) => families.filter((family) => names.includes(family)).length / families.length;
+  if (families.length < FEWEST) return null;
+  const one = HAIR.map(([family]) => family).find((family) => share(family) >= 0.6);
+  if (one) return `${one} hair`;
+  return share("dark brown", "black") >= 0.6 ? "dark hair" : share("dark brown", "brown") >= 0.6 ? "brown hair" : null;
 }
 
 export interface WomanPrefs {

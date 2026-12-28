@@ -103,9 +103,9 @@ function start(): Runtime {
   const trainingTimer = setInterval(() => void training.tick(), 1000);
   trainingTimer.unref();
 
-  const women = local && new Women({ db, local, previews, training, jobs, images: process.env.AZULEJO_IMAGES_FOLDER || path.join(dataDir, "images"), handover: path.join(dataDir, "women.json") });
+  const women: Women | null = local && new Women({ db, local, previews, training, jobs, images: process.env.AZULEJO_IMAGES_FOLDER || path.join(dataDir, "images"), handover: path.join(dataDir, "women.json"), hair: () => prompts?.hair() ?? new Map() });
   const separate = process.env.AZULEJO_REQUIRE_GPU === "separate"; // the main studio decides what the graphics card does
-  const prompts = women && new Prompts({
+  const prompts: Prompts | null = women && new Prompts({
     db,
     previews,
     women: () => women.view().women,

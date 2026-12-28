@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { LocalModel } from "@/lib/models";
-import { configure, type Woman, type WomanPrefs } from "@/lib/women";
+import { configure, triggersOf, type Woman, type WomanPrefs } from "@/lib/women";
 import { CoverButton } from "../library/CoverButton";
 import { FIELD } from "../library/shared";
 import type { PreviewLibrary } from "../library/usePreviews";
@@ -56,7 +56,7 @@ export function EditWoman({ woman, prefs, models, pictures, actFor, onPrefs, onG
                   {prefs.strength !== null && <button type="button" className="shrink-0 text-cobalt underline underline-offset-4" onClick={() => onPrefs({ strength: null })}>Automatic</button>}
                 </span>
               </label>
-              <p className="text-sm break-all text-soft">File: {setup.lora.name}. {setup.lora.words.length > 0 ? `Trigger words: ${setup.lora.words.join(", ")}.` : "It has no published trigger words."}</p>
+              <p className="text-sm break-all text-soft">File: {setup.lora.name}. {triggersOf(setup.lora).length > 0 ? `Trigger words: ${triggersOf(setup.lora).join(", ")}.` : "It has no published trigger words."}{setup.lora.hair ? ` From her photographs: ${setup.lora.hair}.` : ""}</p>
             </>
           )}
           {(problem ?? woman.problem) && <p role="alert" className="rounded-xl bg-clay-wash px-3 py-2 text-sm">{problem ?? woman.problem}</p>}

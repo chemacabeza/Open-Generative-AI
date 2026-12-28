@@ -14,7 +14,7 @@ import { ImageStorage } from "@/lib/server/storage";
 import type { Trained } from "@/lib/server/training/training";
 import { parseCreateRequest, WOMAN } from "@/lib/server/validation";
 import { testedStrength, Women } from "@/lib/server/women/women";
-import { AUTO_LOOK, change, CHOICES, configure, DEFAULT_NEGATIVE, joinParts, NEW_PREFS, promptParts, randomLocation, randomOutfit, randomStyle, readPrefs, requestFor, STYLES, surprise, type Choice, type Look, type StyleId, type WomanLora } from "@/lib/women";
+import { AUTO_LOOK, change, CHOICES, configure, DEFAULT_NEGATIVE, hairOf, joinParts, NEW_PREFS, promptParts, randomLocation, randomOutfit, randomStyle, readPrefs, requestFor, STYLES, surprise, triggersOf, type Choice, type Look, type StyleId, type WomanLora } from "@/lib/women";
 import { fakeCheckpoint, TENSORS } from "../support/fakeCheckpoint";
 import { fakeLora, LORA } from "../support/fakeLora";
 import { FakeCivitai } from "../support/fakeRemote";
@@ -109,6 +109,15 @@ describe("the settings", () => {
     expect(testedStrength([{ strength: 0.7, likeness: 0.5 }, { strength: 1, likeness: 0.7 }]).strength).toBe(1);
     expect(testedStrength([]).strength).toBe(0.7);
   });
+
+  it("knows the color of her hair only when most of her photographs agree", () => {
+    expect(hairOf(["red", "auburn", "red-orange", "copper"])).toBe("red hair");
+    expect(hairOf(["brown", "dark brown", "medium brown", "light brown", "blonde"])).toBe("brown hair");
+    expect(hairOf(["dark brown", "black", "dark brown", "black"])).toBe("dark hair");
+    expect(hairOf(["platinum blonde", "golden blonde", "light"])).toBeNull();
+    expect(hairOf(["red", "blonde", "black", "gray"])).toBeNull();
+    expect(hairOf([])).toBeNull();
+  });
 });
 
 describe("the database", () => {
@@ -160,7 +169,8 @@ describe("the women", () => {
   const at = (name: string) => women.view().women.find((each) => each.name === name)!;
   const picture = (id: number) => ({ id, bytes: encodePng(90, 120, new Uint8Array(90 * 120 * 3).fill(id % 200)) });
   const fictional = (rest: string) => `<p>A completely fictional character, portrayed as a woman from Spain and depicted as being ${rest}.</p>`;
-  const start = () => (women = new Women({ db, local, previews, training: { trained: () => trained, progress: () => null }, jobs, images: null }));
+  const hair = new Map<number, string>();
+  const start = () => (women = new Women({ db, local, previews, training: { trained: () => trained, progress: () => null }, jobs, images: null, hair: () => hair }));
   const look = async () => {
     local.look();
     await local.loras.settled();
@@ -182,6 +192,7 @@ describe("the women", () => {
     for (const each of ["engine", "loras", "home"]) mkdirSync(path.join(root, each));
     writeFileSync(path.join(root, "engine/sd-cli"), "#!/bin/sh\nprintf 'CPU\\tTest CPU\\n'\n", { mode: 0o755 });
     trained = [];
+    hair.clear();
     civitai = await new FakeCivitai().start();
     const file = (name: string) => readFileSync(fakeLora(drive(`${name}.safetensors`), name));
     const model = (id: number, name: string, description: string, bytes: Buffer, more = {}) => ({ id, name, description, versions: [{ id: id * 10, name: "V1", files: [{ id: id * 100, bytes }], images: [picture(id * 1000)], ...more }] });
@@ -233,6 +244,12 @@ describe("the women", () => {
     expect(at("Sofia").loras.map(({ origin }) => origin)).toEqual(["published", "trained"]); // not tested yet
     trained[0] = { ...base, good: true, tested: [{ strength: 0.7, likeness: 0.79 }] };
     expect(at("Sofia").loras[0]).toMatchObject({ origin: "trained", words: ["sofiaazl woman"], strength: 0.7, why: expect.stringContaining("0.79") });
+    // The color of her hair goes into the prompt, but isn't passed off as a trigger word.
+    hair.set(11, "red hair");
+    const [red] = at("Sofia").loras;
+    expect([red.words, triggersOf(red)]).toEqual([["sofiaazl woman", "red hair"], ["sofiaazl woman"]]);
+    expect(configure(at("Sofia"), NEW_PREFS, local.registry.list())!.prompt).toMatch(/^sofiaazl woman, red hair, A photorealistic/);
+    hair.clear();
     // A training of the user's own pictures is offered, and only added when they say so.
     expect(at("Vera")).toBeUndefined();
     expect(women.view().candidates.find(({ sha256 }) => sha256 === other)).toMatchObject({ name: "Vera", trained: true, words: ["veraazl woman"] });

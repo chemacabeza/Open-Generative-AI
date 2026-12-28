@@ -1,5 +1,5 @@
 import { FAMILY_LABEL, LOCAL_LIMITS, MAX_PROMPT_LENGTH, PRESETS, sizesFor, type LocalModel } from "@/lib/models";
-import { QUALITIES, type Quality, type Setup, type Woman, type WomanPrefs } from "@/lib/women";
+import { QUALITIES, triggersOf, type Quality, type Setup, type Woman, type WomanPrefs } from "@/lib/women";
 import { LocalStatus } from "../LocalStatus";
 import { FIELD } from "../library/shared";
 
@@ -19,7 +19,7 @@ export function Advanced({ woman, prefs, setup, device, working, onChange }: { w
       }} />
     </label>
   );
-  const lost = prefs.prompt !== null && lora.words.some((word) => !prefs.prompt!.includes(word));
+  const lost = prefs.prompt !== null && triggersOf(lora).some((word) => !prefs.prompt!.includes(word));
   return (
     <details className="rounded-2xl border border-line bg-card p-4">
       <summary className="cursor-pointer font-semibold">Advanced Settings</summary>
@@ -40,7 +40,7 @@ export function Advanced({ woman, prefs, setup, device, working, onChange }: { w
             <button type="button" className="font-medium text-cobalt underline underline-offset-4" onClick={() => onChange({ prompt: `${lora.words.join(", ")}, ${prefs.prompt}` })}>Add “{lora.words.join(", ")}”</button>
           </p>
         )}
-        <p className="-mt-2 text-sm text-soft">{lora.words.length > 0 ? `Trigger words: ${lora.words.join(", ")}` : "No trigger words are published for this LoRA, so none are used."}</p>
+        <p className="-mt-2 text-sm text-soft">{triggersOf(lora).length > 0 ? `Trigger words: ${triggersOf(lora).join(", ")}` : "No trigger words are published for this LoRA, so none are used."}{lora.hair ? `. From her photographs: ${lora.hair}` : ""}</p>
         {setup.negative && (
           <label className="text-sm font-semibold">
             Things to avoid

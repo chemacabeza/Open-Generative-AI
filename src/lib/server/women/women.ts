@@ -43,6 +43,8 @@ interface Options {
   images: string | null;
   /** A file with what a separate copy of the studio knew, for the first start after it. */
   handover?: string;
+  /** What color most photographs show, by the number of her page on Civitai. */
+  hair?: () => ReadonlyMap<number, string>;
   now?: () => number;
 }
 
@@ -132,12 +134,13 @@ export class Women {
     for (const { id, loras, hidden } of rows.values()) if (loras && !hidden && !found.has(id)) found.set(id, []); // her file isn't here, or not yet
 
     const counts = jobs.perWoman();
+    const colors = this.options.hair?.();
     const women = [...found].map(([id, mine]): Woman & { order: number } => {
       const row = rows.get(id);
       const model = [...mine.map(({ sha256 }) => pictures.matches[sha256]?.model ?? trained.get(sha256)?.modelId), Number(/^civitai-(\d+)$/.exec(id)?.[1])].find((each) => each) ?? null;
       const person = model === null ? undefined : people.get(model);
       const published = model === null ? undefined : pictures.models.find((each) => each.id === model);
-      const loras = mine.map((file) => this.describe(file, pictures, trained.get(file.sha256), published?.strength ?? null, row)).sort((a, b) => a.order - b.order);
+      const loras = mine.map((file) => this.describe(file, pictures, trained.get(file.sha256), published?.strength ?? null, row, (model !== null && colors?.get(model)) || null)).sort((a, b) => a.order - b.order);
       const usable = loras.some((lora) => modelsForLora(models, lora).length > 0);
       return {
         id,
@@ -182,10 +185,11 @@ export class Women {
     return published?.length ? published : file.words;
   }
 
-  private describe(file: LocalLora, pictures: PreviewState, training: Trained | undefined, recommended: number | null, row: Row | undefined): WomanLora & { order: number } {
+  private describe(file: LocalLora, pictures: PreviewState, training: Trained | undefined, recommended: number | null, row: Row | undefined, hair: string | null): WomanLora & { order: number } {
     const typed = list(row?.loras ?? null).includes(file.sha256) ? list(row?.words ?? null) : [];
     const known = this.wordsFor(file, pictures, training);
-    const base = { sha256: file.sha256, name: file.name, family: file.family, words: known.length > 0 ? known : typed };
+    const triggers = known.length > 0 ? known : typed;
+    const base = { sha256: file.sha256, name: file.name, family: file.family, hair, words: hair && !triggers.some((word) => /\bhair\b/i.test(word)) ? [...triggers, hair] : triggers };
     if (training) return { ...base, origin: "trained", ...testedStrength(training.tested), order: training.good ? 0 : 3 };
     const from = recommended === null ? { strength: DEFAULT_STRENGTH, why: "The studio’s usual strength. Her page doesn’t recommend another." } : { strength: recommended, why: "Recommended on her page." };
     // SDXL makes the better photographs, whoever published the file.

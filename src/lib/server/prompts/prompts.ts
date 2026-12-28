@@ -3,15 +3,17 @@ import { existsSync, readFileSync, renameSync } from "node:fs";
 import os from "node:os";
 import { MAX_PROMPT_LENGTH, PRESETS, type GpuStatus } from "../../models";
 import { clothingIn, KINDS, LOOKS, NO_SETTINGS, PRO_PRESETS, promptOf, ratioOf, readAnalysis, readLooks, sceneOf, type Analysis, type Kind, type Kinds, type LookRow, type PresetId, type PromptCard, type PromptState, type Settings, type Source, type VisionProgress } from "../../prompts";
-import { readLook, readReference, readScene, withoutWords, type Look, type Reference, type Scene, type Woman } from "../../women";
+import { hairOf, readLook, readReference, readScene, triggersOf, withoutWords, type Look, type Reference, type Scene, type Woman } from "../../women";
 import type { Db } from "../db";
 import { KnownError } from "../errors";
 import type { Previews } from "../previews/previews";
-import { VisionGone, VisionStopped, type Vision } from "./vision";
+import { VisionFull, VisionGone, VisionStopped, type Vision } from "./vision";
 
 const MAX_TRIES = 3;
 /** Waits a little longer after each failure of the same picture, and when Ollama is away. */
 const AGAIN_MS = 30_000;
+/** How long the processor reads before the graphics card is tried again. */
+const FULL_MS = 5 * 60_000;
 /** What the rest of the computer keeps, beyond the model itself. */
 const SPARE_GB = 4;
 const PACE_OVER = 12;
@@ -140,6 +142,8 @@ export class Prompts {
   private message: string | null = null;
   private gone = false;
   private after = 0;
+  /** Until then the processor reads, because the graphics card had no room. */
+  private fullUntil = 0;
   private ticking = false;
   private closed = false;
   private readonly waits = new Map<string, number>();
@@ -215,6 +219,23 @@ export class Prompts {
     this.start();
   }
 
+  /** The color of each woman's hair, by the number of her page. Only from photographs that were read. */
+  hair(): ReadonlyMap<number, string> {
+    const stamp = Object.values(this.options.db.prepare("SELECT count(*), max(at) FROM image_prompts").get() as object).join("-");
+    if (this.colors?.stamp === stamp) return this.colors.all;
+    const rows = this.rows();
+    const seen = new Map<number, string[]>();
+    for (const { model, sha256 } of this.options.previews.references()) {
+      const analysis = sha256 && rows.get(sha256)?.analysis;
+      const color = analysis && (JSON.parse(analysis) as Partial<Analysis>).hair_color;
+      if (color) seen.set(model, [...(seen.get(model) ?? []), color]);
+    }
+    const all = new Map([...seen].flatMap(([model, colors]) => { const hair = hairOf(colors); return hair ? [[model, hair] as const] : []; }));
+    this.colors = { stamp, all };
+    return all;
+  }
+  private colors: { stamp: string; all: ReadonlyMap<number, string> } | null = null;
+
   /** Words for photographs that Civitai has none for, by the photograph's number there. */
   suggested(): Map<number, { prompt: string; source: Source }> {
     return new Map(this.cards().flatMap(({ key, prompt, source }) => {
@@ -254,13 +275,13 @@ export class Prompts {
       this.model ??= await this.options.vision.model(this.options.model);
       this.gone = false;
       if (!this.model) return this.rest("There is no vision model in Ollama on this computer. Nothing is sent to one on the internet.");
+      const device = busy || this.now() < this.fullUntil ? "processor" : "graphics card";
       const free = this.options.freeGb?.() ?? freeMemory();
       const needed = this.model.size / 1e9 + SPARE_GB;
-      if (busy && free < needed && !(await this.options.vision.loaded(this.model.name))) return this.rest(`Waiting for memory: ${this.model.name} needs about ${Math.ceil(needed)} GB, and ${Math.floor(free)} GB is free.`);
+      if (device === "processor" && free < needed && !(await this.options.vision.loaded(this.model.name))) return this.rest(`Waiting for memory: ${this.model.name} needs about ${Math.ceil(needed)} GB, and ${Math.floor(free)} GB is free.`);
       if (this.closed || this.setting("running") !== "1") return;
-      this.message = null;
+      this.message = this.now() < this.fullUntil && !busy ? "The graphics card has too little free memory, so the processor reads for now." : null;
       const stop = new AbortController();
-      const device = busy ? "processor" : "graphics card";
       this.working = { sha256: next[0], device, stop, done: this.read(next[0], next[1], this.model, device, stop.signal).finally(() => (this.working = null)) };
     } catch (error) {
       this.model = null;
@@ -290,6 +311,10 @@ export class Prompts {
         this.model = null;
         this.gone = true;
         return this.rest(error.message);
+      }
+      if (error instanceof VisionFull) {
+        this.fullUntil = this.now() + FULL_MS;
+        return this.options.vision.unload(name);
       }
       const tries = (this.tries.get(sha256) ?? 0) + 1;
       this.tries.set(sha256, tries);
@@ -370,7 +395,7 @@ export class Prompts {
       const woman = byModel.get(image.model);
       const key = `photo-${image.id}`;
       // The words of the woman it was published for, and commands for an engine, would only be in the way. The original stays below.
-      const own = image.prompt ? withoutWords(image.prompt.replace(/\s+/g, " "), (woman?.loras ?? []).flatMap(({ words }) => words)).slice(0, 1800) || null : null;
+      const own = image.prompt ? withoutWords(image.prompt.replace(/\s+/g, " "), (woman?.loras ?? []).flatMap(triggersOf)).slice(0, 1800) || null : null;
       return this.noted({
         key, title: woman?.name ?? image.name, picture: `/api/previews/file?model=${image.model}&image=${image.id}&v=${image.sha256!.slice(0, 16)}`, width: image.width, height: image.height, ...who(woman),
         source: own ? "original" : scene ? "suggested" : null, prompt: own ?? (scene && promptOf(scene)), negative: image.negative, scene, look: null,
@@ -408,7 +433,7 @@ export class Prompts {
       seen.add(same);
       const woman = byId.get(job.woman);
       // Trigger words belong to her, and stay behind.
-      const starts = (woman?.loras ?? []).map(({ words }) => `${words.join(", ")}, `).filter((start) => start.length > 2 && job.prompt.startsWith(start)).sort((a, b) => b.length - a.length)[0] ?? "";
+      const starts = (woman?.loras ?? []).flatMap((lora) => [lora.words, triggersOf(lora)]).map((words) => `${words.join(", ")}, `).filter((start) => start.length > 2 && job.prompt.startsWith(start)).sort((a, b) => b.length - a.length)[0] ?? "";
       const from = job.reference && "image" in job.reference ? pictures.get(`photo-${job.reference.image}`) : undefined;
       return [this.noted({ key: `made-${job.id}`, title: woman?.name ?? "Your photograph", picture: job.picture, width: job.width, height: job.height, ...who(woman), source: "made", prompt: job.prompt.slice(starts.length), negative: job.settings.negativePrompt || null, scene: null, look: job.look, settings: { ratio: job.ratio, steps: job.settings.steps ?? null, guidance: job.settings.guidance ?? null, sampler: job.settings.sampler ?? null, seed: null }, details: [], kinds: from?.kinds ?? {}, analysis: null, favorite: false, reference: job.reference, page: null, problem: null, at: job.at }, notes)];
     });

@@ -224,6 +224,7 @@ describe("reading photographs", () => {
     prompts.start();
     await until(() => ollama.asked.length === 1);
     expect(ollama.asked[0].options).not.toHaveProperty("num_gpu");
+    expect(ollama.asked[0].options.draft_num_predict).toBe(0); // its helper would fill the card
     expect((await progress()).device).toBe("graphics card");
     busy = "training";
     await until(() => ollama.asked.length === 2);
@@ -231,6 +232,41 @@ describe("reading photographs", () => {
     expect(ollama.asked[1]).toMatchObject({ images: ollama.asked[0].images, options: { num_gpu: 0 } });
     await until(async () => (await progress()).state === "finished");
     expect(await progress()).toMatchObject({ done: 2, failed: 0 });
+  });
+
+  it("moves a model from the processor to the graphics card, and leaves it there", async () => {
+    busy = null;
+    ollama.loaded = [{ name: "sees:latest", size: 100, size_vram: 0 }];
+    prompts.start();
+    await until(() => ollama.asked.length === 1);
+    expect(ollama.unloaded).toBe(1);
+    ollama.loaded = [{ name: "sees:latest", size: 100, size_vram: 94 }];
+    await until(async () => (await progress()).state === "finished");
+    expect(ollama.unloaded).toBe(1);
+  });
+
+  it("lets the processor read while the graphics card is full, without counting it as a failure", async () => {
+    busy = null;
+    ollama.full = "model runner has unexpectedly stopped: cudaMalloc failed: out of memory";
+    prompts.start();
+    await until(async () => (await progress()).state === "finished");
+    expect(ollama.asked.map(({ options }) => options.num_gpu)).toEqual([undefined, 0, 0]);
+    expect(ollama.unloaded).toBe(1); // the memory is free again
+    ollama.full = null;
+    clock += 10 * 60_000;
+    images.push(image(13, 1, "e".repeat(64)));
+    await until(async () => (await progress()).state === "finished");
+    expect(ollama.asked.at(-1)!.options).not.toHaveProperty("num_gpu");
+    expect(await progress()).toMatchObject({ done: 3, failed: 0, message: null });
+  });
+
+  it("learns the color of a woman's hair from her photographs", async () => {
+    images.push(image(13, 1, "e".repeat(64)));
+    prompts.start();
+    await until(async () => (await progress()).done === 2);
+    expect(prompts.hair().size).toBe(0); // two photographs are too few
+    await until(async () => (await progress()).state === "finished");
+    expect([...prompts.hair()]).toEqual([[1, "dark brown hair"]]);
   });
 
   it("pauses, goes on after a restart, and never reads a picture again", async () => {

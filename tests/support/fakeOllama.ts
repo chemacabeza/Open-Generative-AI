@@ -18,6 +18,10 @@ export class FakeOllama {
   /** Every question with a picture. */
   asked: { model: string; options: Record<string, number>; images: string[] }[] = [];
   unloaded = 0;
+  /** What is in memory, and how much of it on the graphics card. */
+  loaded: { name: string; size: number; size_vram: number }[] = [];
+  /** Set to the words of an error, to fail on the graphics card. */
+  full: string | null = null;
   given_up = 0;
   /** What it answers, or null to keep silent. */
   answer: (call: number) => unknown = () => SEEN;
@@ -37,7 +41,7 @@ export class FakeOllama {
         const send = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
         if (request.url === "/api/version") return send({ version: "0" });
         if (request.url === "/api/tags") return send({ models: this.models });
-        if (request.url === "/api/ps") return send({ models: [] });
+        if (request.url === "/api/ps") return send({ models: this.loaded });
         if (request.url === "/api/show") {
           const model = this.models.find(({ name }) => name === body.model);
           // A disguised one is only found out here.
@@ -46,9 +50,11 @@ export class FakeOllama {
         const images = body.messages?.[0]?.images;
         if (!images) {
           this.unloaded++;
+          this.loaded = [];
           return send({ done: true });
         }
         this.asked.push({ model: body.model, options: body.options, images });
+        if (this.full && body.options.num_gpu !== 0) return send({ error: this.full }, 500);
         const said = this.answer(this.asked.length);
         response.on("close", () => response.writableEnded || this.given_up++);
         if (said !== null) send({ message: { content: typeof said === "string" ? said : JSON.stringify(said) } });
