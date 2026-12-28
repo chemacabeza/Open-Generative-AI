@@ -89,10 +89,11 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
     const more = woman.loras.length === 0 ? [] : all.filter(({ sha256, model }) => model && woman.id === `civitai-${model.id}` && !known.has(sha256));
     return more.length === 0 ? woman : { ...woman, loras: [...woman.loras, ...more.map(({ sha256, name, family, allWords }) => ({ ...woman.loras[0], sha256, name, family, words: allWords, strength: DEFAULT_STRENGTH, origin: "added" as const, why: "Recognized as the same person. The studio’s usual strength." }))] };
   }), [state, all]);
+  // A published style has a name too, so a name alone doesn't make somebody a character.
   const others = useMemo(() => {
     const theirs = new Set(women.flatMap(({ loras }) => loras.map(({ sha256 }) => sha256)));
-    return all.filter(({ sha256 }) => !theirs.has(sha256)).map((lora) => ({ lora, kind: (lora.person ? "characters" : kindByName([lora.name, lora.published].join(" "))) as Kind }));
-  }, [all, women]);
+    return all.filter(({ sha256 }) => !theirs.has(sha256)).map((lora) => ({ lora, kind: (pictures.previews?.shelf?.[lora.sha256] || lora.kin ? "characters" : kindByName([lora.name, lora.published].join(" "))) as Kind }));
+  }, [all, women, pictures.previews]);
   const kind = useCallback((sha256: string) => others.find(({ lora }) => lora.sha256 === sha256)?.kind ?? "other", [others]);
   const mixed = useMemo(() => buildMix(mix, { women, models: local.models, extras: others.map(({ lora }) => ({ sha256: lora.sha256, name: lora.person ?? lora.label, family: lora.family, words: lora.allWords, strength: local.loraPrefs.strengths[lora.sha256] ?? lora.advised })) }), [mix, women, local, others]);
   const built = mixed.built;

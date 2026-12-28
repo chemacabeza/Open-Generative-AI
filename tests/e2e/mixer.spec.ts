@@ -31,7 +31,7 @@ test.beforeEach(async () => {
   civitai = await new FakeCivitai().start();
   const person = async (id: number, name: string, words: string[]) => ({ id, name, description: "<p>A completely fictional character, portrayed as a woman from Spain and depicted as being 27 years old.</p>", versions: [{ id: id * 10, name: "V1", words, files: [{ id: id * 100, bytes: file(name) }], images: [await picture(id * 1000, id * 12)] }] });
   civitai.models = [await person(11, "alina", ["alinaword"]), await person(12, "carmen", ["carmenword"]), await person(13, "zoya", ["zoyaword"])];
-  file("film_photography_style");
+  civitai.models.push({ id: 20, name: "Film Photography Style", description: "<p>The look of analog film.</p>", versions: [{ id: 200, name: "V1", words: ["film style"], files: [{ id: 2000, bytes: file("film_photography_style") }], images: [await picture(20000, 90)] }] });
   studio = await StudioServer.start({ HOME: root, AZULEJO_ENGINE_DIR: fakeEngine(at("engine")), AZULEJO_LORA_FOLDER: at("loras"), AZULEJO_MODEL_FOLDER: at("models"), AZULEJO_TRAINING_FOLDER: at("training"), AZULEJO_CIVITAI_URL: civitai.url, CIVITAI_API_KEY: civitai.key, HF_TOKEN: "" });
   await post("/api/local/scan", {});
   await expect.poll(async () => ((await (await fetch(`${studio.url}/api/local`)).json()) as { loras: unknown[] }).loras.length).toBe(4);
@@ -137,7 +137,8 @@ test("a style LoRA, the prompt's buttons and the advanced settings reach the eng
   await select(page, "Carmen");
   await library(page).getByLabel("Category").selectOption({ value: "photography" });
   await library(page).getByRole("button", { name: /^Select/ }).click();
-  await expect(page.getByRole("group", { name: "Photography style" })).toContainText("film_photography_style");
+  await expect(page.getByRole("group", { name: "Photography style" })).toContainText("Film Photography Style");
+  await expect(library(page).getByLabel("Category").locator("option", { hasText: "Characters" })).toHaveCount(0);
   await page.getByRole("button", { name: "Choose a photography style" }).click();
   await expect(page.getByRole("list", { name: "Photography styles" }).getByRole("button")).toHaveCount(13);
   await page.getByRole("button", { name: "Black and white" }).click();
