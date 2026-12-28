@@ -1,6 +1,6 @@
-import { AUTO_LOOK, DEFAULT_NEGATIVE, joinParts, NEW_PREFS, promptParts, type Look, type Reference, type Scene, type WomanPrefs } from "./women";
+import { AUTO_LOOK, DEFAULT_NEGATIVE, joinParts, NEW_PREFS, ownOf, promptParts, type Look, type Reference, type Scene, type StyleId, type WomanPrefs } from "./women";
 
-/** The Image Prompt Gallery: what a photograph shows, as words that make another one like it. Shared by the page and the server. */
+/** The Prompt Gallery: what a photograph shows, as words that make another one like it. Shared by the page and the server. */
 
 // ---------- What the vision model is asked ----------
 
@@ -83,14 +83,15 @@ const ending = (text: string, word: RegExp, more: string) => (text && !word.test
  * The color of hair belongs to the woman and her LoRA, so it isn't among them.
  */
 export function sceneOf(seen: Analysis): Scene {
-  const place = [seen.location && (/^(?:in|on|at|by|beside|near|under|against|inside|outside|next|along|indoors|outdoors)\b/i.test(seen.location) ? seen.location : `in ${/^(?:an?|the)\b/i.test(seen.location) ? "" : "a "}${seen.location}`), seen.background && !seen.location.toLowerCase().includes(seen.background.toLowerCase()) ? `background of ${seen.background}` : ""];
+  const place = seen.location && (/^(?:in|on|at|by|beside|near|under|against|inside|outside|next|along|indoors|outdoors)\b/i.test(seen.location) ? seen.location : `in ${/^(?:an?|the)\b/i.test(seen.location) ? "" : "a "}${seen.location}`);
   return {
     subject: `A photorealistic ${seen.shot}${seen.shot === "full-body photograph" ? ", head to toe," : ""} of an adult woman`,
     pose: seen.pose,
     expression: ending(without(seen.expression, /\b(?:blue|green|teal|brown|hazel|gr[ae]y|amber|dark|light)\b.*\beyes\b/i), /expression|smil|gaze|look|laugh|face|eyes|lips/i, "expression"),
     hair: ending(seen.hairstyle.replace(HAIR_COLOR, "").replace(/\s+/g, " ").trim(), /hair|bun|braid|ponytail|updo|bob|curls|waves|strands/i, "hair"),
     clothing: [seen.clothing && (/^(?:wearing|dressed)\b/i.test(seen.clothing) ? seen.clothing : `wearing ${seen.clothing}`), seen.accessories].filter(Boolean).join(", "),
-    location: place.filter(Boolean).join(", "),
+    location: place,
+    background: seen.background && !seen.location.toLowerCase().includes(seen.background.toLowerCase()) ? `background of ${seen.background}` : "",
     lighting: ending(seen.lighting, /light|lit|sun|shadow|glow|flash/i, "light"),
     camera: [ending(seen.camera_angle, /angle|lens|level|shot|view|camera/i, "camera angle"), ending(seen.depth_of_field, /depth|focus|blur|bokeh/i, "depth of field")].filter(Boolean).join(", "),
     color: ending(without(seen.colors, /skin|hair|eyes|lips|blonde|brunette/i), /colou?r|palette|tones/i, "color palette"),
@@ -193,7 +194,7 @@ interface Preset {
   scene: Scene;
   kinds: Kinds;
   /** The drawing that stands in until there is a photograph. */
-  drawing: "golden-hour" | "luxury" | "beach" | "fashion" | "business" | "casual" | "cinematic" | "studio";
+  drawing: StyleId;
 }
 const preset = (label: string, drawing: Preset["drawing"], prompt: string, scene: Scene, kinds: Kinds): Preset => ({ label, drawing, prompt, scene: { composition: "", hair: "", ...scene }, kinds });
 
@@ -228,13 +229,61 @@ export const PRO_PRESETS = {
     { style: "cinematic", clothing: "other", place: "city", pose: "walking", light: "night" }),
   studio: preset("Professional Studio", "studio",
     "A premium studio portrait of an adult woman, neutral background, softbox lighting, natural skin texture, beautifully detailed eyes, professional makeup, 85mm lens and realistic editorial photography.",
-    { subject: "A premium studio portrait of an adult woman", location: "neutral background", lighting: "softbox lighting", camera: "85mm lens", clothing: "", expression: "", pose: "" },
+    { subject: "A premium studio portrait of an adult woman", background: "neutral background", location: "", lighting: "softbox lighting", camera: "85mm lens", clothing: "", expression: "", pose: "" },
+    { style: "portrait", place: "studio", light: "studio" }),
+  sevillesunset: preset("Seville Sunset", "golden-hour",
+    "A photorealistic photograph of an adult woman wearing an elegant white summer dress, walking alongside the curved canal at Plaza de España in Seville, colorful ceramic bridges, beautiful Andalusian architecture, golden-hour sunlight, realistic reflections, natural smile, flowing hair, cinematic composition, 85mm portrait photography.",
+    { subject: "A photorealistic photograph of an adult woman", clothing: "wearing an elegant white summer dress", pose: "walking", location: "alongside the curved canal at Plaza de España in Seville", background: "colorful ceramic bridges, beautiful Andalusian architecture", lighting: "golden-hour sunlight", expression: "natural smile", hair: "flowing hair", composition: "cinematic composition", camera: "85mm portrait photography" },
+    { style: "travel", clothing: "dress", place: "city", pose: "walking", light: "golden hour" }),
+  yacht: preset("Luxury Yacht", "beach",
+    "A sophisticated lifestyle photograph of an adult woman wearing an elegant linen summer outfit aboard a luxury yacht in the Mediterranean, turquoise water, distant coastline, gentle sea breeze, natural sunlight, realistic skin texture and professional travel photography.",
+    { subject: "A sophisticated lifestyle photograph of an adult woman", clothing: "wearing an elegant linen summer outfit", location: "aboard a luxury yacht in the Mediterranean", background: "turquoise water, distant coastline", lighting: "natural sunlight", pose: "", expression: "", camera: "" },
+    { style: "lifestyle", clothing: "casual", place: "other outdoors", light: "daylight" }),
+  parisevening: preset("Paris Evening", "evening",
+    "A fashionable adult woman wearing an elegant red evening dress on a Parisian balcony, illuminated Eiffel Tower in the background, romantic evening atmosphere, warm city lights, natural expression and cinematic portrait photography.",
+    { subject: "A fashionable adult woman", clothing: "wearing an elegant red evening dress", location: "on a Parisian balcony", background: "illuminated Eiffel Tower in the background", lighting: "warm city lights", expression: "natural expression", camera: "cinematic portrait photography", pose: "" },
+    { style: "fashion", clothing: "evening dress", place: "city", light: "night" }),
+  barcelona: preset("Barcelona Rooftop", "cinematic",
+    "A stylish adult woman enjoying a rooftop terrace in Barcelona, modern Mediterranean architecture, elegant casual clothing, panoramic city views, soft sunset lighting, natural candid expression and luxury lifestyle photography.",
+    { subject: "A stylish adult woman", location: "enjoying a rooftop terrace in Barcelona", clothing: "elegant casual clothing", background: "panoramic city views", lighting: "soft sunset lighting", expression: "natural candid expression", camera: "luxury lifestyle photography", pose: "" },
+    { style: "lifestyle", clothing: "casual", place: "city", light: "sunset" }),
+  businesswoman: preset("Professional Business Woman", "business",
+    "A confident adult businesswoman wearing a tailored navy suit and white blouse, standing inside a modern executive office, panoramic windows, natural daylight, sophisticated corporate portrait, realistic details and professional lighting.",
+    { subject: "A confident adult businesswoman", clothing: "wearing a tailored navy suit and white blouse", pose: "standing", location: "inside a modern executive office", background: "panoramic windows", lighting: "natural daylight", camera: "sophisticated corporate portrait", expression: "" },
+    { style: "business", clothing: "suit", place: "office", pose: "standing", light: "daylight" }),
+  tuscany: preset("Italian Countryside", "natural",
+    "An adult woman wearing a floral summer dress in a Tuscan vineyard, rolling hills, traditional Italian countryside, warm afternoon sunlight, natural smile, gentle breeze, soft background blur and editorial travel photography.",
+    { subject: "An adult woman", clothing: "wearing a floral summer dress", location: "in a Tuscan vineyard", background: "rolling hills, traditional Italian countryside", lighting: "warm afternoon sunlight", expression: "natural smile", camera: "soft background blur", pose: "" },
+    { style: "travel", clothing: "dress", place: "nature", light: "golden hour" }),
+  berlin: preset("Berlin Street Photography", "casual",
+    "A fashionable adult woman walking through Berlin's historic streets, beige trench coat, dark jeans, autumn leaves, natural urban atmosphere, candid expression, realistic textures and professional 50mm street photography.",
+    { subject: "A fashionable adult woman", pose: "walking", location: "through Berlin's historic streets", clothing: "beige trench coat, dark jeans", background: "autumn leaves", lighting: "natural urban atmosphere", expression: "candid expression", camera: "professional 50mm street photography" },
+    { style: "lifestyle", clothing: "jeans", place: "city", pose: "walking", light: "daylight" }),
+  restaurant: preset("Luxury Restaurant", "luxury",
+    "An elegant adult woman seated in a sophisticated restaurant, black evening dress, warm candlelight, beautifully decorated interior, natural expression, subtle makeup, cinematic lighting and high-end editorial photography.",
+    { subject: "An elegant adult woman", pose: "seated", location: "in a sophisticated restaurant", clothing: "black evening dress", lighting: "warm candlelight", background: "beautifully decorated interior", expression: "natural expression", camera: "high-end editorial photography" },
+    { style: "glamour", clothing: "evening dress", place: "restaurant", pose: "sitting", light: "indoor lamps" }),
+  tropical: preset("Tropical Paradise", "beach",
+    "An adult woman wearing a flowing Mediterranean-style dress, standing on a tropical beach surrounded by palm trees, white sand, crystal-clear water, natural sunlight, relaxed expression and realistic travel photography.",
+    { subject: "An adult woman", clothing: "wearing a flowing Mediterranean-style dress", pose: "standing", location: "on a tropical beach", background: "surrounded by palm trees, white sand, crystal-clear water", lighting: "natural sunlight", expression: "relaxed expression", camera: "realistic travel photography" },
+    { style: "travel", clothing: "dress", place: "beach", pose: "standing", light: "daylight" }),
+  monochrome: preset("Cinematic Black and White", "black-white",
+    "A timeless black-and-white portrait of an adult woman, expressive eyes, dramatic studio lighting, realistic skin texture, elegant clothing, deep shadows, sophisticated composition and professional fine-art photography.",
+    { subject: "A timeless black-and-white portrait of an adult woman", expression: "expressive eyes", lighting: "dramatic studio lighting", clothing: "elegant clothing", composition: "sophisticated composition", camera: "professional fine-art photography", color: "", pose: "", location: "", background: "" },
+    { style: "cinematic", clothing: "other", place: "studio", light: "studio" }),
+  hacienda: preset("Spanish Hacienda", "travel",
+    "An adult woman wearing an elegant Andalusian-inspired summer outfit inside a traditional Spanish hacienda, whitewashed walls, orange trees, colorful ceramic tiles, warm sunlight and authentic Mediterranean atmosphere.",
+    { subject: "An adult woman", clothing: "wearing an elegant Andalusian-inspired summer outfit", location: "inside a traditional Spanish hacienda", background: "whitewashed walls, orange trees, colorful ceramic tiles", lighting: "warm sunlight", pose: "", expression: "", camera: "" },
+    { style: "travel", clothing: "casual", place: "other outdoors", light: "golden hour" }),
+  studioportrait: preset("Professional Studio Portrait", "studio",
+    "An ultra-realistic studio portrait of an adult woman, natural facial expression, detailed eyes, professional makeup, softbox lighting, neutral background, realistic skin texture, 85mm portrait lens and premium editorial quality.",
+    { subject: "An ultra-realistic studio portrait of an adult woman", expression: "natural facial expression", lighting: "softbox lighting", location: "", background: "neutral background", camera: "85mm portrait lens", clothing: "", pose: "" },
     { style: "portrait", place: "studio", light: "studio" }),
 } satisfies Record<string, Preset>;
 export type PresetId = keyof typeof PRO_PRESETS;
 
 /** For looks that come without a list of their own. */
-export const LOOK_NEGATIVE = `${DEFAULT_NEGATIVE.slice(0, -1)}, malformed hands, low-resolution details.`;
+export const LOOK_NEGATIVE = DEFAULT_NEGATIVE;
 
 // ---------- Using one ----------
 
@@ -268,9 +317,10 @@ export function matches(card: PromptCard, filter: Filter): boolean {
   return words.every((word) => all.includes(word));
 }
 
-/** Takes a look over to a woman: all of its settings, her LoRA and her trigger words. What was chosen before is replaced. */
-export function applyLook({ prompt, negative, scene, look, settings, reference, source }: Pick<PromptCard, "prompt" | "negative" | "scene" | "look" | "settings" | "reference" | "source">, words: readonly string[]): WomanPrefs {
-  const base: WomanPrefs = { ...NEW_PREFS, look: look ?? AUTO_LOOK, scene, reference, negative: negative ?? LOOK_NEGATIVE, ratio: settings.ratio, steps: settings.steps, guidance: settings.guidance, sampler: settings.sampler, seed: settings.seed };
+/** Takes a look over to a woman: all of its settings, with her LoRA, her trigger words and what was set for herself. What was chosen before is replaced. */
+export function applyLook({ prompt, negative, scene, look, settings, reference, source }: Pick<PromptCard, "prompt" | "negative" | "scene" | "look" | "settings" | "reference" | "source">, words: readonly string[], own: WomanPrefs = NEW_PREFS): WomanPrefs {
+  const hers = ownOf(own);
+  const base: WomanPrefs = { ...NEW_PREFS, ...hers, look: look ?? AUTO_LOOK, scene, reference, negative: negative ?? LOOK_NEGATIVE, ratio: settings.ratio, steps: settings.steps ?? hers.steps ?? null, guidance: settings.guidance ?? hers.guidance ?? null, sampler: settings.sampler ?? hers.sampler ?? null, seed: settings.seed };
   // A suggested prompt is exactly what the scene makes, and stays automatic.
   return !prompt || (source === "suggested" && scene) ? base : { ...base, prompt: [...words, prompt].join(", ") };
 }

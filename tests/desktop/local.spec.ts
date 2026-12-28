@@ -544,7 +544,7 @@ test("Women Studio: a portrait, everything filled in, and still there after a re
   await app.end(page);
 });
 
-test("Image Prompt Gallery: reads a photograph with the vision model of this computer, and takes its look over", async ({ app }) => {
+test("Prompt Gallery: reads a photograph with the vision model of this computer, and takes its look over", async ({ app }) => {
   const [civitai, ollama] = await Promise.all([new FakeCivitai().start(), new FakeOllama().start()]);
   try {
     fakeCheckpoint(path.join(app.home, "Fooocus/models/base.safetensors"), TENSORS.sdxl);
@@ -559,7 +559,7 @@ test("Image Prompt Gallery: reads a photograph with the vision model of this com
     await page.evaluate(() => fetch("/api/previews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "import", creator: "maker" }) }));
     await page.getByRole("link", { name: "Women Studio" }).click();
     await expect(page.getByRole("button", { name: "Select Carmen" })).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("tab", { name: "Image Prompt Gallery" }).click();
+    await page.getByRole("tab", { name: "Prompt Gallery" }).click();
     await page.getByRole("button", { name: "Start", exact: true }).click();
     const card = page.getByRole("list", { name: "Reference photographs" }).getByRole("listitem");
     await expect(card.getByText("AI-generated suggested prompt")).toBeVisible({ timeout: 20_000 });

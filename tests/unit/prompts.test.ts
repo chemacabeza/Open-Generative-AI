@@ -9,7 +9,7 @@ import { openDb, type Db } from "@/lib/server/db";
 import { encodePng } from "@/lib/server/png";
 import { Prompts } from "@/lib/server/prompts/prompts";
 import { Vision } from "@/lib/server/prompts/vision";
-import { AUTO_LOOK, change, configure, forWoman, NEW_PREFS, readPrefs, requestFor, type Woman } from "@/lib/women";
+import { AUTO_LOOK, change, configure, forWoman, joinParts, NEW_PREFS, promptParts, readPrefs, requestFor, type Woman } from "@/lib/women";
 import type { LocalModel } from "@/lib/models";
 import { FakeOllama, SEEN } from "../support/fakeOllama";
 
@@ -56,10 +56,10 @@ describe("the words for a photograph", () => {
     for (const nothing of [null, "text", {}, { ...Object.fromEntries(Object.keys(SEEN).map((key) => [key, "not visible"])) }]) expect(readAnalysis(nothing)).toBeNull();
   });
 
-  it("are the user's own for the eight presets, and the passages that can change are in them", () => {
-    expect(Object.keys(PRO_PRESETS)).toHaveLength(8);
+  it("are the user's own for the 20 presets, and the passages that can change are in them", () => {
+    expect(Object.keys(PRO_PRESETS)).toHaveLength(20);
     for (const { prompt, scene, label } of Object.values(PRO_PRESETS)) {
-      expect(prompt).toContain("adult woman");
+      expect(prompt).toMatch(/adult (?:business)?woman/);
       for (const text of Object.values(scene)) expect(prompt.toLowerCase(), label).toContain(text!.toLowerCase());
     }
   });
@@ -94,6 +94,22 @@ describe("the words for a photograph", () => {
     expect(forWoman(mine, ["elifazl woman"], ["saraword"])).toMatchObject({ prompt: "saraword, reading on a balcony", steps: 35, strength: null, lora: null, seed: null, reference: { model: 1, image: 1 } });
     expect(forWoman(mine, ["elifazl woman"], []).prompt).toBe("reading on a balcony");
     expect(forWoman(NEW_PREFS, ["a"], ["b"]).prompt).toBeNull();
+  });
+
+  it("leave what was set for a woman herself alone, but not what another look brought", () => {
+    const own = { ...NEW_PREFS, strength: 0.9, steps: 40 };
+    const worn = applyLook(card({}), [], own);
+    expect(worn).toMatchObject({ strength: 0.9, steps: 40 });
+    expect(applyLook(card({ settings: { ...NO_SETTINGS, steps: 28 } }), [], own).steps).toBe(28);
+    expect(applyLook(card({}), [], { ...worn, steps: 28 })).toMatchObject({ strength: 0.9, steps: null });
+    expect(forWoman(worn, [], [], { ...NEW_PREFS, strength: 0.6 }).strength).toBe(0.6);
+  });
+
+  it("change the background and the place apart from each other", () => {
+    const scene = sceneOf(readAnalysis(SEEN)!);
+    const text = (look: object) => joinParts(promptParts([], { ...AUTO_LOOK, ...look }, false, scene));
+    expect(text({ background: "sea" })).toMatch(/on a balcony, background of the open sea/);
+    expect(text({ location: "paris" })).not.toContain("white houses"); // that was the other place's
   });
 
   it("are found by any word, and by kind", () => {
@@ -249,7 +265,7 @@ describe("reading photographs", () => {
     prompts.remove(copy);
     all = await cards();
     expect(all.has(copy)).toBe(false);
-    expect([...all.keys()].filter((key) => key.startsWith("preset-"))).toHaveLength(8);
+    expect([...all.keys()].filter((key) => key.startsWith("preset-"))).toHaveLength(20);
     for (const wrong of [() => prompts.remove("photo-11"), () => prompts.edit("photo-11", " ", null), () => prompts.edit("photo-99", "x", null), () => prompts.save("", { prompt: "x" })]) expect(wrong).toThrow();
   });
 

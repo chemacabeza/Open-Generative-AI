@@ -111,7 +111,7 @@ export function openDb(dataDir: string): Db {
         added_at     INTEGER NOT NULL
       );
     `);
-    // Version 7 added the Image Prompt Gallery: what a vision model saw in each picture, and the user's own prompts.
+    // Version 7 added the Prompt Gallery: what a vision model saw in each picture, and the user's own prompts.
     if (version < 7) db.exec(`
       ALTER TABLE jobs ADD COLUMN reference TEXT;
       CREATE TABLE image_prompts (

@@ -192,12 +192,12 @@ PY
 }
 
 # ---------- Vision model ----------
-# The Image Prompt Gallery asks a model in Ollama. Ollama stays closed to the network: a small program passes on what
+# The Prompt Gallery asks a model in Ollama. Ollama stays closed to the network: a small program passes on what
 # the container asks through a socket file. Without Ollama the gallery works too, only without suggested prompts.
 vision_pid() { local pid; pid="$(cat "$STORAGE/Docker/vision/bridge.pid" 2>/dev/null)" || return 1; [[ "$pid" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -qF "docker/vision-bridge.py $STORAGE/Docker/vision/ollama.sock" && echo "$pid"; }
 vision() {
   if vision_pid >/dev/null; then return 0; fi
-  curl --silent --fail --max-time 3 http://127.0.0.1:11434/api/version >/dev/null || { info "Ollama isn't running, so the Image Prompt Gallery can't suggest prompts. Everything else works."; return 0; }
+  curl --silent --fail --max-time 3 http://127.0.0.1:11434/api/version >/dev/null || { info "Ollama isn't running, so the Prompt Gallery can't suggest prompts. Everything else works."; return 0; }
   setsid python3 -I "$ROOT/docker/vision-bridge.py" "$STORAGE/Docker/vision/ollama.sock" </dev/null >/dev/null 2>&1 9>&- &
   echo $! > "$STORAGE/Docker/vision/bridge.pid"
   for _ in $(seq 20); do [[ -S "$STORAGE/Docker/vision/ollama.sock" ]] && break; sleep 0.1; done
@@ -654,7 +654,7 @@ Azulejo Studio in Docker
   ./run.sh photos FILE      add the Google Photos links in a text file, and open it
   ./run.sh photos-status    what is in that library, without showing the links
 
-  ./run.sh vision           connect the vision models of Ollama, for the Image Prompt Gallery
+  ./run.sh vision           connect the vision models of Ollama, for the Prompt Gallery
 
   ./run.sh preview          run this version separately on port 4312, without touching the main studio
   ./run.sh preview-stop     stop that copy; the next update of the main studio takes over its library
@@ -841,7 +841,7 @@ if rows:
     with open(os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file: json.dump(rows, file)
 PY
   fi
-  # Its Image Prompt Gallery: what the vision model saw, and the user's own prompts, hearts and templates.
+  # Its Prompt Gallery: what the vision model saw, and the user's own prompts, hearts and templates.
   if [[ -f "$home/data/azulejo.db" && ! -e "$STORAGE/Docker/data/prompts.json" ]]; then
     python3 -I - "$home/data/azulejo.db" "$STORAGE/Docker/data/prompts.json" <<'PY' || info "The prompts made in the copy couldn't be read. They stay in $home/data"
 import json, os, sqlite3, sys
@@ -955,7 +955,7 @@ main() {
     images) images "${2:-}" ;;
     photos) photos "${2:-}" ;;
     photos-status) photos_status || exit 1 ;;
-    vision) prepare; vision; if vision_pid >/dev/null; then ok "The Image Prompt Gallery can use the vision models in Ollama"; else exit 1; fi ;;
+    vision) prepare; vision; if vision_pid >/dev/null; then ok "The Prompt Gallery can use the vision models in Ollama"; else exit 1; fi ;;
     preview) preview ;;
     preview-stop) preview_stop ;;
     launcher) launcher ;;

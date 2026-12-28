@@ -128,7 +128,7 @@ function publishedSettings(details: PromptCard["details"], ratio: string | null)
   return { ...readSettings({ steps: Number(all.get("steps") ?? NaN), guidance: Number(all.get("cfg scale") ?? all.get("guidance") ?? NaN) }), ratio, sampler: known && PRESETS.standard.samplers.includes(known) ? known : null };
 }
 
-/** The Image Prompt Gallery: the user's published photographs with words for each, and prompts to use again. */
+/** The Prompt Gallery: the user's published photographs with words for each, and prompts to use again. */
 export class Prompts {
   private working: { sha256: string; device: "processor" | "graphics card"; stop: AbortController; done: Promise<void> } | null = null;
   private model: { name: string; size: number } | null = null;

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isPending, type JobInput, type JobView } from "@/lib/jobs";
 import type { LocalModel, LocalState } from "@/lib/models";
 import { applyLook, type PromptCard } from "@/lib/prompts";
-import { AUTO_LOOK, change, CHOICE_LABEL, CHOICES, configure, describeLook, forWoman, NEW_PREFS, randomLocation, randomOutfit, randomStyle, requestFor, surprise, type Candidate, type Choice, type Look, type Reference, type Scene, type StyleId, type Woman, type WomanPrefs } from "@/lib/women";
+import { AUTO_LOOK, change, CHOICE_LABEL, CHOICES, configure, describeLook, forWoman, NEW_PREFS, ownOf, randomLocation, randomOutfit, randomStyle, requestFor, surprise, type Candidate, type Choice, type Look, type Reference, type Scene, type StyleId, type Woman, type WomanPrefs } from "@/lib/women";
 import type { Confirmation } from "../ConfirmDialog";
 import { Gallery } from "../library/Gallery";
 import { FIELD } from "../library/shared";
@@ -22,7 +22,7 @@ import { useHistory, useWomen } from "./useWomen";
 
 const LAST = "azulejo.woman";
 const NO_MODELS: LocalModel[] = [];
-const PART: Record<Choice, keyof Scene> = { clothing: "clothing", location: "location", expression: "expression", pose: "pose", camera: "camera", lighting: "lighting" };
+const PART: Record<Choice, keyof Scene> = { clothing: "clothing", location: "location", background: "background", expression: "expression", pose: "pose", camera: "camera", lighting: "lighting" };
 const keyOf = (reference: Reference) => ("image" in reference ? `photo-${reference.image}` : "preset" in reference ? `preset-${reference.preset}` : `template-${reference.template}`);
 
 interface Props {
@@ -119,9 +119,10 @@ export function WomenStudio(props: Props) {
     onGenerate(requestFor(who, wanted, setup), times);
   };
 
+  const wordsOf = (who: Woman) => (configure(who, prefsOf(who), models)?.lora ?? who.loras[0])?.words ?? [];
   const wear = (card: PromptCard, who: Woman): WomanPrefs => {
-    const words = (configure(who, NEW_PREFS, models)?.lora ?? who.loras[0])?.words ?? [];
-    const next = applyLook(card, words);
+    const words = wordsOf(who);
+    const next = applyLook(card, words, prefsOf(who));
     setUndo({ id: who.id, prefs: prefsOf(who) });
     select(who);
     write(who.id, next);
@@ -170,12 +171,13 @@ export function WomenStudio(props: Props) {
         )}
       </div>
       <div role="tablist" aria-label="Women Studio" className="mb-5 inline-flex max-w-full gap-1 rounded-2xl border border-line bg-card p-1">
-        {([["studio", "Studio"], ["gallery", "Image Prompt Gallery"]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={`min-h-10 rounded-xl px-4 font-semibold transition ${tab === id ? "bg-cobalt text-on-cobalt" : "text-soft hover:bg-wash hover:text-cobalt"}`} onClick={() => setTab(id)}>{label}</button>)}
+        {([["studio", "Studio"], ["gallery", "Prompt Gallery"]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={`min-h-10 rounded-xl px-4 font-semibold transition ${tab === id ? "bg-cobalt text-on-cobalt" : "text-soft hover:bg-wash hover:text-cobalt"}`} onClick={() => setTab(id)}>{label}</button>)}
       </div>
       {notice && <p role="alert" className="mb-4 rounded-xl border border-clay bg-clay-wash px-4 py-3">{notice}</p>}
       {tab === "gallery" ? (
         <PromptGallery
           cards={cards} progress={progress} act={actPrompts} women={women} selected={woman} blocked={blocked} onConfirm={props.onConfirm}
+          setupOf={(card, who) => configure(who, applyLook(card, wordsOf(who), prefsOf(who)), models)}
           onUse={wear}
           onSimilar={(card, who) => generate(who, { ...wear(card, who), seed: null })}
           onChange={(card, who, what) => (wear(card, who), setTimeout(() => setOpen({ kind: "change", what })))}
@@ -239,7 +241,7 @@ export function WomenStudio(props: Props) {
                     <div className="min-w-0 text-sm leading-snug">
                       <p className="font-semibold">Look: {source?.title ?? "a photograph"}</p>
                       <p className="text-soft">Every setting below comes from it.</p>
-                      <button type="button" className="mt-1 mr-3 font-medium text-cobalt underline underline-offset-4" onClick={() => write(woman.id, { ...NEW_PREFS })}>Stop using it</button>
+                      <button type="button" className="mt-1 mr-3 font-medium text-cobalt underline underline-offset-4" onClick={() => write(woman.id, { ...NEW_PREFS, ...ownOf(prefs) })}>Stop using it</button>
                       {undo?.id === woman.id && <button type="button" className="mt-1 font-medium text-cobalt underline underline-offset-4" onClick={() => (write(woman.id, undo.prefs), setUndo(null))}>Undo</button>}
                     </div>
                   </div>
@@ -329,9 +331,8 @@ export function WomenStudio(props: Props) {
                 {women.filter(({ id }) => id !== woman.id).map((each) => (
                   <li key={each.id}>
                     <button type="button" className="block w-full overflow-hidden rounded-xl border border-line transition hover:border-cobalt" onClick={() => {
-                      const theirs = configure(each, NEW_PREFS, models)?.lora ?? each.loras[0];
                       setUndo({ id: each.id, prefs: prefsOf(each) });
-                      write(each.id, forWoman(prefs, words, theirs?.words ?? []));
+                      write(each.id, forWoman(prefs, words, wordsOf(each), prefsOf(each)));
                       select(each);
                       close();
                     }}>
@@ -360,7 +361,7 @@ export function WomenStudio(props: Props) {
               }).then((done) => done && close());
             }}>
               <label className="text-sm font-semibold">Name<input name="name" autoFocus required maxLength={80} className={`${FIELD} mt-1 rounded-xl font-normal`} defaultValue={source ? `${source.title} look` : describeLook(prefs.look)} /></label>
-              <p className="text-sm leading-relaxed text-soft">The prompt and every setting are kept in the Image Prompt Gallery, and work for every woman.</p>
+              <p className="text-sm leading-relaxed text-soft">The prompt and every setting are kept in the Prompt Gallery, and work for every woman.</p>
               <div className="flex gap-2">
                 <button type="submit" className="btn btn-main rounded-xl">Save</button>
                 <button type="button" className={button} onClick={close}>Cancel</button>

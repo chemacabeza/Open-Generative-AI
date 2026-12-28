@@ -2,7 +2,7 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { MAX_PROMPT_LENGTH } from "@/lib/models";
 import { ANALYSIS_LABEL, KINDS, matches, NO_FILTER, PRO_PRESETS, SOURCE_LABEL, type Filter, type Kind, type PresetId, type PromptCard, type VisionProgress } from "@/lib/prompts";
-import type { Woman } from "@/lib/women";
+import type { Setup, Woman } from "@/lib/women";
 import type { Confirmation } from "../ConfirmDialog";
 import { FIELD, PageLink, plural } from "../library/shared";
 import { Dialog } from "../photos/dialogs";
@@ -16,8 +16,8 @@ const SOURCES = { original: SOURCE_LABEL.original, suggested: SOURCE_LABEL.sugge
 const COLOR: Record<string, string> = { original: "bg-cobalt text-on-cobalt", suggested: "bg-wash text-cobalt-deep", edited: "bg-clay-wash text-clay" };
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-export type Change = "woman" | "clothing" | "location" | "pose" | "lighting";
-export const CHANGE_LABEL: Record<Change, string> = { woman: "Change Woman", clothing: "Change Clothing", location: "Change Background", pose: "Change Pose", lighting: "Change Lighting" };
+export type Change = "woman" | "clothing" | "location" | "background" | "pose" | "lighting";
+export const CHANGE_LABEL: Record<Change, string> = { woman: "Change Woman", clothing: "Change Clothing", location: "Change Location", background: "Change Background", pose: "Change Pose", lighting: "Change Lighting" };
 
 interface Props {
   cards: PromptCard[] | null;
@@ -27,6 +27,8 @@ interface Props {
   selected: Woman | null;
   /** Why no photograph can be started now. */
   blocked: boolean;
+  /** What a photograph of her with this look would be made with. */
+  setupOf: (card: PromptCard, woman: Woman) => Setup | null;
   onUse: (card: PromptCard, woman: Woman) => void;
   onSimilar: (card: PromptCard, woman: Woman) => void;
   onChange: (card: PromptCard, woman: Woman, what: Change) => void;
@@ -34,7 +36,7 @@ interface Props {
 }
 
 /** Photographs as starting points: each one with the words that make another like it. */
-export function PromptGallery({ cards, progress, act, women, selected, blocked, onUse, onSimilar, onChange, onConfirm }: Props) {
+export function PromptGallery({ cards, progress, act, women, selected, blocked, setupOf, onUse, onSimilar, onChange, onConfirm }: Props) {
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [keep, setKeep] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -64,6 +66,7 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
   const tile = (each: PromptCard) => {
     const woman = target(each);
     const usable = each.prompt !== null && woman !== null;
+    const setup = usable ? setupOf(each, woman) : null;
     const preset = each.key.startsWith("preset-") ? PRO_PRESETS[each.key.slice(7) as PresetId] : null;
     return (
       <li key={each.key} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-card transition duration-200 hover:border-cobalt">
@@ -71,7 +74,6 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
           <button type="button" aria-label={each.picture ? `Full screen: ${each.title}` : `Details: ${each.title}`} className={`group size-full ${each.picture ? "cursor-zoom-in" : ""}`} onClick={() => (each.picture ? setFull(each.key) : setOpen(each.key))}>
             {each.picture ? <img src={each.picture} alt={`${each.title}${each.analysis ? `: ${each.analysis.clothing || each.analysis.shot}` : ""}`} loading="lazy" decoding="async" className="size-full object-cover object-top transition duration-300 motion-safe:group-hover:scale-105" /> : preset ? <Scene id={preset.drawing} /> : <span className="flex size-full items-center justify-center font-display text-5xl text-cobalt">{each.title.slice(0, 1)}</span>}
           </button>
-          <button type="button" aria-pressed={each.favorite} aria-label={`Favorite: ${each.title}`} className={`absolute top-2 right-2 flex size-10 items-center justify-center rounded-full bg-black/45 text-xl transition hover:bg-black/70 ${each.favorite ? "text-[#ff8ba0]" : "text-white"}`} onClick={() => void act("favorite", { key: each.key, on: !each.favorite })}>{each.favorite ? "♥" : "♡"}</button>
         </div>
         <div className="flex flex-1 flex-col gap-2 p-3">
           <div className="min-w-0">
@@ -81,15 +83,20 @@ export function PromptGallery({ cards, progress, act, women, selected, blocked, 
           <p className="flex flex-wrap gap-1.5 text-xs font-medium">
             <span className={`rounded-full px-2 py-0.5 ${COLOR[each.source ?? ""] ?? "bg-wash"}`}>{each.source ? SOURCE_LABEL[each.source] : each.problem ? "Couldn’t be read" : "Waiting to be read"}</span>
             {each.kinds.style && <span className="rounded-full border border-line px-2 py-0.5">{sentence(each.kinds.style)}</span>}
-            {each.settings.ratio && <span className="rounded-full border border-line px-2 py-0.5">{each.settings.ratio}</span>}
-            {each.settings.steps && <span className="rounded-full border border-line px-2 py-0.5">{each.settings.steps} steps</span>}
           </p>
           <p className="line-clamp-3 flex-1 text-sm leading-relaxed text-soft">{each.prompt ?? each.problem ?? "Its prompt appears here once the vision model has read it."}</p>
+          {setup && (
+            <>
+              {setup.negative && <p className="line-clamp-2 text-xs leading-relaxed text-soft" title={setup.settings.negativePrompt}><strong className="font-semibold text-ink">Avoids:</strong> {setup.settings.negativePrompt}</p>}
+              <p className="text-xs leading-relaxed" aria-label="Recommended settings">{setup.size[0]} × {setup.size[1]}, {setup.settings.steps} steps, CFG {setup.settings.guidance}, LoRA {setup.strength.toFixed(2)}</p>
+            </>
+          )}
           <button type="button" className="btn btn-main min-h-11 rounded-xl px-2" disabled={!usable} title={woman ? `For ${woman.name}` : undefined} onClick={() => woman && onUse(each, woman)}>Use This Look</button>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="btn rounded-xl px-1 text-sm" disabled={!usable || blocked || woman?.problem !== null} onClick={() => woman && onSimilar(each, woman)}>Generate Similar</button>
             <Copy text={each.prompt} />
-            <button type="button" className="btn col-span-2 rounded-xl px-1 text-sm" onClick={() => setOpen(each.key)}>Edit Prompt and more</button>
+            <button type="button" className="btn rounded-xl px-1 text-sm" onClick={() => setOpen(each.key)}>Edit Prompt</button>
+            <button type="button" aria-pressed={each.favorite} className={`btn rounded-xl px-1 text-sm ${each.favorite ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => void act("favorite", { key: each.key, on: !each.favorite })}>{each.favorite ? "♥ Favorite" : "Add to Favorites"}</button>
           </div>
         </div>
       </li>

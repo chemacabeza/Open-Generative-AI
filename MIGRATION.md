@@ -6,7 +6,7 @@ Version 0.5.0 updates a version 3 library (0.4.x) the first time it opens it, in
 - A new table `presets`.
 - A new folder `uploads` next to `images`.
 
-No existing column, row or image is changed. Version 5 only adds four empty tables for the Google Photos library (`photo_albums`, `photo_images`, `photo_items` and `photo_datasets`). Version 6 adds two empty columns to `jobs` (`woman` and `look`) and the empty table `women`, for Women Studio. **An older version refuses to open a newer library**, so make a backup first. Version 7 adds one more empty column to `jobs` (`reference`) and four empty tables for the Image Prompt Gallery (`image_prompts`, `prompt_notes`, `prompt_templates` and `prompt_settings`).
+No existing column, row or image is changed. Version 5 only adds four empty tables for the Google Photos library (`photo_albums`, `photo_images`, `photo_items` and `photo_datasets`). Version 6 adds two empty columns to `jobs` (`woman` and `look`) and the empty table `women`, for Women Studio. **An older version refuses to open a newer library**, so make a backup first. Version 7 adds one more empty column to `jobs` (`reference`) and four empty tables for the Prompt Gallery (`image_prompts`, `prompt_notes`, `prompt_templates` and `prompt_settings`).
 
 ## Back up
 

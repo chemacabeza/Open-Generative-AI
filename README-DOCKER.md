@@ -176,6 +176,6 @@ or replaces an image.
 - The container and the desktop app share the graphics card's memory. Two large
   images at once can run out of it.
 
-## The vision model for the Image Prompt Gallery
+## The vision model for the Prompt Gallery
 
 Ollama only answers programs on this computer, and a container isn't one. `./run.sh` starts `docker/vision-bridge.py`, a small program on the host that passes on questions through a socket file only your account can use, in `Docker/vision`. It lets through reading pictures with models on this computer and nothing else: no downloads, no deleting, no cloud models. `./run.sh vision` starts it again if Ollama was started later, and `./run.sh stop` ends it.

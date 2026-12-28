@@ -42,6 +42,19 @@ export const LOCATION = options({
 });
 export type Location = keyof typeof LOCATION;
 
+/** What is seen behind her, apart from the place itself. */
+export const BACKGROUND = options({
+  blurred: ["Softly blurred", "softly blurred background"],
+  plain: ["Plain wall", "plain neutral background"],
+  dark: ["Dark", "dark, uncluttered background"],
+  "city-lights": ["City lights", "background of blurred city lights"],
+  skyline: ["Skyline", "background of a city skyline"],
+  architecture: ["Historic architecture", "background of historic architecture"],
+  sea: ["Sea", "background of the open sea"],
+  greenery: ["Greenery", "background of lush greenery"],
+  mountains: ["Mountains", "background of distant mountains"],
+});
+
 export const EXPRESSION = options({
   natural: ["Natural", "natural facial expression"],
   smiling: ["Smiling", "warm gentle smile"],
@@ -143,15 +156,16 @@ export interface Look {
   style: StyleId;
   clothing: string;
   location: string;
+  background: string;
   expression: string;
   pose: string;
   camera: string;
   lighting: string;
 }
-export const AUTO_LOOK: Look = { style: "auto", clothing: "auto", location: "auto", expression: "auto", pose: "auto", camera: "auto", lighting: "auto" };
-export const CHOICES = { clothing: CLOTHING, location: LOCATION, expression: EXPRESSION, pose: POSE, camera: CAMERA, lighting: LIGHTING } as const satisfies Record<string, Record<string, Option>>;
+export const AUTO_LOOK: Look = { style: "auto", clothing: "auto", location: "auto", background: "auto", expression: "auto", pose: "auto", camera: "auto", lighting: "auto" };
+export const CHOICES = { clothing: CLOTHING, location: LOCATION, background: BACKGROUND, expression: EXPRESSION, pose: POSE, camera: CAMERA, lighting: LIGHTING } as const satisfies Record<string, Record<string, Option>>;
 export type Choice = keyof typeof CHOICES;
-export const CHOICE_LABEL: Record<Choice, string> = { clothing: "Clothing", location: "Location", expression: "Expression", pose: "Pose", camera: "Camera", lighting: "Lighting" };
+export const CHOICE_LABEL: Record<Choice, string> = { clothing: "Clothing", location: "Location", background: "Background", expression: "Expression", pose: "Pose", camera: "Camera", lighting: "Lighting" };
 const known = (choice: Choice, key: string): Option | undefined => (Object.hasOwn(CHOICES[choice], key) ? (CHOICES[choice] as Record<string, Option>)[key] : undefined);
 
 export function readLook(value: unknown): Look {
@@ -171,14 +185,14 @@ export const describeLook = (look: Look) =>
 
 // ---------- The prompt ----------
 
-export const DEFAULT_NEGATIVE = "Blurry, low quality, distorted anatomy, extra fingers, deformed hands, duplicate person, distorted facial features, unnatural skin texture, plastic skin, watermark, text, oversaturated colors, unrealistic proportions.";
+export const DEFAULT_NEGATIVE = "Blurry, low resolution, distorted anatomy, malformed hands, extra fingers, duplicate person, distorted facial features, plastic skin, unnatural proportions, watermark, text, oversaturated colors, unrealistic shadows, poor composition.";
 const IMPROVEMENTS = "subtle catchlights in the eyes, fine natural skin pores, individual strands of hair in focus, balanced exposure, crisp focus on the face";
 
 /** The parts of a prompt under fixed names, so that one choice can be exchanged in a text that was edited by hand. */
 type Parts = [name: string, text: string][];
 
 /** What a photograph or a preset decides about a prompt, by part. An empty text leaves that part out. Every choice of the user counts more. */
-const SCENE = ["subject", "pose", "expression", "hair", "clothing", "location", "lighting", "camera", "color", "composition", "finish"] as const;
+const SCENE = ["subject", "pose", "expression", "hair", "clothing", "location", "background", "lighting", "camera", "color", "composition", "finish"] as const;
 export type Scene = Partial<Record<(typeof SCENE)[number], string>>;
 export function readScene(value: unknown): Scene | null {
   if (typeof value !== "object" || value === null) return null;
@@ -203,6 +217,8 @@ export function promptParts(words: readonly string[], look: Look, improved: bool
     ["clothing", pick("clothing") ?? "elegant casual clothing"],
     ["body", "natural proportions"],
     ["location", pick("location") ?? ""],
+    // Another place has another background.
+    ["background", known("background", look.background)?.text ?? ((known("location", look.location) ?? known("location", style.location ?? "")) ? "" : scene?.background) ?? ""],
     ["lighting", pick("lighting") ?? LIGHTING.cinematic.text],
     ["camera", (wanted ? undefined : scene?.camera) ?? camera.text],
     ["shadows", "realistic shadows"],
@@ -422,11 +438,14 @@ export function change(prefs: WomanPrefs, words: readonly string[], next: Partia
   return { ...changed, prompt: revise(prefs.prompt, promptParts(words, prefs.look, prefs.improved, prefs.scene), promptParts(words, changed.look, changed.improved, prefs.scene)) };
 }
 
+/** What was set for herself, such as in "Edit profile". It stays when a look comes or goes. Steps and the like are only hers if no look brought them. */
+export const ownOf = ({ lora, model, strength, quality, reference, steps, guidance, sampler }: WomanPrefs): Partial<WomanPrefs> => ({ lora, model, strength, quality, ...(!reference && { steps, guidance, sampler }) });
+
 /** The same picture of another woman. Her own LoRA, its strength and her trigger words take the place of the last one's. */
-export function forWoman(prefs: WomanPrefs, before: readonly string[], words: readonly string[]): WomanPrefs {
+export function forWoman(prefs: WomanPrefs, before: readonly string[], words: readonly string[], own: WomanPrefs = NEW_PREFS): WomanPrefs {
   const [was, is] = [before.join(", "), words.join(", ")];
   const rest = prefs.prompt && (was && prefs.prompt.startsWith(was) ? prefs.prompt.slice(was.length).replace(/^[\s,]+/, "") : prefs.prompt);
-  return { ...prefs, lora: null, model: null, strength: null, seed: null, prompt: rest && (is ? `${is}, ${rest}` : rest) };
+  return { ...prefs, lora: own.lora, model: own.model, strength: own.strength, seed: null, prompt: rest && (is ? `${is}, ${rest}` : rest) };
 }
 
 export function readPrefs(value: unknown): WomanPrefs {

@@ -19,7 +19,7 @@ const ACTIONS: Record<string, (prompts: Prompts, body: Body) => unknown> = {
   rename: (prompts, { key, name }) => prompts.rename(key, name),
   remove: (prompts, { key }) => prompts.remove(key),
 };
-const MISSING = "The Image Prompt Gallery needs Local AI, which is part of the desktop app and of the Docker version.";
+const MISSING = "The Prompt Gallery needs Local AI, which is part of the desktop app and of the Docker version.";
 
 /** The progress, and with ?cards also everything in the gallery. */
 export const GET = ({ nextUrl }: NextRequest) =>

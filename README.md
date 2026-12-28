@@ -226,9 +226,9 @@ npm run build
 
 `npm run test:sdxl` tests the bundled SDXL worker and `scripts/check_deb.py`, which compares the worker in a finished `.deb` with the one in `resources/`. Run `npx playwright install chromium` once before the browser tests. Tests use temporary data folders and a fake MuAPI on this computer. They also use fake Hugging Face and Civitai servers. They ignore any real key, download no models and can't spend credits.
 
-## Image Prompt Gallery
+## Prompt Gallery
 
-The second tab of Women Studio shows your published photographs, imported from Civitai, as starting points for new ones.
+The second tab of Women Studio shows your published photographs, imported from Civitai, as starting points for new ones, with 20 professional presets above them.
 
 - Prompts published on Civitai are shown as **Original Civitai prompt** and never changed. For photographs without one, a vision model writes an **AI-generated suggested prompt**. Your own changes are a **User-edited prompt**, and the earlier one can be brought back.
 - The vision model runs in [Ollama](https://ollama.com) on this computer. Any installed model that can see works; `AZULEJO_VISION_MODEL` prefers one. Cloud models are refused, and photographs are never sent anywhere.

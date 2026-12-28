@@ -38,7 +38,7 @@ interface Runtime {
   photos: Photos;
   /** Women Studio. It needs the engine. */
   women: Women | null;
-  /** Its Image Prompt Gallery. */
+  /** Its Prompt Gallery. */
   prompts: Prompts | null;
   /** Lets submissions in progress get their answer, then closes the database. */
   close: () => Promise<void>;
