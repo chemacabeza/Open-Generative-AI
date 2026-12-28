@@ -249,6 +249,14 @@ test("fits a phone and a small window", async ({ page }) => {
     await settings(page).getByRole("button", { name: /Save Favorite|Saved/ }).click();
     await settings(page).getByText("Advanced Settings").click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}`).toBeLessThanOrEqual(0);
+    // The words on a portrait's buttons keep some room on both sides.
+    const room = await portraits(page).getByRole("button", { name: /^(Generate Image|View gallery|Edit profile): / }).evaluateAll((buttons) => buttons.map((button) => {
+      const words = document.createRange();
+      words.selectNodeContents(button);
+      return (button.clientWidth - words.getBoundingClientRect().width) / 2;
+    }));
+    expect(room).toHaveLength(9);
+    expect(Math.min(...room), `${width}`).toBeGreaterThanOrEqual(4);
     await generate(page).scrollIntoViewIfNeeded();
     await expect(generate(page)).toBeInViewport();
     await shot(page, `women-${width}`);

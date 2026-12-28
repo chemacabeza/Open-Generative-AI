@@ -5,17 +5,6 @@ import { FIELD } from "../library/shared";
 
 const plain = (text: string) => text.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
 
-const ICONS = {
-  gallery: "M4 5h16v14H4zM4 15l4.5-4.5 4 4 3-3L20 16M15.5 9h.01",
-  quick: "M13 3L5 14h6l-1 7 8-11h-6z",
-  edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
-};
-const Icon = ({ path }: { path: string }) => (
-  <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d={path} />
-  </svg>
-);
-
 /** Her cover, or her initial while there is none. */
 export function Portrait({ woman, className = "" }: { woman: Pick<Woman, "name" | "cover">; className?: string }) {
   const [broken, setBroken] = useState<string | null>(null);
@@ -42,9 +31,9 @@ export function Portraits({ women, selected, blocked, onSelect, onFavorite, onGa
   const [favorites, setFavorites] = useState(false);
   const wanted = plain(query.trim());
   const shown = women.filter((woman) => (!favorites || woman.favorite) && plain(woman.name).includes(wanted));
-  const tool = (woman: Woman, short: string, label: string, path: string, run: (woman: Woman) => void) => (
-    <button type="button" title={label} aria-label={`${label}: ${woman.name}`} className="flex h-9 flex-1 items-center justify-center gap-1 text-xs font-medium text-soft transition hover:bg-wash hover:text-cobalt" onClick={() => run(woman)}>
-      <Icon path={path} />{short}
+  const tool = (woman: Woman, short: string, label: string, run: (woman: Woman) => void) => (
+    <button type="button" title={label} aria-label={`${label}: ${woman.name}`} className="flex h-9 flex-1 items-center justify-center text-xs font-medium text-soft transition hover:bg-wash hover:text-cobalt" onClick={() => run(woman)}>
+      {short}
     </button>
   );
   return (
@@ -73,12 +62,12 @@ export function Portraits({ women, selected, blocked, onSelect, onFavorite, onGa
                 </span>
               </button>
               <button type="button" aria-pressed={woman.favorite} aria-label={`Favorite: ${woman.name}`} className={`absolute top-1.5 right-1.5 flex size-9 items-center justify-center rounded-full bg-black/45 text-lg transition hover:bg-black/70 ${woman.favorite ? "text-[#ff8ba0]" : "text-white"}`} onClick={() => onFavorite(woman)}>{woman.favorite ? "♥" : "♡"}</button>
-              <button type="button" aria-label={`Generate Image: ${woman.name}`} disabled={blocked || woman.problem !== null} className="flex h-10 w-full items-center justify-center gap-1.5 bg-cobalt text-sm font-semibold text-on-cobalt transition hover:bg-cobalt-deep disabled:cursor-not-allowed disabled:bg-soft" onClick={() => onQuick(woman)}>
-                <Icon path={ICONS.quick} />Generate Image
+              <button type="button" aria-label={`Generate Image: ${woman.name}`} disabled={blocked || woman.problem !== null} className="flex h-10 w-full items-center justify-center bg-cobalt text-sm font-semibold text-on-cobalt transition hover:bg-cobalt-deep disabled:cursor-not-allowed disabled:bg-soft" onClick={() => onQuick(woman)}>
+                Generate Image
               </button>
               <div className="flex divide-x divide-line">
-                {tool(woman, "Gallery", "View gallery", ICONS.gallery, onGallery)}
-                {tool(woman, "Edit", "Edit profile", ICONS.edit, onEdit)}
+                {tool(woman, "Gallery", "View gallery", onGallery)}
+                {tool(woman, "Edit", "Edit profile", onEdit)}
               </div>
             </li>
           );
