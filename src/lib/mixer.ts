@@ -347,7 +347,7 @@ export function buildMix(state: MixState, { women, extras, models }: MixContext)
   const notes = [
     ...(several && !separate && state.mode === "high" ? [`More than ${MOST_PASSES} faces are too small for passes of their own, so this uses Fast Mode.`] : []),
     ...(several && !separate ? ["Fast Mode: all LoRAs work on the whole picture at once, so faces, hair and clothes can mix."] : []),
-    ...(separate ? ["High Quality: each woman is painted in a pass of her own, with only her LoRA. It takes longer."] : []),
+    ...(separate ? ["High Quality: each woman is painted in a pass of her own, with only her LoRA. It takes about four times as long as Fast Mode."] : []),
     ...(factor < 1 ? ["Automatic strengths were lowered, so that the LoRAs work together."] : []),
   ];
   return {
