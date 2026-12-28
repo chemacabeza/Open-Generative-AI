@@ -188,8 +188,8 @@ function Configuration({ state, act }: { state: TrainingState; act: Act }) {
     <div className="grid gap-6">
       <section>
         <h3 className="font-display text-xl font-semibold">Trainer</h3>
-        <p className="mt-1">{engine.state === "ready" ? "Kohya’s sd-scripts 0.13.1 is installed on the training drive, with its own Python." : engine.state === "installing" ? `Installing. ${engine.message}` : "The trainer isn’t installed. It needs about 12 GB on the training drive, and nothing else on this computer changes."}</p>
-        {engine.state === "missing" && engine.message && <p className="mt-1 text-clay">{engine.message}</p>}
+        <p className="mt-1">{engine.state === "ready" || engine.state === "off" ? "Kohya’s sd-scripts 0.13.1 is installed on the training drive, with its own Python." : engine.state === "installing" ? `Installing. ${engine.message}` : "The trainer isn’t installed. It needs about 12 GB on the training drive, and nothing else on this computer changes."}</p>
+        {(engine.state === "missing" || engine.state === "off") && engine.message && <p className="mt-1 text-clay">{engine.message}</p>}
         {engine.state === "missing" && <button type="button" className="btn btn-main mt-2" disabled={state.free < 25e9} onClick={() => void act("install")}>Install the trainer</button>}
         <p className="mt-2 text-sm break-all text-soft">Base model: {base.path}{base.ready ? "" : ", which isn’t there"}. {fileSize(state.free)} free.</p>
       </section>

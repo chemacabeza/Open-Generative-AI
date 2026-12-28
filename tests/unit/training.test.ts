@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -287,4 +288,38 @@ it("judges only what was measured", () => {
   expect(judge(rows([0.1, 0.1, 0.12, 0.15], [0, 10, 20, 30]), 0.8)).toMatchObject({ good: false });
   expect(judge(rows([0.5, 0.5, 0.5, 0.5], [0, 0.2, 0.3, 0.4]), 0.8).text).toMatch(/hardly change/);
   expect(judge(rows([0.1, 0.4, 0.6, 0.7], [0, 30, 50, 60]), 0.8).text).toMatch(/overtraining/);
+});
+
+describe("the training service of the Docker version", () => {
+  const launch = async () => {
+    const socket = path.join(root, "run.sock");
+    const service = spawn(process.execPath, ["docker/trainer.cjs"], { env: { PATH: process.env.PATH, AZULEJO_TRAINER_SOCKET: socket, AZULEJO_TRAINING_FOLDER: folder, AZULEJO_TRAINING_SCRIPTS: path.join(root, "scripts") } as unknown as NodeJS.ProcessEnv, stdio: "ignore" });
+    for (let at = 0; at < 100 && !existsSync(`${socket}.alive`); at++) await new Promise((resolve) => setTimeout(resolve, 50));
+    return { service, options: { service: { socket, client: path.resolve("docker/trainer-client.cjs") } } };
+  };
+
+  it("prepares, trains, pauses and stops through its socket, and says when it isn't there", async () => {
+    const { service, options } = await launch();
+    try {
+      await training.close();
+      training = start(options);
+      expect((await training.view()).engine).toEqual({ state: "ready", message: null });
+      const id = await dataset("Vera");
+      training.train([id]);
+      await until(async () => (await job()).status === "done", 600);
+      const calls = readFileSync(path.join(trainer.engine, "calls"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { args: string[]; env: string[] });
+      expect(calls.some(({ args }) => args[0].endsWith("run.py"))).toBe(true);
+      expect(calls.every(({ env }) => env.every((name) => !/KEY|TOKEN|SOCKET/.test(name)))).toBe(true);
+
+      // A service that dies takes the training with it, and that is said.
+      trainer.set({ stepMs: 60 });
+      training.train([id]);
+      await until(async () => (await job(1)).status === "training");
+      service.kill("SIGKILL");
+      await until(async () => (await job(1)).status === "failed");
+      expect((await job(1)).message).toContain("The training service isn't running");
+    } finally {
+      service.kill("SIGKILL");
+    }
+  });
 });

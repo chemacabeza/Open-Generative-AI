@@ -133,7 +133,7 @@ export interface TrainingState {
   free: number;
   /** Why nothing can be stored there, or null. */
   problem: string | null;
-  engine: { state: "missing" | "installing" | "ready"; message: string | null };
+  engine: { state: "missing" | "installing" | "ready" | /** Installed, but its service isn't running. */ "off"; message: string | null };
   base: { path: string; ready: boolean };
   gpu: TrainerGpu | null;
   creator: string;

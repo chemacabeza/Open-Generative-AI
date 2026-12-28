@@ -6,3 +6,6 @@ services:
       - nvidia.com/gpu=all
     environment:
       AZULEJO_REQUIRE_GPU: "1" # stop with an error instead of quietly using the CPU
+  trainer:
+    devices:
+      - nvidia.com/gpu=all

@@ -19,6 +19,7 @@ The same server runs in the browser version, inside Electron (`desktop/`) and in
 | `src/lib/server/local/` | The local engine, models and LoRAs |
 | `src/lib/server/training/` | LoRA training: import, datasets, the queue, and the lock that keeps two apps from working in one folder |
 | `src/lib/server/previews/` | Pictures of published LoRAs: synchronization, one folder per model, matching by SHA-256 |
+| `docker/trainer.cjs` | The training service in Docker. The studio runs `tool.py` and `run.py` in it through a socket file, and nothing else |
 | `training/` | What runs in the trainer's own Python: `setup.sh` installs it, `tool.py` prepares and measures pictures, `run.py` starts sd-scripts |
 | `src/components/Studio.tsx` | The one page. `useRoute.ts` keeps the section in the address |
 

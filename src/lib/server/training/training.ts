@@ -12,7 +12,7 @@ import { inspectFile } from "../local/checkpoint";
 import { isDisconnected } from "../local/drives";
 import type { LocalAi } from "../local/localAi";
 import { CivitaiImages, type SourceImage, type SourceModel } from "./civitaiImages";
-import { TrainerEngine } from "./python";
+import { TrainerEngine, type TrainerService } from "./python";
 import { datasetName, save, TrainingError, TrainingStore, type Report, type SavedDataset, type SavedJob } from "./store";
 
 const NEEDED_MB = 11_000;
@@ -33,6 +33,8 @@ interface Maker {
 interface Options {
   folder: string;
   scripts: string;
+  /** Where training runs in a container of its own. */
+  service?: TrainerService;
   loraFolder: string;
   base: string;
   local: LocalAi | null;
@@ -70,7 +72,7 @@ export class Training {
 
   constructor(private readonly options: Options) {
     this.store = new TrainingStore(options.folder);
-    this.engine = new TrainerEngine(options.folder, options.scripts);
+    this.engine = new TrainerEngine(options.folder, options.scripts, options.service);
     this.civitai = new CivitaiImages(options.civitai);
   }
 
@@ -458,6 +460,7 @@ export class Training {
   train(ids: unknown) {
     const chosen = this.chosen(ids);
     if (!this.engine.ready) throw new TrainingError("Install the trainer first. It is under Training Configuration.");
+    if (this.engine.off) throw new TrainingError(this.engine.off);
     this.checkBase();
     for (const id of chosen) if (!this.store.read(id).approved) throw new TrainingError(`${id}: review and approve it first.`);
     for (const id of chosen) {
@@ -679,6 +682,7 @@ export class Training {
   private async startNext() {
     const job = this.jobs.find(({ status }) => status === "waiting");
     if (!job || this.task) return;
+    if (this.engine.off) return this.wait(job, this.engine.off);
     if (this.options.local?.engine.working) return this.wait(job, "Waiting for local images to finish.");
     const gpu = await (this.options.gpu ?? readTrainerGpu)();
     if (!gpu) return this.fail(job, "No NVIDIA card was found. Training never moves to the processor.");
@@ -964,7 +968,7 @@ function tail(file: string, bytes = 8000): string {
 
 function explain(log: string) {
   if (/out of memory/i.test(log)) return "The graphics card ran out of memory. Close other programs that use it, then resume or train again.";
-  const own = /^AZULEJO: (PyTorch.+)$/m.exec(log)?.[1];
+  const own = /^AZULEJO: ((?:PyTorch|The training service).+)$/m.exec(log)?.[1];
   if (own) return own;
   if (/No space left/i.test(log)) return "The training drive is full.";
   return "The trainer stopped with an error. Open the log to see it.";

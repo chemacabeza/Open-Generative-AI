@@ -1,10 +1,17 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { TrainingError } from "./store";
 
 /** Must match VERSION in training/setup.sh. */
 const VERSION = "1";
+
+/** In Docker, its programs run in a container of their own, which writes a file next to its socket while it lives. */
+export interface TrainerService {
+  socket: string;
+  client: string;
+}
+const OFF = "The training service isn’t running. Start it with ./run.sh training";
 
 /** The trainer that training/setup.sh installs on the shared drive, and the scripts that come with this app. */
 export class TrainerEngine {
@@ -16,9 +23,27 @@ export class TrainerEngine {
   constructor(
     private readonly training: string,
     readonly scripts: string,
+    private readonly service: TrainerService | null = null,
   ) {
     this.folder = path.join(training, ".engine");
     this.python = path.join(this.folder, "venv/bin/python");
+  }
+
+  /** Why nothing can run now, though it is installed. */
+  get off(): string | null {
+    if (!this.service) return null;
+    const alive = statSync(`${this.service.socket}.alive`, { throwIfNoEntry: false });
+    return alive && Date.now() - alive.mtimeMs < 20_000 ? null : OFF;
+  }
+
+  /** The same program here, or in the service. */
+  private command(...args: string[]): [string, ...string[]] {
+    return this.service ? [process.execPath, this.service.client, this.python, ...args] : [this.python, ...args];
+  }
+
+  private mustRun() {
+    if (!this.ready) throw new TrainingError("Install the trainer first. It is under Training Configuration.");
+    if (this.off) throw new TrainingError(this.off);
   }
 
   get ready() {
@@ -28,6 +53,7 @@ export class TrainerEngine {
 
   view() {
     if (this.installing) return { state: "installing" as const, message: this.installing.last };
+    if (this.ready && this.off) return { state: "off" as const, message: this.off };
     return this.ready ? { state: "ready" as const, message: null } : { state: "missing" as const, message: this.problem };
   }
 
@@ -55,8 +81,9 @@ export class TrainerEngine {
 
   /** Runs one task of training/tool.py. */
   async run<T>(task: string, request: object, onProgress: (done: number, total: number, label: string) => void = () => undefined): Promise<T> {
-    if (!this.ready) throw new TrainingError("Install the trainer first. It is under Training Configuration.");
-    const child = spawn(this.python, ["-u", path.join(this.scripts, "tool.py"), task], { env: this.environment(true), stdio: ["pipe", "pipe", "pipe"] });
+    this.mustRun();
+    const [program, ...rest] = this.command("-u", path.join(this.scripts, "tool.py"), task);
+    const child = spawn(program, rest, { env: this.environment(true), stdio: ["pipe", "pipe", "pipe"] });
     this.tasks.add(child);
     let answer: string | null = null;
     let errors = "";
@@ -88,7 +115,7 @@ export class TrainerEngine {
   /** A trainer writes to a log file, and gets a signal if this process dies. */
   train(script: string, args: string[], log: string): ChildProcess {
     mkdirSync(path.dirname(log), { recursive: true });
-    const child = spawn("/usr/bin/setpriv", ["--pdeathsig", "TERM", "--", this.python, "-u", path.join(this.scripts, "run.py"), path.join(this.folder, "sd-scripts", script), ...args], {
+    const child = spawn("/usr/bin/setpriv", ["--pdeathsig", "TERM", "--", ...this.command("-u", path.join(this.scripts, "run.py"), path.join(this.folder, "sd-scripts", script), ...args)], {
       cwd: path.join(this.folder, "sd-scripts"),
       env: this.environment(true),
       stdio: ["ignore", "pipe", "pipe"],
@@ -119,6 +146,7 @@ export class TrainerEngine {
       HF_HOME: path.join(this.folder, "hf"),
       HF_HUB_DISABLE_TELEMETRY: "1",
       PYTHONDONTWRITEBYTECODE: "1",
+      ...(this.service && { AZULEJO_TRAINER_SOCKET: this.service.socket }),
       ...(offline && { HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1" }),
     } as unknown as NodeJS.ProcessEnv;
   }

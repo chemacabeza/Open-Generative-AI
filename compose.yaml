@@ -25,6 +25,8 @@ services:
       AZULEJO_MODEL_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Models
       AZULEJO_LORA_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRAs
       AZULEJO_TRAINING_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRA-Training
+      AZULEJO_TRAINER_SOCKET: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/run/trainer.sock
+      AZULEJO_TRAINER_CLIENT: /app/docker/trainer-client.cjs
       AZULEJO_KEY_FILE: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/config/keys.env
       TZ: ${TZ:-UTC}
     secrets: [azulejo_keys]
@@ -38,6 +40,7 @@ services:
       - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/images", target: /data/images, bind: { create_host_path: false } }
       - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/downloads", target: /data/models, bind: { create_host_path: false } }
       - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/cache", target: /cache, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/run", target: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/run", bind: { create_host_path: false } }
       - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/backups", target: /backups, bind: { create_host_path: false } }
     healthcheck:
       test: ["CMD", "/app/docker/healthcheck.sh"]
@@ -46,6 +49,43 @@ services:
       start_period: 60s
       retries: 3
     stop_grace_period: 100s # a cloud request that was just sent gets to hear its answer
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Optional: ./run.sh training adds it, ./run.sh training-off removes it. It runs what the studio asks for
+  # through a socket file. PyTorch and sd-scripts are on the shared drive, not in the image.
+  trainer:
+    profiles: [training]
+    image: azulejo-studio:local
+    container_name: azulejo-studio-trainer
+    entrypoint: ["node", "/app/docker/trainer.cjs"]
+    user: "${AZULEJO_UID:-1000}:${AZULEJO_GID:-1000}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 1024
+    network_mode: none
+    shm_size: 2g
+    tmpfs: ["/tmp:size=2g,mode=1777"]
+    environment:
+      AZULEJO_TRAINING_FOLDER: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRA-Training
+      AZULEJO_TRAINER_SOCKET: ${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/run/trainer.sock
+      TZ: ${TZ:-UTC}
+    volumes:
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Models", target: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Models", read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRA-Training", target: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/LoRA-Training", bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/images", target: /data/images, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/run", target: "${AZULEJO_STORAGE:-/media/Shared/Azulejo-Studio}/Docker/run", bind: { create_host_path: false } }
+    healthcheck:
+      test: ["CMD", "node", "/app/docker/trainer.cjs", "--check"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    stop_grace_period: 100s # a training that is being saved gets to finish that
     restart: unless-stopped
     logging:
       driver: json-file

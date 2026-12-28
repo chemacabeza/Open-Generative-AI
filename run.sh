@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
-readonly ROOT SERVICE=studio CONTAINER=azulejo-studio-app IMAGE=azulejo-studio:local
+readonly ROOT SERVICE=studio CONTAINER=azulejo-studio-app TRAINER=azulejo-studio-trainer IMAGE=azulejo-studio:local
 readonly MIN_BUILD_GB=8 MIN_DATA_GB=5 HEALTH_SECONDS=180
 
 STORAGE=/media/Shared/Azulejo-Studio
@@ -14,6 +14,7 @@ GUI=0
 MODE=
 GPU_NAME=
 GPU_PROBLEM=
+TRAINING=0
 
 # ---------- Output ----------
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then G=$'\e[32m' R=$'\e[31m' Y=$'\e[33m' B=$'\e[1m' N=$'\e[0m'; else G='' R='' Y='' B='' N=''; fi
@@ -65,6 +66,7 @@ compose() {
   local files=(-f "$ROOT/compose.yaml")
   [[ "$MODE" == gpu ]] && files+=(-f "$ROOT/compose.gpu.yaml")
   [[ -f "$STORAGE/Docker/config/folders.json" ]] && files+=(-f "$STORAGE/Docker/config/folders.json")
+  (( TRAINING )) && files+=(--profile training)
   AZULEJO_STORAGE="$STORAGE" AZULEJO_PORT="$PORT" AZULEJO_UID="$(id -u)" AZULEJO_GID="$(id -g)" \
     AZULEJO_FINGERPRINT="${FINGERPRINT:-unknown}" TZ="${TZ:-$(cat /etc/timezone 2>/dev/null || echo UTC)}" \
     docker compose --project-directory "$ROOT" --env-file /dev/null "${files[@]}" "$@"
@@ -116,9 +118,9 @@ check_storage() {
 
 make_folders() {
   local name
-  for name in data images config cache downloads backups; do mkdir -p -- "$STORAGE/Docker/$name"; done
+  for name in data images config cache downloads backups run; do mkdir -p -- "$STORAGE/Docker/$name"; done
   mkdir -p -- "$STORAGE/LoRA-Training"
-  chmod 700 -- "$STORAGE/Docker/config" "$STORAGE/Docker/data" "$STORAGE/Docker/backups"
+  chmod 700 -- "$STORAGE/Docker/config" "$STORAGE/Docker/data" "$STORAGE/Docker/backups" "$STORAGE/Docker/run"
   local keys="$STORAGE/Docker/config/keys.env"
   if [[ ! -e "$keys" ]]; then
     ( umask 077; cat > "$keys" <<'KEYS'
@@ -266,13 +268,16 @@ build() {
 build_if_needed() {
   FINGERPRINT="$(fingerprint)"
   local have; have="$(image_fingerprint)"
-  if [[ -z "$have" ]]; then build; elif [[ "$have" != "$FINGERPRINT" ]]; then info "The source changed since the last build."; build; else ok "Image up to date"; fi
+  if [[ -z "$have" ]]; then build; elif [[ "$have" != "$FINGERPRINT" ]]; then
+    if is_running && [[ "$(training_job active)" ]]; then die "The source changed, but a LoRA is being trained, and a new version would interrupt it." "Wait for it, or save and stop it with: $ROOT/run.sh training-stop"; fi
+    info "The source changed since the last build."; build; else ok "Image up to date"; fi
 }
 
 # ---------- Running ----------
 state() {
   local now
-  if now="$(docker inspect --type container --format '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' "$CONTAINER" 2>/dev/null)"; then echo "$now"; else echo missing; fi
+  local which="${1:-$CONTAINER}"
+  if now="$(docker inspect --type container --format '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' "$which" 2>/dev/null)"; then echo "$now"; else echo missing; fi
 }
 is_running() { [[ "$(state)" == running* ]]; }
 
@@ -299,7 +304,7 @@ wait_healthy() {
 }
 
 fetch() { curl --silent --show-error --fail --max-time 15 "http://localhost:$PORT$1"; }
-json() { python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1], {"d": d, "len": len, "sum": sum}))' "$1"; }
+json() { python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1], {"d": d, "len": len, "sum": sum, "min": min}))' "$1"; }
 
 open_browser() {
   local place="${1:-}"
@@ -335,8 +340,12 @@ start() {
   port_is_free
   build_if_needed
   confirm_gpu "$wanted"
+  # The training service was asked for now, or was there before.
+  if [[ "$(state "$TRAINER")" != missing ]]; then TRAINING=1; fi
+  if (( TRAINING )) && [[ "$MODE" != gpu ]]; then warn "The training service needs the NVIDIA card, so it stays off."; quiet docker stop "$TRAINER" 2>/dev/null || true; TRAINING=0; fi
+  local services=("$SERVICE"); if (( TRAINING )); then services+=(trainer); fi
   # One fixed project and container name: starting again changes nothing, or replaces it.
-  compose up -d --no-build --remove-orphans "$SERVICE" || { show_logs; die "The container couldn't start." "The reason is in the output above." "Check the setup with: $ROOT/run.sh doctor"; }
+  compose up -d --no-build --remove-orphans "${services[@]}" || { show_logs; die "The container couldn't start." "The reason is in the output above." "Check the setup with: $ROOT/run.sh doctor"; }
   remember_mode
   info "Waiting for the studio..."
   wait_healthy
@@ -355,6 +364,11 @@ start() {
   ok "Backend healthy"
   [[ "$(fetch /)" == *"Azulejo Studio"* ]] || die "The page isn't what was expected." "See the log: $ROOT/run.sh logs"
   ok "Frontend healthy"
+  if (( TRAINING )); then
+    for _ in $(seq 30); do [[ "$(state "$TRAINER")" != running/healthy ]] || break; sleep 1; done
+    [[ "$(state "$TRAINER")" == running/healthy ]] || { docker logs --tail 15 "$TRAINER" >&2 || true; die "The training service didn't start." "The studio itself works. Check the setup with: $ROOT/run.sh doctor"; }
+    ok "Training service ready. It trains only what you start in the studio"
+  fi
   printf '\n%sAzulejo Studio is ready.%s\n\nApplication URL:\nhttp://localhost:%s\n\n' "$B" "$N" "$PORT"
   open_browser "${OPEN_AT:-}"
   summary "$found"
@@ -376,8 +390,9 @@ prepare() { quiet check_docker; quiet check_storage; make_folders; recall_mode; 
 stop() {
   prepare; lock
   [[ "$(state)" != missing ]] || { ok "The studio isn't running"; return; }
-  info "Stopping. A download continues where it was next time."
-  compose stop "$SERVICE"
+  info "Stopping. Unfinished downloads and trainings are kept. Resume them in the studio."
+  compose stop "$SERVICE" # first, because it has a running training saved
+  if [[ "$(state "$TRAINER")" == running* ]]; then quiet docker stop --time 100 "$TRAINER"; fi
   ok "Stopped. Your images, history and models are kept."
 }
 
@@ -387,6 +402,7 @@ status() {
   local now; now="$(state)"
   echo "Container: $now"
   [[ "$now" == running* ]] || { echo "Start it with: $ROOT/run.sh"; return 1; }
+  echo "Training:  $(state "$TRAINER" | sed "s/^missing$/not added (optional: .\/run.sh training)/")"
   echo "Mode:      $MODE"
   echo "URL:       http://localhost:$PORT"
   docker stats --no-stream --format 'CPU:       {{.CPUPerc}}'$'\n''Memory:    {{.MemUsage}}' "$CONTAINER"
@@ -419,6 +435,8 @@ t_foreign()   { [[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: example.c
 t_health()    { docker exec "$CONTAINER" /app/docker/healthcheck.sh; }
 t_page()      { [[ "$(fetch /)" == *"Azulejo Studio"* ]]; }
 t_database()  { [[ "$(docker exec "$CONTAINER" node -e 'const D=require("/app/server/node_modules/better-sqlite3");console.log(new D("/data/azulejo.db",{readonly:true}).pragma("integrity_check",{simple:true}))')" == ok ]]; }
+t_trainer()   { [[ "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} {{.HostConfig.NetworkMode}}' "$TRAINER")" == "false true [ALL] [no-new-privileges:true] none" && "$(docker exec "$TRAINER" id -u)" == "$(id -u)" ]] && ! docker inspect "$TRAINER" | grep -Eq 'docker.sock|azulejo_keys'; }
+t_cuda()      { docker exec -e HF_HUB_OFFLINE=1 "$TRAINER" "$STORAGE/LoRA-Training/.engine/venv/bin/python" -c 'import torch; assert torch.cuda.is_available(); x = torch.rand(2048, 2048, device="cuda"); assert (x @ x).isfinite().all(); print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0))' > "$STORAGE/Docker/run/cuda" && [[ "$(fetch /api/training | json 'd["engine"]["state"]')" == ready ]]; }
 t_separate()  { ! docker inspect --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' "$CONTAINER" | grep -q '\.local/share/azulejo-studio'; }
 t_secrets()   { ! docker inspect "$CONTAINER" "$IMAGE" | grep -Eq '"(HF_TOKEN|CIVITAI_API_KEY|MUAPI_API_KEY)='; }
 t_weights()   { [[ -z "$(docker run --rm --network none --entrypoint find "$IMAGE" /app -name '*.safetensors' -o -name '*.ckpt' -o -name '*.gguf' -o -name '.env*' -o -name '*.db')" ]]; }
@@ -431,14 +449,16 @@ t_image() {
   # A temporary container with an empty library in memory. Models are read-only, and there is no network.
   local name="azulejo-selftest-$$" args=() folder result
   [[ "$MODE" == gpu ]] && args+=(--device nvidia.com/gpu=all -e AZULEJO_REQUIRE_GPU=1)
+  # A LoRA of yours, if there is one for SDXL that isn't large. It is only read.
+  local lora; lora="$(fetch /api/local | json 'min(((x["size"], x["path"]) for x in d["loras"] if x["family"] == "sdxl" and x["size"] > 1e8), default=(0, ""))[1]' 2>/dev/null || true)"
+  [[ -f "$lora" && "$MODE" == gpu ]] && args+=(--mount "type=bind,source=$lora,target=/extra/$(basename -- "$lora"),readonly")
   docker run -d --rm --name "$name" --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user "$(id -u):$(id -g)" \
     --tmpfs "/tmp:mode=1777" --tmpfs "/data:mode=1777" --tmpfs "/data/images:mode=1777" --tmpfs "/data/models:mode=1777" --tmpfs "/cache:mode=1777" --tmpfs "/loras:mode=1777" \
     -v "$STORAGE/Models:$STORAGE/Models:ro" -e "AZULEJO_MODEL_FOLDER=/data/models" -e AZULEJO_LORA_FOLDER=/loras "${args[@]}" "$IMAGE" >/dev/null || return 1
   result="$(docker exec "$name" sh -c "curl -V >/dev/null 2>&1; node -e 'fetch(\"http://127.0.0.1:4311/\")' 2>/dev/null; for i in \$(seq 60); do /app/docker/healthcheck.sh 2>/dev/null && break; sleep 1; done; node -e '
     fetch(\"http://127.0.0.1:4311/api/local/folders\",{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify({path:process.argv[1]})}).then((r)=>process.exit(r.ok?0:1))' '$STORAGE/Models' && node /app/docker/selftest.cjs" 2>&1)" || { echo "$result"; docker logs --tail 5 "$name" 2>&1; docker stop -t 5 "$name" >/dev/null; return 1; }
   docker stop -t 10 "$name" >/dev/null
-  IMAGE_RESULT="$(tail -n 1 <<<"$result")"
-  printf '%s\n' "$IMAGE_RESULT" > "$STORAGE/Docker/config/selftest.json"
+  grep '^{' <<<"$result" > "$STORAGE/Docker/config/selftest.json"
 }
 
 tests() {
@@ -461,8 +481,13 @@ tests() {
   check "Local models are listed" t_models
   check "LoRAs are listed" t_loras
   [[ "$MODE" != gpu ]] || check "The engine uses the NVIDIA card" t_gpu
+  if [[ "$(state "$TRAINER")" == running* ]]; then
+    check "The training service has no network, keys or privileges" t_trainer
+    check "PyTorch uses the NVIDIA card (CUDA) in it, and the studio reaches it" t_cuda
+    info "PyTorch, CUDA, card: $(cat "$STORAGE/Docker/run/cuda" 2>/dev/null)"
+  fi
   check "A real image, made offline in a temporary library" t_image
-  [[ -f "$STORAGE/Docker/config/selftest.json" ]] && { info "$(json '"{model} on {device}: {size} in {seconds} s".format(**d)' < "$STORAGE/Docker/config/selftest.json")"; rm -f -- "$STORAGE/Docker/config/selftest.json"; }
+  [[ -f "$STORAGE/Docker/config/selftest.json" ]] && { while read -r line; do info "$(json '"{model}{with_lora} on {device}: {size} in {seconds} s, card up to {busy}% busy, {memoryMb} MiB used".format(with_lora=" with the LoRA " + d["lora"] if d["lora"] else "", **d)' <<<"$line")"; done < "$STORAGE/Docker/config/selftest.json"; rm -f -- "$STORAGE/Docker/config/selftest.json"; }
   check "Unit tests" t_unit
   echo
   if (( FAILED )); then die "$FAILED checks failed."; fi
@@ -504,11 +529,62 @@ doctor() {
   ok "No problems found"
 }
 
+# Asks a running studio, and changes nothing.
+models() {
+  need_running
+  fetch /api/local | python3 -I -c '
+import json, sys
+state = json.load(sys.stdin)
+size = lambda each: "{:6.1f} GB".format(each["size"] / 1e9)
+print("Models")
+for each in sorted(state["models"], key=lambda each: each["name"].lower()):
+    print(" ", size(each), " {:<7}{}{}".format(each["family"], each["name"], "" if each["available"] else "  (the file is gone)"))
+print("LoRAs:", len(state["loras"]), "files,", size({"size": sum(each["size"] for each in state["loras"])}).strip())
+active = [each for each in state["downloads"] if each["status"] not in ("done", "completed", "canceled")]
+print("Downloads:", len(active) or "none")
+for each in active: print("  {}  {}".format(each["status"], each.get("name") or each.get("file") or ""))'
+  info "Add more in the studio, under Hugging Face or Civitai. This command downloads nothing."
+}
+
+# Puts a backup back. What is there now is backed up first, so this can be undone too.
+restore() {
+  local name="$1" was=0
+  prepare
+  if [[ -z "$name" ]]; then
+    echo "Backups in $STORAGE/Docker/backups:"
+    find "$STORAGE/Docker/backups" -mindepth 1 -maxdepth 1 -name 'azulejo-*' -printf '  %f\n' | sort
+    echo "Put one back with: ./run.sh restore NAME"
+    return
+  fi
+  [[ "$name" =~ ^azulejo-[0-9]{8}-[0-9]{6}$ && -f "$STORAGE/Docker/backups/$name/azulejo.db" ]] || die "There is no backup called $name." "See which there are: $ROOT/run.sh restore"
+  if is_running; then
+    was=1
+    [[ -z "$(training_job active)" ]] || die "A LoRA is being trained." "Save and stop it first with: $ROOT/run.sh training-stop"
+  fi
+  info "Saving the present state first."
+  backup
+  if (( was )); then compose stop "$SERVICE"; fi
+  local result
+  result="$(compose run --rm --no-deps -T --entrypoint node "$SERVICE" /app/docker/restore.cjs "$name")" || { if (( was )); then compose start "$SERVICE"; fi; die "The backup wasn't restored." "The reason is above."; }
+  ok "Restored $name: $(json 'str(d["jobs"]) + " history entries, " + str(d["images"]) + " missing files put back"' <<<"$result")"
+  if (( was )); then compose start "$SERVICE"; wait_healthy; ok "The studio is running again"; else info "Start it with: $ROOT/run.sh"; fi
+}
+
+# Only for this account, and only when asked. Without it, Docker itself brings back a studio that was running.
+autostart() {
+  local file="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/azulejo-studio-docker.desktop"
+  case "$1" in
+    on) launcher "$file" "Azulejo Studio opens after you sign in. Undo it with: $ROOT/run.sh autostart off" ;;
+    off) rm -f -- "$file"; ok "Azulejo Studio no longer opens after you sign in" ;;
+    *) if [[ -f "$file" ]]; then echo "On: it opens after you sign in."; else echo "Off. Turn it on with: ./run.sh autostart on"; fi ;;
+  esac
+}
+
 launcher() {
-  local folder="${XDG_DATA_HOME:-$HOME/.local/share}/applications" icon="$ROOT/desktop/icon.svg" run="$ROOT/run.sh"
+  local file="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/applications/azulejo-studio-docker.desktop}" icon="$ROOT/desktop/icon.svg" run="$ROOT/run.sh"
   [[ "$run" != *[\"\`\$\\%]* ]] || die "The project's path has characters that a launcher can't use."
-  mkdir -p -- "$folder"
-  cat > "$folder/azulejo-studio-docker.desktop" <<DESKTOP
+  mkdir -p -- "$(dirname -- "$file")"
+  cat > "$file" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Azulejo Studio Docker
@@ -520,8 +596,9 @@ Categories=Graphics;
 Keywords=image;art;AI;docker;
 StartupNotify=false
 DESKTOP
+  if (( $# > 1 )); then ok "$2"; return; fi
   ok "Launcher added: Azulejo Studio Docker"
-  info "Remove it with: rm '$folder/azulejo-studio-docker.desktop'"
+  info "Remove it with: rm '$file'"
 }
 
 usage() {
@@ -539,11 +616,14 @@ Azulejo Studio in Docker
   ./run.sh build      build the image if the source changed
   ./run.sh rebuild    build it again from nothing; no data is deleted
   ./run.sh update     build from the source here, and restart
+  ./run.sh models     list the installed models, LoRAs and downloads
   ./run.sh backup     save the history, images and settings
+  ./run.sh restore    list the backups; with a name, put that one back
   ./run.sh test       test the application and its container
   ./run.sh doctor     look for problems
 
-  ./run.sh training         install the LoRA trainer if needed, and open the LoRA Training Studio
+  ./run.sh training         add the training service (it is installed once), and open the LoRA Training Studio
+  ./run.sh training-off     remove that service; datasets and LoRAs are kept
   ./run.sh training-status  what is being trained, and how far it is
   ./run.sh training-logs    follow the log of the current training
   ./run.sh training-stop    save and stop the current training; it can go on later
@@ -552,6 +632,7 @@ Azulejo Studio in Docker
   ./run.sh images NAME      import the LoRA images of this Civitai profile, such as your own
 
   ./run.sh launcher   add "Azulejo Studio Docker" to the applications menu
+  ./run.sh autostart on|off open the studio after you sign in, or not
   ./run.sh help       this text
 
 Settings: copy .env.docker.example to .env.docker
@@ -571,7 +652,16 @@ training() {
     "$ROOT/training/setup.sh" "$STORAGE/LoRA-Training" || die "The trainer couldn't be installed." "The reason is above. Run this again to continue where it stopped."
   fi
   ok "LoRA trainer ready"
-  OPEN_AT="/#/training" start gpu
+  TRAINING=1 OPEN_AT="/#/training" start gpu
+}
+
+training_off() {
+  prepare; lock
+  if [[ "$(state "$TRAINER")" == missing ]]; then ok "The training service isn't there"; return; fi
+  if is_running && [[ "$(training_job active)" ]]; then die "A LoRA is being trained." "Save and stop it first with: $ROOT/run.sh training-stop"; fi
+  quiet docker stop --time 100 "$TRAINER" # so that it says goodbye to the studio
+  quiet docker rm "$TRAINER"
+  ok "Training service removed. Your datasets, checkpoints and LoRAs are kept."
 }
 
 need_studio() { is_running || die "The studio isn't running." "Start it with: $ROOT/run.sh training"; }
@@ -667,7 +757,7 @@ PY
 main() {
   if [[ "${1:-}" == --gui ]]; then GUI=1; shift; fi
   local command="${1:-start}"
-  (( $# <= 1 )) || [[ "$command" == images && $# == 2 ]] || die "One command at a time." "See: $ROOT/run.sh help"
+  (( $# <= 1 )) || [[ "$command" =~ ^(images|restore|autostart)$ && $# == 2 ]] || die "One command at a time." "See: $ROOT/run.sh help"
   (( EUID != 0 )) || die "Don't run this as root." "Your own account is enough, and keeps your files yours."
   load_settings
   case "$command" in
@@ -687,6 +777,10 @@ main() {
     training-status) training_status || exit 1 ;;
     training-logs) training_logs ;;
     training-stop) training_stop ;;
+    training-off) training_off ;;
+    models) models ;;
+    restore) restore "${2:-}" ;;
+    autostart) autostart "${2:-}" ;;
     images) images "${2:-}" ;;
     launcher) launcher ;;
     help|-h|--help) usage ;;

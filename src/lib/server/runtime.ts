@@ -60,6 +60,7 @@ function start(): Runtime {
   const training = new Training({
     folder: process.env.AZULEJO_TRAINING_FOLDER || TRAINING_FOLDER,
     scripts: process.env.AZULEJO_TRAINING_SCRIPTS || path.join(/* turbopackIgnore: true */ process.cwd(), "training"),
+    ...(process.env.AZULEJO_TRAINER_SOCKET && process.env.AZULEJO_TRAINER_CLIENT && { service: { socket: process.env.AZULEJO_TRAINER_SOCKET, client: process.env.AZULEJO_TRAINER_CLIENT } }),
     loraFolder: process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER,
     base: path.join(process.env.AZULEJO_MODEL_FOLDER || MODEL_FOLDER, "sd_xl_base_1.0.safetensors"),
     local,

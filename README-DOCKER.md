@@ -8,6 +8,24 @@ That checks Docker, the shared drive and the graphics card, builds the image if
 the source changed, starts the studio, waits until it answers, and opens
 <http://localhost:4311>. The desktop app is separate and keeps working.
 
+```mermaid
+flowchart LR
+  browser["Browser<br/>localhost:4311"] --> studio
+  subgraph docker["Docker, project azulejo-studio, image azulejo-studio:local"]
+    studio["<b>azulejo-studio-app</b><br/>page, server, SQLite, queue, downloads<br/>images: stable-diffusion.cpp, Vulkan"]
+    trainer["<b>azulejo-studio-trainer</b> (optional)<br/>datasets, captions, training: PyTorch, CUDA<br/>no network, no keys, no port"]
+    studio <-->|"socket file<br/>Docker/run/trainer.sock"| trainer
+  end
+  studio --> net["Hugging Face, Civitai, MuAPI<br/>only when you use them"]
+  studio --- gpu(["RTX 4090, one heavy job at a time"])
+  trainer --- gpu
+  studio --- drive[("/media/Shared/Azulejo-Studio<br/>Models, LoRAs, LoRA-Training, Docker")]
+  trainer --- drive
+```
+
+Page, server, database and local images are one program, so they are one
+container. Training is another one, because it is optional and much heavier.
+
 ## Commands
 
 | Command | What it does |
@@ -22,15 +40,19 @@ the source changed, starts the studio, waits until it answers, and opens
 | `./run.sh build` | Builds the image if the source changed |
 | `./run.sh rebuild` | Builds it again from nothing. No data is deleted |
 | `./run.sh update` | Builds from the source here and restarts |
+| `./run.sh models` | Lists installed models, LoRAs and downloads. Downloads nothing |
 | `./run.sh backup` | Saves history, images and settings, and checks the copy |
-| `./run.sh test` | Checks the container, makes a real image offline, runs the unit tests |
+| `./run.sh restore` | Lists the backups. With a name, puts that one back |
+| `./run.sh test` | Checks the containers, makes real images offline, also with one of your LoRAs, measures the card, runs the unit tests |
 | `./run.sh doctor` | Looks for problems and says how to solve them |
-| `./run.sh training` | Installs the LoRA trainer if needed, starts with the NVIDIA card and opens the LoRA Training Studio |
+| `./run.sh training` | Adds the training service, installs PyTorch on the drive the first time, and opens the LoRA Training Studio. Trains nothing by itself |
+| `./run.sh training-off` | Removes the training service. Datasets, checkpoints and LoRAs are kept |
 | `./run.sh training-status` | What is being trained, how far it is, and the state of the card |
 | `./run.sh training-logs` | Follows the log of the current training |
 | `./run.sh training-stop` | Saves and stops the current training. It can be resumed |
 | `./run.sh images NAME` | Imports the pictures that a Civitai profile posted with its LoRAs. Without the name, it synchronizes the profile again |
 | `./run.sh launcher` | Adds "Azulejo Studio Docker" to the applications menu |
+| `./run.sh autostart on` | Opens the studio after you sign in, for your account only. `off` undoes it |
 
 Only one command runs at a time. Starting twice reuses the same container.
 Automatic mode may fall back to the CPU, and says so. `gpu` never does.
@@ -49,6 +71,7 @@ Everything is under `/media/Shared/Azulejo-Studio` (`AZULEJO_STORAGE`):
 | `Docker/downloads/` | The lists of models, LoRAs and downloads |
 | `Docker/config/` | Keys, the last mode, extra folders |
 | `Docker/cache/` | Shader cache; can be deleted while stopped |
+| `Docker/run/` | The socket file between the two containers |
 | `Docker/backups/` | Made by `./run.sh backup` |
 
 If the drive isn't connected, `run.sh` stops before it creates anything.
@@ -59,7 +82,12 @@ Each has a unique hidden name, and a finished file never replaces another, so
 the desktop app and the container can't damage each other's files. Don't start
 the same download in both: it would be fetched twice.
 
-**LoRA training** is not part of the image. `./run.sh training` installs PyTorch
+**LoRA training** has a container of its own, `azulejo-studio-trainer`. Once added
+with `./run.sh training`, it starts and stops with the studio and waits, without
+using the card, until you approve a dataset and start it. If a container stops
+during training, the last saved state is kept, and "Resume" goes on from there.
+
+PyTorch isn't part of the image. `./run.sh training` installs PyTorch
 and Kohya's sd-scripts in `LoRA-Training/.engine` on the shared drive (about
 12 GB, once), where the desktop app finds them too. Only one of the two apps can
 change that folder at a time; the other one can look. Training never runs on the
@@ -98,6 +126,18 @@ driver update without a restart:
 sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
 ```
 
+Training uses CUDA, through PyTorch 2.8. While a LoRA is being trained, local
+images wait. They are made when you pause it or when it has finished. Training
+also waits until the card has enough free memory, whatever is using it.
+
+## Starting by itself
+
+If the studio was running, Docker brings it back after a crash or a restart of
+the computer, without opening a browser. After `./run.sh stop` it stays off.
+
+To have it open after you sign in, run `./run.sh autostart on`. It changes
+nothing for other accounts and needs no administrator rights.
+
 ## Security
 
 - Runs as your own user, with a read-only system, no Linux capabilities and no
@@ -109,17 +149,17 @@ sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
 
 ## Backup and restore
 
-`./run.sh backup` copies the database while it is in use, without stopping. To
-go back to a backup:
+`./run.sh backup` copies the database while it is in use, without stopping.
+Models, LoRAs, their pictures, datasets and keys aren't in it.
 
 ```bash
-./run.sh stop
-cd /media/Shared/Azulejo-Studio/Docker
-mv data/azulejo.db data/azulejo.db.old && rm -f data/azulejo.db-wal data/azulejo.db-shm
-cp backups/<name>/azulejo.db data/
-cp -n backups/<name>/images/* images/
-./run.sh          # from the project folder
+./run.sh restore                            # lists the backups
+./run.sh restore azulejo-20261227-192147    # puts that one back
 ```
+
+It saves the present state as another backup first, so you can go back again. It
+puts back the history, settings and any image that is missing, and never deletes
+or replaces an image.
 
 ## Limits
 

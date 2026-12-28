@@ -9,5 +9,5 @@
 - Civitai images: imports the pictures of your published LoRAs, matches them to your files by SHA-256, and shows them on larger LoRA cards and in a full-size gallery. They work offline, and can become a prompt, a reference picture or a training dataset.
 - Batches of up to 4, named presets, prompt help, reference files, and results with several files.
 - The database is now version 4. See [MIGRATION.md](MIGRATION.md).
-- Docker: `./run.sh`, on port 4311. See [README-DOCKER.md](README-DOCKER.md).
+- Docker: `./run.sh`, on port 4311, with training in a separate optional container, and commands for models, backups and starting after sign-in. See [README-DOCKER.md](README-DOCKER.md).
 - The desktop's web library import and the Docker backup include videos, sounds and chosen files.
