@@ -18,6 +18,8 @@ const SPARE = 2e9;
 const MAX_LOOKS = 24;
 /** Another strength only wins over the usual one when the test pictures show a clear difference. */
 const CLEARLY = 0.05;
+/** Differences of the average that are too small to matter. */
+const ABOUT = 0.02;
 
 class WomenError extends KnownError {}
 
@@ -65,8 +67,14 @@ function aboutOf(description: string): string | null {
   return [age, from && `from ${from}`].filter(Boolean).join(", ") || null;
 }
 
-/** The strength of a trained LoRA: the usual one, unless its own test pictures were clearly more alike at another. */
-export function testedStrength(tested: Trained["tested"]): { strength: number; why: string } {
+/** The strength of a trained LoRA: the gentlest one that is about as alike as the best in whole scenes. Without such tests, the usual one, unless its close-ups were clearly more alike at another. */
+export function testedStrength(tested: Trained["tested"], scenes: Trained["scenes"] = []): { strength: number; why: string } {
+  if (scenes.length > 0) {
+    const means = [...Map.groupBy(scenes, ({ strength }) => strength)].map(([strength, all]) => ({ strength, likeness: all.reduce((sum, { likeness }) => sum + likeness, 0) / all.length })).sort((a, b) => a.strength - b.strength);
+    const most = Math.max(...means.map(({ likeness }) => likeness));
+    const chosen = means.find(({ likeness }) => most - likeness <= ABOUT)!;
+    return { strength: chosen.strength, why: `Tested in close-ups and whole scenes: likeness ${chosen.likeness.toFixed(2)} at this strength.` };
+  }
   const usual = tested.find(({ strength }) => strength === DEFAULT_STRENGTH);
   const best = [...tested].sort((a, b) => b.likeness - a.likeness)[0];
   if (!best) return { strength: DEFAULT_STRENGTH, why: "The studio’s usual strength. This LoRA hasn’t been tested yet." };
@@ -190,7 +198,7 @@ export class Women {
     const known = this.wordsFor(file, pictures, training);
     const triggers = known.length > 0 ? known : typed;
     const base = { sha256: file.sha256, name: file.name, family: file.family, hair, words: hair && !triggers.some((word) => /\bhair\b/i.test(word)) ? [...triggers, hair] : triggers };
-    if (training) return { ...base, origin: "trained", ...testedStrength(training.tested), order: training.good ? 0 : 3 };
+    if (training) return { ...base, origin: "trained", ...testedStrength(training.tested, training.scenes), order: training.good ? 0 : 3 };
     const from = recommended === null ? { strength: DEFAULT_STRENGTH, why: "The studio’s usual strength. Her page doesn’t recommend another." } : { strength: recommended, why: "Recommended on her page." };
     // SDXL makes the better photographs, whoever published the file.
     return { ...base, origin: pictures.matches[file.sha256] ? "published" : "added", ...from, order: file.family === "sd1" ? 2 : 1 };

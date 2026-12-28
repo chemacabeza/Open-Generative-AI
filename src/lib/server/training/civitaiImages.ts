@@ -81,6 +81,17 @@ export class CivitaiImages {
     return model ? { creator: text(object(raw.creator).username, 60), model } : null;
   }
 
+  /** The page of exactly this file. Null when Civitai doesn't know it. */
+  async modelOf(sha256: string): Promise<number | null> {
+    try {
+      const id = Number(object(await this.ask(`/api/v1/model-versions/by-hash/${sha256}`, {})).modelId);
+      return Number.isSafeInteger(id) && id > 0 ? id : null;
+    } catch (error) {
+      if (error instanceof HubError && error.httpStatus === 404) return null;
+      throw error;
+    }
+  }
+
   /** The pictures that the creator posted for one version, with the prompts that Civitai has. Other people's posts are left out. */
   async posts(creator: string, versionId: number): Promise<PostedImage[]> {
     const all = await this.gallery(creator, versionId, { withMeta: "true" });

@@ -363,7 +363,7 @@ export class Training {
         const { name, trigger, subject, source } = store.read(job.dataset);
         const [face] = job.comparison.map(({ prompt }) => prompt);
         const tested = job.comparison.flatMap(({ prompt, strength, likeness }) => (prompt === face && strength > 0 && typeof likeness === "number" ? [{ strength, likeness }] : []));
-        return [{ sha256: job.output.sha256, dataset: job.dataset, name, trigger, subject, modelId: source.kind === "civitai" ? source.modelId : null, good: job.verdict?.good ?? null, tested }];
+        return [{ sha256: job.output.sha256, dataset: job.dataset, name, trigger, subject, modelId: source.kind === "civitai" ? source.modelId : null, good: job.verdict?.good ?? null, tested, scenes: scenesOf(store.at(job.dataset, "scenes.json"), job.output.sha256) }];
       }),
     );
   }
@@ -924,6 +924,19 @@ export interface Trained {
   good: boolean | null;
   /** How much the close-ups looked like the training pictures. */
   tested: { strength: number; likeness: number }[];
+  /** The same in whole scenes, where a face is small and the prompt long. Measured with the model for photographs. */
+  scenes: { strength: number; likeness: number }[];
+}
+
+/** Results of "scenes.json" next to a dataset, for exactly this LoRA file. */
+function scenesOf(file: string, sha256: string): Trained["scenes"] {
+  if (!existsSync(file)) return [];
+  try {
+    const all = (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>)[sha256];
+    return Array.isArray(all) ? all.filter((each): each is Trained["scenes"][number] => typeof each?.strength === "number" && typeof each?.likeness === "number" && each.strength > 0 && each.strength <= 2) : [];
+  } catch {
+    return []; // it only refines what is known already
+  }
 }
 
 /** How long the trainer has been at work since its first step, in milliseconds. */

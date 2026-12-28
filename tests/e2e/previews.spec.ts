@@ -84,7 +84,10 @@ test("imports my pictures, and shows them on the matching LoRA and in a gallery"
   await expect(library(page).getByRole("region", { name: "Published, but not here" })).toContainText("Not Here");
   // Someone nobody could be found for: the user says whom it shows, and it stays after a restart.
   await expect(library(page).getByText("1 of 2 LoRAs here shows its person’s photograph. 1 has no match")).toBeVisible();
+  await expect(card(page, "private").getByText("No preview available")).toBeVisible();
   await card(page, "private").getByRole("button", { name: "Choose cover of private" }).click();
+  await page.getByRole("button", { name: "Find Civitai preview" }).click();
+  await expect(page.getByText("Civitai doesn’t know this file")).toBeVisible();
   await page.getByRole("dialog", { name: "Whom does private show?" }).getByRole("button", { name: "Blue Harbor" }).click();
   await expectLoaded(card(page, "private").locator("img"));
   await expect(card(page, "private")).toContainText("You chose this person");

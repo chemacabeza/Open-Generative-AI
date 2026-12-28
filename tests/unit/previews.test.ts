@@ -77,6 +77,20 @@ it("imports a creator's own pictures into a folder per model, each content once"
   expect(civitai.calls.every(({ authorization }) => authorization === undefined)).toBe(true);
 });
 
+it("finds the page of exactly one file by its checksum, and tells when there is none", async () => {
+  const file = readFileSync(path.join(root, "sofia.safetensors"));
+  const sha = createHash("sha256").update(file).digest("hex");
+  loras = [lora(sha), lora("f".repeat(64))];
+  previews.findOnline("f".repeat(64));
+  await idle();
+  expect(previews.view()).toMatchObject({ models: [], problems: [] });
+  previews.findOnline(sha);
+  await idle();
+  expect(previews.view().matches[sha]).toMatchObject({ model: 11, by: "sha256" });
+  expect(model(11).here).toBe(3);
+  expect(() => previews.findOnline("0".repeat(64))).toThrow(/isn't on this computer/);
+});
+
 it("downloads only what is new the next time, also after a restart", async () => {
   previews.sync("maker");
   await idle();

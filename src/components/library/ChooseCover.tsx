@@ -11,6 +11,9 @@ export function ChooseCover({ lora, previews, act, onClose }: { lora: Shown; pre
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const [looking, setLooking] = useState(false);
+  const found = previews.matches[lora.sha256] !== undefined;
+  const over = looking && previews.task === null;
   useEffect(() => dialog.current?.showModal(), []);
   const names = namesOf(previews.models);
   const people = previews.models.filter(({ id, cover }) => cover && names.get(id)!.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => names.get(a.id)!.localeCompare(names.get(b.id)!));
@@ -31,8 +34,10 @@ export function ChooseCover({ lora, previews, act, onClose }: { lora: Shown; pre
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <input type="search" autoFocus aria-label="Find a person" placeholder="Name" className={`${FIELD} max-w-64 flex-1 basis-40`} value={query} onChange={({ target }) => setQuery(target.value)} />
           <CoverButton sha256={lora.sha256} act={act} label={`Choose a picture from this computer for ${lora.label}`} onDone={(said) => (said ? setProblem(said) : dialog.current?.close())}>Use a picture from this computer…</CoverButton>
+          <button type="button" className="btn" disabled={previews.task !== null || previews.problem !== null} title="Asks Civitai for exactly this file, by its checksum. The file stays on this computer." onClick={() => void act("find", { lora: lora.sha256 }).then((done) => (done ? setLooking(true) : setProblem("Civitai can’t be asked right now. Try again in a moment.")))}>{looking && previews.task ? "Looking on Civitai…" : "Find Civitai preview"}</button>
           {lora.kin && <button type="button" className="btn" onClick={() => void choose(null)}>It’s none of them</button>}
         </div>
+        {over && <p role="status" className="mt-2 text-sm">{found ? "Found: its photographs from Civitai are here now." : "Civitai doesn’t know this file, or it isn’t a LoRA that can be shown here. Choose whom it shows, or a picture of your own."}</p>}
         {problem && <p role="alert" className="mt-2 text-sm font-medium text-clay">{problem}</p>}
       </div>
       <ul aria-label="People" className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] content-start gap-3 overflow-y-auto p-4 sm:px-6">

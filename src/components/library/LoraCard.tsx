@@ -88,7 +88,7 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
   const restore = (own || model?.changed) && <button type="button" className="min-h-8 text-sm font-medium text-cobalt underline underline-offset-4" aria-label={`Restore original cover of ${label}`} onClick={onRestore}>Restore original cover</button>;
 
   if (grid) {
-    const picture = <LoraPicture lora={lora} className="aspect-[3/4] w-full transition duration-300 motion-safe:group-hover:scale-[1.04]" />;
+    const picture = <LoraPicture lora={lora} note className="aspect-[3/4] w-full transition duration-300 motion-safe:group-hover:scale-[1.04]" />;
     return (
       // Cards out of sight aren't drawn, so that a large library stays fast.
       <li title={path} className="flex [contain-intrinsic-size:auto_38rem] [content-visibility:auto]">

@@ -240,6 +240,18 @@ export class Previews {
     });
   }
 
+  /** Asks Civitai whether it knows exactly this file, and imports the pictures of its page. Only the checksum is sent. */
+  findOnline(lora: unknown) {
+    if (!this.options.loras().some(({ sha256 }) => sha256 === lora)) throw new PreviewError("That LoRA isn't on this computer anymore.", 404);
+    this.add("Looking for a LoRA on Civitai", async (report) => {
+      const id = await this.civitai.modelOf(lora as string);
+      const found = id === null ? null : await this.civitai.one(id);
+      if (!found || found.model.blocked) return;
+      await this.update(found.creator, found.model);
+      await this.download([...this.all()].filter(([, saved]) => saved.modelId === id).map(([name]) => name), report);
+    });
+  }
+
   gallery(id: unknown): PreviewGallery {
     const { name, saved } = this.find(id);
     return {

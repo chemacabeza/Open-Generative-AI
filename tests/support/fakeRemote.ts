@@ -158,6 +158,11 @@ export class FakeCivitai extends Fake {
       const model = this.models.find(({ id }) => id === Number(one));
       return model ? this.json(response, this.raw(model)) : void response.writeHead(404).end("{}");
     }
+    const hash = /^\/api\/v1\/model-versions\/by-hash\/([0-9a-f]{64})$/i.exec(pathname)?.[1];
+    if (hash) {
+      const model = this.models.find((each) => JSON.stringify(this.raw(each)).toLowerCase().includes(hash.toLowerCase()));
+      return model ? this.json(response, { modelId: model.id }) : void response.writeHead(404).end("{}");
+    }
     if (pathname === "/api/v1/me") return headers.authorization === `Bearer ${this.key}` ? this.json(response, { id: 1, username: "maker" }) : void response.writeHead(401).end(`{"error":"Unauthorized"}`);
     if (pathname === "/api/v1/models") {
       const at = Number(searchParams.get("cursor") ?? 0);

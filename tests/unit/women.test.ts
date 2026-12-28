@@ -108,6 +108,9 @@ describe("the settings", () => {
     expect(testedStrength([{ strength: 0.4, likeness: 0.5 }, { strength: 0.7, likeness: 0.726 }, { strength: 1, likeness: 0.757 }]).strength).toBe(0.7);
     expect(testedStrength([{ strength: 0.7, likeness: 0.5 }, { strength: 1, likeness: 0.7 }]).strength).toBe(1);
     expect(testedStrength([]).strength).toBe(0.7);
+    // A face that is small in a long scene needs more of the LoRA than a close-up.
+    const scenes = [0.4, 0.3, 0.55, 0.45, 0.56, 0.46].map((likeness, at) => ({ strength: [0.7, 0.9, 1][Math.floor(at / 2)], likeness }));
+    expect(testedStrength([{ strength: 0.7, likeness: 0.8 }], scenes)).toMatchObject({ strength: 0.9, why: expect.stringContaining("0.50") });
   });
 
   it("knows the color of her hair only when most of her photographs agree", () => {
@@ -239,10 +242,10 @@ describe("the women", () => {
     const own = sha(fakeLora(drive("sofia_sdxl_v1.safetensors"), "own"));
     const other = sha(fakeLora(drive("vera_sdxl_v1.safetensors"), "vera"));
     await look();
-    const base: Trained = { sha256: own, dataset: "sofia", name: "sofia", trigger: "sofiaazl", subject: "woman", modelId: 11, good: null, tested: [] };
+    const base: Trained = { sha256: own, dataset: "sofia", name: "sofia", trigger: "sofiaazl", subject: "woman", modelId: 11, good: null, tested: [], scenes: [] };
     trained = [base, { ...base, sha256: other, dataset: "vera", name: "vera", trigger: "veraazl", modelId: null, good: true }];
     expect(at("Sofia").loras.map(({ origin }) => origin)).toEqual(["published", "trained"]); // not tested yet
-    trained[0] = { ...base, good: true, tested: [{ strength: 0.7, likeness: 0.79 }] };
+    trained[0] = { ...base, good: true, tested: [{ strength: 0.7, likeness: 0.79 }], scenes: [] };
     expect(at("Sofia").loras[0]).toMatchObject({ origin: "trained", words: ["sofiaazl woman"], strength: 0.7, why: expect.stringContaining("0.79") });
     // The color of her hair goes into the prompt, but isn't passed off as a trigger word.
     hair.set(11, "red hair");

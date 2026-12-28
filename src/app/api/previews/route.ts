@@ -21,6 +21,7 @@ const ACTIONS: Record<string, (previews: Previews, body: Body) => void> = {
   },
   "restore-cover": (previews, { lora, model }) => previews.restoreCover(lora, model),
   link: (previews, { lora, model }) => previews.link(lora, model),
+  find: (previews, { lora }) => previews.findOnline(lora),
   match: (previews) => previews.matchAgain(),
   auto: (previews, { on }) => previews.setAuto(on),
   cancel: (previews) => previews.cancel(),
