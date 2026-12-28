@@ -121,7 +121,7 @@ export function PromptGallery({ cards, progress, act, women, selected, chosen, b
       </li>
     );
   };
-  const grid = "grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5";
+  const grid = "grid grid-cols-1 gap-4 min-[30rem]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5";
   const pictures = [...foundLooks, ...presets, ...found].filter(({ picture }) => picture);
 
   return (

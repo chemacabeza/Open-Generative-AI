@@ -540,6 +540,8 @@ test("Choose LoRAs: a click on a photograph sets everything, and only Generate I
     expect(await picker.evaluate((dialog) => [dialog, ...dialog.querySelectorAll("*")].filter((each) => each.scrollWidth > each.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(each).overflowX)).map((each) => `${each.tagName} ${each.className} ${each.scrollWidth}>${each.clientWidth}`))).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(make).toBeInViewport();
+    expect((await picker.getByRole("region", { name: "LoRAs to choose from" }).boundingBox())!.y).toBeLessThan(300); // the photographs get the room
+    expect(await picker.getByRole("list", { name: "Characters", exact: true }).evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(" ").length)).toBe({ 390: 2, 820: 3, 1280: 4, 1440: 4, 1920: 5 }[width]);
     const portrait = (await by("carmen").boundingBox())!;
     expect(portrait.width / portrait.height).toBeCloseTo(3 / 4, 1);
   }

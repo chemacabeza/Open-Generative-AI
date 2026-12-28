@@ -17,7 +17,7 @@ const VIEWS = { all: "All albums and shared photos", favorites: "Favorites", rec
 type View = keyof typeof VIEWS;
 const LINK = "font-medium text-cobalt underline underline-offset-4";
 const SORTS = { name: "Name", date: "Album date", added: "Recently added", photographs: "Most photographs" } as const;
-const SIZES = { small: ["Small", "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"], medium: ["Medium", "grid-cols-2 md:grid-cols-3 xl:grid-cols-4 min-[1600px]:grid-cols-5"], large: ["Large", "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"] } as const;
+const SIZES = { small: ["Small", "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"], medium: ["Medium", "grid-cols-2 md:grid-cols-3 xl:grid-cols-4 min-[100rem]:grid-cols-5"], large: ["Large", "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"] } as const;
 interface Look { sort: keyof typeof SORTS; size: keyof typeof SIZES; list: boolean }
 const LOOK = "azulejo.albums";
 const START: Look = { sort: "name", size: "medium", list: false };

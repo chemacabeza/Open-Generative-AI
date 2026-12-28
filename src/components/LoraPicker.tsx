@@ -20,9 +20,9 @@ import { VersionSelect } from "./library/VersionSelect";
 import { wearLook } from "./useRoute";
 
 const GRID: Record<LoraTiles, string> = {
-  small: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 min-[1700px]:grid-cols-7",
-  medium: "grid-cols-2 md:grid-cols-3 xl:grid-cols-4 min-[1700px]:grid-cols-5",
-  large: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 min-[1700px]:grid-cols-4",
+  small: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 min-[106rem]:grid-cols-7",
+  medium: "grid-cols-2 md:grid-cols-3 xl:grid-cols-4 min-[106rem]:grid-cols-5",
+  large: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 min-[106rem]:grid-cols-4",
 };
 
 interface Props {
@@ -63,6 +63,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
   const { favorites, tiles, order, versions, strengths, mixes } = local.loraPrefs;
   const [filter, setFilter] = useState<Filter | "google">("all");
   const [query, setQuery] = useState("");
+  const [more, setMore] = useState(false); // on a small screen, the photographs need the room
   const [fitting, setFitting] = useState(true);
   // The switch answers at once. The server hears of it meanwhile.
   const [individual, setIndividual] = useState(local.loraPrefs.individual);
@@ -196,7 +197,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
             <h2 id="picker-title" className="font-display text-2xl font-semibold">Choose LoRAs</h2>
-            <p className="text-sm break-words text-soft">Click a photograph to select her. Everything else is set by itself. {model ? `Your checkpoint is ${model.name}.` : ""}</p>
+            <p className="text-sm break-words text-soft max-sm:hidden">Click a photograph to select her. Everything else is set by itself.</p>
           </div>
           <div className="flex shrink-0 gap-2">
             <button type="button" className="btn max-sm:hidden" onClick={() => leave(onLibrary)}>Folders and mixes…</button>
@@ -204,8 +205,12 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <input type="search" autoFocus aria-label="Search LoRAs by name" className={`${FIELD} max-w-72 flex-1 basis-48`} placeholder="Search by name or trigger word" value={query} onChange={({ target }) => setQuery(target.value)} />
-          <div role="group" aria-label="Show" className="flex flex-wrap gap-1">
+          <input type="search" autoFocus aria-label="Search LoRAs by name" className={`${FIELD} max-w-72 flex-1 basis-48 max-sm:max-w-none max-sm:basis-full`} placeholder="Search by name or trigger word" value={query} onChange={({ target }) => setQuery(target.value)} />
+          <select aria-label="Show" className="min-h-10 min-w-0 flex-1 rounded-tile border border-edge bg-card px-3 lg:hidden" value={filter} onChange={({ target }) => setFilter(target.value as Filter | "google")}>
+            {(Object.keys(FILTERS) as (Filter | "google")[]).map((each) => <option key={each} value={each}>{FILTERS[each]}{each !== "google" && ` (${filtered(characters, each, lists).length})`}</option>)}
+          </select>
+          <button type="button" className="btn lg:hidden" aria-expanded={more} onClick={() => setMore(!more)}>Options</button>
+          <div role="group" aria-label="Show" className="flex flex-wrap gap-1 max-lg:hidden">
             {(Object.keys(FILTERS) as (Filter | "google")[]).map((each) => (
               <button key={each} type="button" aria-pressed={filter === each} className={`btn ${filter === each ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setFilter(each)}>
                 {FILTERS[each]}{each !== "google" && ` (${filtered(characters, each, lists).length})`}
@@ -213,7 +218,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
             ))}
           </div>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className={`mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 ${more ? "" : "max-lg:hidden"}`}>
           {filter !== "google" && (
             <label className="flex items-center gap-2 text-sm">
               <span className="font-semibold">Sort by</span>
@@ -339,7 +344,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
               <button type="button" className={`${LINK} mt-2`} onClick={() => replace([])}>Clear All</button>
               {ready && (
                 <details className="mt-1 text-sm">
-                  <summary className="flex min-h-8 w-fit cursor-pointer items-center font-medium text-soft">What is set by itself</summary>
+                  <summary className="flex min-h-8 w-fit cursor-pointer items-center font-medium text-soft">Automatic settings</summary>
                   <div className="grid gap-1.5 text-soft">
                     <label>Checkpoint
                       <select className={`${FIELD} mt-0.5`} value={checkpoint ?? ""} onChange={({ target }) => setCheckpoint(target.value || null)}>
@@ -462,7 +467,7 @@ function Card({ character, choice, automatic, label, single, place, family, bloc
   const trained = versions.some((each) => kindOf(each) === "trained");
   return (
     // Cards out of sight aren't drawn, so hundreds of them stay fast.
-    <li aria-label={label} title={versions.map(({ path }) => path).join("\n")} className="p-2 [contain-intrinsic-size:auto_36rem] [content-visibility:auto]">
+    <li aria-label={label} className="p-2 [contain-intrinsic-size:auto_36rem] [content-visibility:auto]">
       <div className={`group relative flex h-full flex-col overflow-hidden rounded-2xl border bg-card shadow-sm transition duration-200 hover:shadow-lg motion-safe:hover:-translate-y-0.5 ${selected ? "border-cobalt ring-2 ring-cobalt" : "border-line"}`}>
         <button type="button" aria-pressed={selected} aria-label={`Select ${label} by its picture`} disabled={blocked !== null} title={blocked ?? undefined} className="relative block overflow-hidden outline-offset-[-3px]! disabled:cursor-not-allowed" onClick={onToggle}>
           <LoraPicture lora={lora} note className={`aspect-[3/4] w-full transition duration-300 motion-safe:group-hover:scale-[1.03] ${blocked ? "opacity-50" : ""}`} />
