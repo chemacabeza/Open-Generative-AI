@@ -12,6 +12,10 @@ import { save } from "../training/store";
 import { FolderLock } from "./lock";
 
 const FOLDER = /^[a-z0-9][a-z0-9-]{0,80}$/;
+/** Covers that the user chose from their own files, by the content of the LoRA. No model's folder can have this name. */
+const COVERS = "_covers";
+const COVER = /^([0-9a-f]{64})-([0-9a-f]{16})\.(webp|png|jpg)$/;
+const MAX_COVER = 30 * 1024 * 1024;
 const FILE = /^preview-\d{2,4}\.(webp|png|jpg)$/;
 const NEEDED_BYTES = 1e9;
 const AT_ONCE = 3;
@@ -168,6 +172,7 @@ export class Previews {
       creator: saved.creator,
       versions: saved.versions.map(({ id, name, baseModel, words }) => ({ id, name, baseModel, words })),
       strength: saved.strength,
+      changed: saved.cover !== null,
       cover: cover ? { id: cover.id, here: this.stored(name, saved, cover)!.sha256.slice(0, 16) } : null,
       images: saved.images.length,
       here: here.length,
@@ -192,6 +197,7 @@ export class Previews {
       problems: this.problems,
       models: models.map(([name, saved]) => this.show(name, saved)).sort((a, b) => a.folder.localeCompare(b.folder)),
       matches: this.match(models.map(([, saved]) => saved)),
+      covers: Object.fromEntries([...this.covers()].map(([lora, file]) => [lora, COVER.exec(file)![2]])),
     };
   }
 
@@ -215,6 +221,18 @@ export class Previews {
     const file = wanted && this.stored(name, saved, wanted);
     if (!file) throw new PreviewError("That picture isn't on this computer.", 404);
     return file.file;
+  }
+
+  /** Covers from the user's own files, by the SHA-256 of their LoRA. */
+  private covers(): Map<string, string> {
+    const folder = path.join(this.options.folder, COVERS);
+    return new Map(existsSync(folder) ? readdirSync(folder).flatMap((name) => (COVER.test(name) ? [[name.slice(0, 64), name] as const] : [])) : []);
+  }
+
+  coverFile(lora: unknown): string {
+    const name = this.covers().get(String(lora));
+    if (!name) throw new PreviewError("This LoRA has no cover of its own.", 404);
+    return path.join(this.options.folder, COVERS, name);
   }
 
   /** What the training studio needs to take over chosen pictures. */
@@ -412,11 +430,54 @@ export class Previews {
     });
   }
 
-  setCover(model: unknown, image: unknown) {
+  /** Keeps a copy of the user's own picture as the cover. Synchronizing never touches it. */
+  setOwnCover(lora: unknown, source: string) {
+    this.briefly(() => {
+      if (typeof lora !== "string" || !this.options.loras().some(({ sha256 }) => sha256 === lora)) throw new PreviewError("That LoRA isn't on this computer.", 404);
+      if (statSync(source).size > MAX_COVER) throw new PreviewError("Choose a picture of up to 30 MB.");
+      const bytes = readFileSync(source);
+      const found = inspectImage(bytes);
+      if (!found) throw new PreviewError("Choose a PNG, JPEG or WebP picture.");
+      if (free(this.options.folder) < NEEDED_BYTES) throw new PreviewError("There is less than 1 GB free on the drive with the LoRAs.");
+      const folder = path.join(this.options.folder, COVERS);
+      mkdirSync(folder, { recursive: true });
+      const name = `${lora}-${checksum(bytes).slice(0, 16)}.${found.ext}`;
+      const temp = path.join(folder, `.${randomUUID()}.part`);
+      try {
+        writeFileSync(temp, bytes, { flag: "wx", flush: true });
+        renameSync(temp, path.join(folder, name));
+      } finally {
+        rmSync(temp, { force: true });
+      }
+      this.dropOwnCover(lora, name);
+    });
+  }
+
+  /** Removes the copies made for this LoRA. The files they were made from are the user's, and stay. */
+  private dropOwnCover(lora: string, except?: string) {
+    const folder = path.join(this.options.folder, COVERS);
+    if (!existsSync(folder)) return;
+    for (const name of readdirSync(folder)) if (COVER.exec(name)?.[1] === lora && name !== except) rmSync(path.join(folder, name));
+  }
+
+  /** Back to the first picture on Civitai, or to none. */
+  restoreCover(lora: unknown, model?: unknown) {
+    this.briefly(() => {
+      if (typeof lora === "string") this.dropOwnCover(lora);
+      if (model === undefined || model === null) return;
+      const { name, saved } = this.find(model);
+      const next = { ...saved, cover: null };
+      this.write(name, next);
+      this.placeCover(name, next);
+    });
+  }
+
+  setCover(model: unknown, image: unknown, lora?: unknown) {
     this.briefly(() => {
       const { name, saved } = this.find(model);
       const chosen = saved.images.find(({ id }) => id === image);
       if (!chosen || !this.stored(name, saved, chosen)) throw new PreviewError("That picture isn't on this computer.");
+      if (typeof lora === "string") this.dropOwnCover(lora);
       const next = { ...saved, cover: chosen.id };
       this.write(name, next);
       this.placeCover(name, next);
@@ -491,7 +552,7 @@ export class Previews {
       }
     };
     await Promise.all(Array.from({ length: AT_ONCE }, worker));
-    for (const [name, count] of failed) this.complain(`${this.all().get(name)?.name ?? name}: ${count} ${count === 1 ? "picture" : "pictures"} couldn't be downloaded. Open its gallery to see why, or choose “Download missing images”.`);
+    for (const [name, count] of failed) this.complain(`${this.all().get(name)?.name ?? name}: ${count} ${count === 1 ? "picture" : "pictures"} couldn't be downloaded. Open its gallery to see why, or choose “Download missing previews”.`);
   }
 
   /** Always reads the newest state first, because several pictures arrive at the same time. */

@@ -10,7 +10,9 @@ const TYPE: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg"
 export const GET = (request: Request) =>
   handle(() => {
     const { searchParams } = new URL(request.url);
-    const file = getRuntime().previews.file(searchParams.get("model"), searchParams.get("image"));
+    const { previews } = getRuntime();
+    const lora = searchParams.get("lora");
+    const file = lora ? previews.coverFile(lora) : previews.file(searchParams.get("model"), searchParams.get("image"));
     return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, {
       headers: { "Content-Type": TYPE[path.extname(file)], "Content-Length": String(statSync(file).size), "Cache-Control": searchParams.get("v") ? "private, max-age=31536000, immutable" : "private, no-cache", "X-Content-Type-Options": "nosniff" },
     });

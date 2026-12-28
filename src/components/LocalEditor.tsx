@@ -28,13 +28,15 @@ interface Props {
   busy: boolean;
   onChange: (input: JobInput) => void;
   onLibrary: (tab: "installed" | "loras") => void;
+  /** Shows the LoRAs to choose from, by their pictures. */
+  onLoras: () => void;
   onGenerate: (input: JobInput, count: number) => void;
 }
 
 const png = (canvas: HTMLCanvasElement) => new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture couldn’t be prepared."))), "image/png"));
 
 /** Changes a picture with a model on this computer. */
-export function LocalEditor({ input, models: all, local, device, working, known, catalog, start, busy, onChange, onLibrary, onGenerate }: Props) {
+export function LocalEditor({ input, models: all, local, device, working, known, catalog, start, busy, onChange, onLoras, onLibrary, onGenerate }: Props) {
   const models = modelsFor("local", all).filter(({ family }) => family !== "flux");
   const chosen = models.find(({ id }) => id === input.model);
   const size = chosen?.sizes?.[input.aspectRatio];
@@ -175,7 +177,7 @@ export function LocalEditor({ input, models: all, local, device, working, known,
       void generate();
     }}>
       <div>
-        <div className="relative overflow-hidden rounded-tile border border-line bg-[#f1e9d8]" style={{ aspectRatio: `${width} / ${height}` }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+        <div className="relative overflow-hidden rounded-tile border border-line bg-mat" style={{ aspectRatio: `${width} / ${height}` }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
           event.preventDefault();
           const file = event.dataTransfer.files[0];
           if (file) open(URL.createObjectURL(file));
@@ -254,7 +256,7 @@ export function LocalEditor({ input, models: all, local, device, working, known,
       <LocalStatus model={local} device={device} working={working} />
       {input.settings && (
         <>
-          <LoraControls loras={loras} known={known} catalog={catalog} family={chosen.family} onChange={(next) => onChange({ ...input, settings: { ...input.settings!, loras: next } })} onInsert={(words) => onChange({ ...input, prompt: [input.prompt, ...words.filter((word) => !input.prompt.includes(word))].filter(Boolean).join(", ") })} onLibrary={() => onLibrary("loras")} />
+          <LoraControls loras={loras} known={known} catalog={catalog} family={chosen.family} onChange={(next) => onChange({ ...input, settings: { ...input.settings!, loras: next } })} onInsert={(words) => onChange({ ...input, prompt: [input.prompt, ...words.filter((word) => !input.prompt.includes(word))].filter(Boolean).join(", ") })} onAdd={onLoras} onLibrary={() => onLibrary("loras")} />
           <LocalControls variant={chosen.variant ?? "standard"} settings={input.settings} onChange={(settings) => onChange({ ...input, settings })} />
         </>
       )}

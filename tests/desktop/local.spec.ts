@@ -488,7 +488,7 @@ test("local LoRAs: the default folder, a picture, and a mix that survives a rest
   let page = await app.open();
   let shown = await openLibrary(page);
   await shown.getByRole("button", { name: "Add and use base" }).click();
-  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await page.getByRole("button", { name: "Manage LoRAs…" }).click();
   await expect.poll(() => shown.getByRole("list", { name: "Local LoRAs" }).locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(90);
   await shown.getByRole("button", { name: "Favorite blue" }).click();
   await shown.getByRole("button", { name: "Add LoRA blue" }).click();
@@ -501,7 +501,7 @@ test("local LoRAs: the default folder, a picture, and a mix that survives a rest
   expect(statSync(path.join(app.data, "models/lora-prefs.json")).mode & 0o777).toBe(0o600);
 
   page = await app.open();
-  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await page.getByRole("button", { name: "Manage LoRAs…" }).click();
   shown = library(page);
   await expect(shown.getByRole("button", { name: "Favorite blue" })).toHaveAttribute("aria-pressed", "true");
   await shown.getByRole("button", { name: "Load Wall" }).click();
@@ -529,7 +529,7 @@ for (const [size, width, height] of [["normal", 1280, 860], ["small", 900, 620]]
     await page.setViewportSize({ width, height });
     let shown = await openLibrary(page);
     await shown.getByRole("button", { name: "Add and use base" }).click();
-    await page.getByRole("button", { name: "Add LoRAs…" }).click();
+    await page.getByRole("button", { name: "Manage LoRAs…" }).click();
     const press = async (name: string) => {
       const button = shown.getByRole("button", { name, exact: true });
       await (keyboard ? button.press("Enter") : button.click());
@@ -570,7 +570,7 @@ for (const [size, width, height] of [["normal", 1280, 860], ["small", 900, 620]]
 
     page = await app.open();
     await page.setViewportSize({ width, height });
-    await page.getByRole("button", { name: "Add LoRAs…" }).click();
+    await page.getByRole("button", { name: "Manage LoRAs…" }).click();
     shown = library(page);
     await expect(shown.getByLabel("Sort by")).toHaveValue("name-desc");
     await press("Load New wall");

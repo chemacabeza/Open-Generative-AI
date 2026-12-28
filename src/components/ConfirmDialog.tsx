@@ -22,7 +22,7 @@ export function ConfirmDialog({ request, onClose }: { request: Confirmation; onC
       onClose={onClose}
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-body`}
-      className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-tile border border-edge bg-card p-5 text-ink backdrop:bg-ink/45"
+      className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-tile border border-edge bg-card p-5 text-ink backdrop:bg-shade/45"
     >
       <h2 id={`${id}-title`} className="font-display text-xl font-semibold">
         {request.title}

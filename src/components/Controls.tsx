@@ -21,6 +21,8 @@ interface Props {
   known: readonly LocalLora[];
   catalog: CatalogView | null;
   onLibrary: (tab: "installed" | "loras") => void;
+  /** Shows the LoRAs to choose from, by their pictures. */
+  onLoras: () => void;
   busy: boolean;
   promptError: string | null;
   onChange: (input: JobInput) => void;
@@ -30,7 +32,7 @@ interface Props {
   onGenerate: () => void;
 }
 
-export function Controls({ input, liveSetup, models: known, known: files, catalog, device, local, working, onLibrary, busy, promptError, count, onCount, onChange, onGenerate }: Props) {
+export function Controls({ input, liveSetup, models: known, known: files, catalog, device, local, working, onLoras, onLibrary, busy, promptError, count, onCount, onChange, onGenerate }: Props) {
   const models = modelsFor(input.mode, known);
   const chosen = findModel(input.model, known);
   const ratios = chosen?.ratios ?? [];
@@ -198,7 +200,7 @@ export function Controls({ input, liveSetup, models: known, known: files, catalo
           family={chosen.family}
           onChange={(next) => onChange({ ...input, settings: { ...input.settings!, loras: next } })}
           onInsert={insert}
-          onLibrary={() => onLibrary("loras")}
+          onAdd={onLoras} onLibrary={() => onLibrary("loras")}
         />
       )}
 

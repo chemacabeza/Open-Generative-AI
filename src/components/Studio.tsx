@@ -11,7 +11,10 @@ import { adjust, Controls } from "./Controls";
 import { Dashboard } from "./Dashboard";
 import { History } from "./History";
 import { ModelLibrary, type Tab } from "./library/ModelLibrary";
+import { usePreviews } from "./library/usePreviews";
 import { LocalEditor } from "./LocalEditor";
+import { LoraPicker } from "./LoraPicker";
+import { Pictures } from "./LoraPicture";
 import { Preview } from "./Preview";
 import { Queue } from "./Queue";
 import { Settings } from "./Settings";
@@ -65,6 +68,8 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
   const [catalog, setCatalog] = useState<CatalogView | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tab, setTab] = useState<Tab | null>(null);
+  const [picking, setPicking] = useState(false);
+  const pictures = usePreviews(local !== null);
   // Never opens on MuAPI Cloud, so credits are only used after choosing it.
   const [input, setInput] = useState(() => {
     const ready = initialLocal && firstChoice(initialLocal);
@@ -346,7 +351,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
   }, [hasLocal]);
 
   // Downloads and file checks go on in the background, whatever is open here.
-  const following = local !== null && (tab !== null || local.checking > 0 || local.downloads.some(isActive));
+  const following = local !== null && (tab !== null || picking || local.checking > 0 || local.downloads.some(isActive));
   useEffect(() => {
     if (!following) return;
     const timer = setInterval(async () => {
@@ -369,6 +374,17 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
     window.location.hash = "#/editing";
   };
 
+  const takePrompt = (prompt: string) => {
+    setInput((now) => ({ ...now, prompt: prompt.slice(0, 2000) }));
+    setPromptError(null);
+    window.location.hash = "#/image";
+  };
+  const showDataset = (id: string) => {
+    setDataset(id);
+    window.location.hash = "#/training";
+  };
+  const recent = useMemo(() => [...new Set(jobs.flatMap(({ settings }) => (settings?.loras ?? []).map(({ sha256 }) => sha256)))], [jobs]);
+
   const openImages = async () => {
     const response = await fetch("/desktop/open-images", { method: "POST" }).catch(() => null);
     if (!response?.ok) setNotice("The image folder couldn’t be opened. Try again.");
@@ -385,6 +401,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
   };
 
   return (
+    <Pictures value={pictures.previews}>
     <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <Sidebar
         section={section}
@@ -455,6 +472,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
                     if (next.model && next.model !== input.model) remember(next.model);
                   }}
                   onLibrary={setTab}
+                  onLoras={() => setPicking(true)}
                   onGenerate={make}
                 />
               ) : (
@@ -468,6 +486,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
                   known={local?.loras ?? []}
                   catalog={catalog}
                   onLibrary={setTab}
+                  onLoras={() => setPicking(true)}
                   busy={busy !== null}
                   promptError={promptError}
                   count={count}
@@ -522,11 +541,30 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
           onClose={() => setSettingsOpen(false)}
         />
       )}
+      {picking && local && (
+        <LoraPicker
+          local={local}
+          catalog={catalog}
+          pictures={pictures}
+          model={local.models.find(({ id }) => id === input.model) ?? firstChoice(local)}
+          loras={input.settings?.loras ?? []}
+          recent={recent}
+          inBrowser={inBrowser}
+          onLoras={applyLoras}
+          onLocal={changeLocal}
+          onPrompt={takePrompt}
+          onReference={(url) => editFrom(url)}
+          onDataset={showDataset}
+          onLibrary={() => setTab("loras")}
+          onClose={() => setPicking(false)}
+        />
+      )}
       {tab && local && (
         <ModelLibrary
           tab={tab}
           local={local}
           catalog={catalog}
+          pictures={pictures}
           model={local.models.find(({ id }) => id === input.model) ?? firstChoice(local)}
           loras={input.settings?.loras ?? []}
           onTab={setTab}
@@ -539,21 +577,15 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
           onShowImage={() => {
             window.location.hash = "#/image";
           }}
-          onPrompt={(prompt) => {
-            setInput((now) => ({ ...now, prompt: prompt.slice(0, 2000) }));
-            setPromptError(null);
-            window.location.hash = "#/image";
-          }}
+          onPrompt={takePrompt}
           onReference={(url) => editFrom(url)}
-          onDataset={(id) => {
-            setDataset(id);
-            window.location.hash = "#/training";
-          }}
+          onDataset={showDataset}
           onConfirm={setConfirmation}
           onClose={() => setTab(null)}
         />
       )}
       {confirmation && <ConfirmDialog request={confirmation} onClose={() => setConfirmation(null)} />}
     </div>
+    </Pictures>
   );
 }

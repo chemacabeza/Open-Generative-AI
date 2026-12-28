@@ -30,10 +30,10 @@ export function PreviewTools({ previews, act, creator: suggested }: { previews: 
         <button type="button" className={`btn ${known ? "" : "btn-main"}`} aria-expanded={asking} disabled={busy} onClick={() => setAsking(!asking)}>Import Civitai images</button>
         {known && (
           <>
-            <button type="button" className="btn btn-main" disabled={busy} title="Reads your profile again and downloads what is new" onClick={() => void act("sync")}>Synchronize my Civitai profile</button>
+            <button type="button" className="btn btn-main" disabled={busy} title="Reads your profile again and downloads what is new" onClick={() => void act("sync")}>Synchronize all previews</button>
             <button type="button" className="btn" disabled={busy} title="Downloads every known picture that isn’t here" onClick={() => void act("download")}>Download all previews</button>
-            <button type="button" className="btn" disabled={busy} title="Checks every stored picture, and replaces lost and damaged ones" onClick={() => void act("repair")}>Download missing images{missing > 0 && ` (${missing})`}</button>
-            <button type="button" className="btn" disabled={busy} title="Asks Civitai again for the pictures, prompts and trigger words of these LoRAs" onClick={() => void act("refresh", { models: models.map(({ id }) => id) })}>Refresh images</button>
+            <button type="button" className="btn" disabled={busy} title="Checks every stored picture, and replaces lost and damaged ones" onClick={() => void act("repair")}>Download missing previews{missing > 0 && ` (${missing})`}</button>
+            <button type="button" className="btn" disabled={busy} title="Asks Civitai again for the pictures, prompts and trigger words of these LoRAs" onClick={() => void act("refresh", { models: models.map(({ id }) => id) })}>Refresh Civitai images</button>
           </>
         )}
       </div>

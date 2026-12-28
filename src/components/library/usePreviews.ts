@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PreviewState } from "@/lib/previews";
 
 export type PreviewAct = (action: string, body?: object) => Promise<PreviewState | null>;
 
-/** What is known about pictures of published LoRAs, and the only way to change it. */
-export function usePreviews(setProblem: (problem: string | null) => void) {
+export interface PreviewLibrary {
+  previews: PreviewState | null;
+  /** The only way to change it. What went wrong is told to whoever asked. */
+  actFor: (setProblem: (problem: string | null) => void) => PreviewAct;
+  /** Pictures are being fetched or checked. */
+  working: boolean;
+}
+
+/** What is known about pictures of LoRAs. One for the whole page, so that a new cover shows everywhere at once. */
+export function usePreviews(enabled: boolean): PreviewLibrary {
   const [previews, setPreviews] = useState<PreviewState | null>(null);
   const read = useCallback(async () => {
     const response = await fetch("/api/previews", { cache: "no-store" }).catch(() => null);
@@ -12,24 +20,29 @@ export function usePreviews(setProblem: (problem: string | null) => void) {
   }, []);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the answer arrives later
-    void read();
-  }, [read]);
+    if (enabled) void read();
+  }, [enabled, read]);
   const working = previews !== null && (previews.task !== null || previews.waiting > 0);
   useEffect(() => {
+    if (!enabled) return;
     const timer = setInterval(() => void read(), working ? 1000 : 15_000); // it can also start by itself
     return () => clearInterval(timer);
-  }, [read, working]);
+  }, [enabled, read, working]);
 
-  const act: PreviewAct = async (action, body) => {
-    setProblem(null);
-    const response = await fetch("/api/previews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, action }) }).catch(() => null);
-    const answer = (await response?.json().catch(() => null)) as (PreviewState & { error?: string }) | null;
-    if (response?.ok && answer) {
-      setPreviews(answer);
-      return answer;
-    }
-    setProblem(answer?.error ?? "The studio server isn’t answering. Try again in a moment.");
-    return null;
-  };
-  return { previews, act, working };
+  const actFor = useCallback(
+    (setProblem: (problem: string | null) => void): PreviewAct =>
+      async (action, body) => {
+        setProblem(null);
+        const response = await fetch("/api/previews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, action }) }).catch(() => null);
+        const answer = (await response?.json().catch(() => null)) as (PreviewState & { error?: string }) | null;
+        if (response?.ok && answer) {
+          setPreviews(answer);
+          return answer;
+        }
+        setProblem(answer?.error ?? "The studio server isn’t answering. Try again in a moment.");
+        return null;
+      },
+    [],
+  );
+  return useMemo(() => ({ previews, actFor, working }), [previews, actFor, working]);
 }

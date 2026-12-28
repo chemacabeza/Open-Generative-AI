@@ -66,7 +66,7 @@ export function Dashboard({ jobs, total, local, device, liveSetup }: { jobs: Job
           <ul className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-6">
             {jobs.filter(({ status }) => status === "completed").slice(0, 6).map((job) => (
               <li key={job.id}>
-                <a href={`#/${sectionOf(job)}/${job.id}`} aria-label={job.prompt || "Open"} className="flex aspect-square items-center justify-center overflow-hidden rounded-tile border border-line bg-[#f1e9d8] hover:border-cobalt">
+                <a href={`#/${sectionOf(job)}/${job.id}`} aria-label={job.prompt || "Open"} className="flex aspect-square items-center justify-center overflow-hidden rounded-tile border border-line bg-mat hover:border-cobalt">
                   <Thumbnail job={job} />
                 </a>
               </li>

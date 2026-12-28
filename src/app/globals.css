@@ -12,9 +12,60 @@
   --color-wash: #e6eaf6;
   --color-clay: #9c3d1f;
   --color-clay-wash: #f8e6dc;
+  --color-on-cobalt: #fff;
+  --color-shade: #1c2030;
+  --color-mat: #f1e9d8;
   --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
   --font-display: "Bricolage Grotesque Variable", "Instrument Sans Variable", system-ui, sans-serif;
   --radius-tile: 3px;
+}
+
+@layer theme {
+  :root {
+    --motif: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%231f3f9e' stroke-width='1.4'%3E%3Cpath d='M17 0A17 17 0 0 1 0 17M31 0a17 17 0 0 0 17 17M48 31a17 17 0 0 0-17 17M0 31a17 17 0 0 1 17 17M24 13l11 11-11 11-11-11z'/%3E%3Cpath d='M24 19.5l4.5 4.5-4.5 4.5-4.5-4.5z' fill='%231f3f9e' stroke='none'/%3E%3C/svg%3E");
+  }
+}
+
+/* The same names with other values, so no component needs to know. */
+@layer theme {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-paper: #12141c;
+    --color-card: #1b1e29;
+    --color-ink: #ece8dd;
+    --color-soft: #aaaebc;
+    --color-line: #343948;
+    --color-edge: #6f7689;
+    --color-cobalt: #93a9f6;
+    --color-cobalt-deep: #b6c5fb;
+    --color-wash: #28315a;
+    --color-clay: #f0a285;
+    --color-clay-wash: #3f271e;
+    --color-on-cobalt: #10131c;
+    --color-shade: #05060a;
+    --color-mat: #242836;
+    --motif: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%237186d6' stroke-width='1.4'%3E%3Cpath d='M17 0A17 17 0 0 1 0 17M31 0a17 17 0 0 0 17 17M48 31a17 17 0 0 0-17 17M0 31a17 17 0 0 1 17 17M24 13l11 11-11 11-11-11z'/%3E%3Cpath d='M24 19.5l4.5 4.5-4.5 4.5-4.5-4.5z' fill='%237186d6' stroke='none'/%3E%3C/svg%3E");
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --color-paper: #12141c;
+      --color-card: #1b1e29;
+      --color-ink: #ece8dd;
+      --color-soft: #aaaebc;
+      --color-line: #343948;
+      --color-edge: #6f7689;
+      --color-cobalt: #93a9f6;
+      --color-cobalt-deep: #b6c5fb;
+      --color-wash: #28315a;
+      --color-clay: #f0a285;
+      --color-clay-wash: #3f271e;
+      --color-on-cobalt: #10131c;
+      --color-shade: #05060a;
+      --color-mat: #242836;
+    --motif: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%237186d6' stroke-width='1.4'%3E%3Cpath d='M17 0A17 17 0 0 1 0 17M31 0a17 17 0 0 0 17 17M48 31a17 17 0 0 0-17 17M0 31a17 17 0 0 1 17 17M24 13l11 11-11 11-11-11z'/%3E%3Cpath d='M24 19.5l4.5 4.5-4.5 4.5-4.5-4.5z' fill='%237186d6' stroke='none'/%3E%3C/svg%3E");
+    }
+  }
 }
 
 @layer base {
@@ -42,7 +93,7 @@
 @layer components {
   /* One azulejo tile: four corner arcs around a diamond. */
   .motif {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%231f3f9e' stroke-width='1.4'%3E%3Cpath d='M17 0A17 17 0 0 1 0 17M31 0a17 17 0 0 0 17 17M48 31a17 17 0 0 0-17 17M0 31a17 17 0 0 1 17 17M24 13l11 11-11 11-11-11z'/%3E%3Cpath d='M24 19.5l4.5 4.5-4.5 4.5-4.5-4.5z' fill='%231f3f9e' stroke='none'/%3E%3C/svg%3E");
+    background-image: var(--motif);
     background-size: 48px 48px;
   }
   .motif-strip {
@@ -97,11 +148,11 @@
   .btn-main {
     border-color: var(--color-cobalt);
     background: var(--color-cobalt);
-    color: #fff;
+    color: var(--color-on-cobalt);
   }
   .btn-main:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--color-cobalt-deep);
-    color: #fff;
+    color: var(--color-on-cobalt);
   }
   .btn-main:is(:disabled, [aria-disabled="true"]) {
     border-color: var(--color-soft);
@@ -115,7 +166,7 @@
   .btn-risk:hover:not(:disabled) {
     border-color: var(--color-clay);
     background: var(--color-clay);
-    color: #fff;
+    color: var(--color-on-cobalt);
   }
   .choice {
     display: flex;

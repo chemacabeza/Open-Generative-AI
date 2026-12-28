@@ -186,8 +186,13 @@ export interface LoraMix {
 export const LORA_SORTS = { name: "Name A–Z", "name-desc": "Name Z–A", newest: "Newest", largest: "Largest" } as const;
 export type LoraSort = keyof typeof LORA_SORTS;
 
+export const LORA_TILES = { small: "Small", medium: "Medium", large: "Large" } as const;
+export type LoraTiles = keyof typeof LORA_TILES;
+
 export interface LoraPrefs {
   view: "grid" | "list";
+  /** How large the pictures are where LoRAs are chosen. */
+  tiles: LoraTiles;
   sort: LoraSort;
   /** SHA-256 of each favorite. */
   favorites: string[];

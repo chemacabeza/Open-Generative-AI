@@ -1,7 +1,9 @@
 /* eslint-disable @next/next/no-img-element -- local pictures need no optimizing */
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { pictureUrl, type PreviewGallery } from "@/lib/previews";
+import { Pictures } from "../LoraPicture";
 import { Rights } from "../training/shared";
+import { CoverButton } from "./CoverButton";
 import { Fact, Facts, FIELD, PageLink, plural } from "./shared";
 import type { PreviewAct } from "./usePreviews";
 
@@ -10,6 +12,8 @@ const ZOOMS = [1, 1.5, 2, 3, 4];
 
 interface Props {
   model: number;
+  /** The LoRA on this computer that they belong to, by its content. */
+  lora: string | null;
   /** A task that ends may have brought new pictures. */
   working: boolean;
   act: PreviewAct;
@@ -22,7 +26,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function Gallery({ model, working, act, inBrowser, use, onPrompt, onReference, onDataset, onClose }: Props) {
+export function Gallery({ model, lora, working, act, inBrowser, use, onPrompt, onReference, onDataset, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const grip = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -31,6 +35,8 @@ export function Gallery({ model, working, act, inBrowser, use, onPrompt, onRefer
   const [note, setNote] = useState<string | null>(null);
   const [shown, setShown] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
+  const frame = useRef<HTMLDivElement>(null);
+  const [filled, setFilled] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<number> | null>(null);
   const [name, setName] = useState("");
   const [rights, setRights] = useState(false);
@@ -57,10 +63,19 @@ export function Gallery({ model, working, act, inBrowser, use, onPrompt, onRefer
     setZoom(1);
     setNote(null);
   };
+  useEffect(() => {
+    const changed = () => setFilled(document.fullscreenElement !== null);
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, []);
+  const fill = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void frame.current?.requestFullscreen().catch(() => setNote("This window can’t fill the screen."));
+  };
   const magnify = (step: number) => setZoom((now) => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(now) + step))]);
   const press = (event: KeyboardEvent) => {
     if (event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey || event.altKey) return;
-    const work = { ArrowLeft: () => go(-1), ArrowRight: () => go(1), "+": () => magnify(1), "=": () => magnify(1), "-": () => magnify(-1), "0": () => setZoom(1) }[event.key];
+    const work = { ArrowLeft: () => go(-1), ArrowRight: () => go(1), "+": () => magnify(1), "=": () => magnify(1), "-": () => magnify(-1), "0": () => setZoom(1), f: fill }[event.key];
     if (!work) return;
     event.preventDefault();
     work();
@@ -102,11 +117,13 @@ export function Gallery({ model, working, act, inBrowser, use, onPrompt, onRefer
     if (!response?.ok || !answer?.created) return setNote(answer?.error ?? "The dataset couldn’t be made. Try again.");
     leave(() => onDataset(answer.created!))();
   };
+  const own = useContext(Pictures)?.covers[lora ?? ""] !== undefined;
+  const isCover = !own && gallery?.cover?.id === image?.id;
   const version = gallery?.versions.find(({ id }) => id === image?.versionId);
   const ready = pictures.filter(({ here, sameAs }) => here && sameAs === null);
 
   return (
-    <dialog ref={dialog} aria-labelledby="gallery-title" className="m-auto h-[calc(100vh-1rem)] max-h-none w-[calc(100vw-1rem)] max-w-none flex-col overflow-hidden rounded-tile border border-edge bg-card text-ink backdrop:bg-ink/70 open:flex" onKeyDown={press} onClose={(event) => { event.stopPropagation(); onClose(); }}>
+    <dialog ref={dialog} aria-labelledby="gallery-title" className="m-auto h-[calc(100vh-1rem)] max-h-none w-[calc(100vw-1rem)] max-w-none flex-col overflow-hidden rounded-tile border border-edge bg-card text-ink backdrop:bg-shade/70 open:flex" onKeyDown={press} onClose={(event) => { event.stopPropagation(); onClose(); }}>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
         <div className="min-w-0">
           <h2 id="gallery-title" className="font-display text-xl font-semibold">{gallery?.name ?? "Pictures"}</h2>
@@ -116,12 +133,13 @@ export function Gallery({ model, working, act, inBrowser, use, onPrompt, onRefer
           <button type="button" className="btn" aria-label="Zoom out" disabled={zoom === ZOOMS[0]} onClick={() => magnify(-1)}>−</button>
           <button type="button" className="btn min-w-20" aria-label="Fit to the window" onClick={() => setZoom(1)}>{zoom === 1 ? "Fit" : `${zoom * 100}%`}</button>
           <button type="button" className="btn" aria-label="Zoom in" disabled={zoom === ZOOMS.at(-1)} onClick={() => magnify(1)}>+</button>
+          <button type="button" className="btn" aria-keyshortcuts="f" onClick={fill}>Full screen</button>
           <button type="button" className="btn" autoFocus onClick={() => dialog.current?.close()}>Close</button>
         </div>
       </div>
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(16rem,1fr)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_21rem] md:grid-rows-1">
         <div className="flex min-h-0 min-w-0 flex-col bg-paper">
-          <div className="relative min-h-0 flex-1">
+          <div ref={frame} data-frame className="relative min-h-0 flex-1 bg-paper">
             <div
               ref={stage}
               data-stage
@@ -138,9 +156,12 @@ export function Gallery({ model, working, act, inBrowser, use, onPrompt, onRefer
               {image?.here ? (
                 <img key={image.id} draggable={false} src={pictureUrl(model, image)} alt={image.prompt ?? `${gallery!.name}, picture ${at + 1}`} className="m-auto block object-contain select-none" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%`, maxWidth: "none" }} />
               ) : (
-                <p className="p-8 text-center">{!gallery ? (problem ?? "Reading the pictures.") : !image ? "Civitai has no pictures of this LoRA." : image.problem ? `This picture isn’t here: ${image.problem}` : "This picture isn’t on this computer yet. Choose “Refresh images”."}</p>
+                <p className="p-8 text-center">{!gallery ? (problem ?? "Reading the pictures.") : !image ? "Civitai has no pictures of this LoRA." : image.problem ? `This picture isn’t here: ${image.problem}` : "This picture isn’t on this computer yet. Choose “Refresh Civitai images”."}</p>
               )}
             </div>
+            {filled && (
+              <button type="button" className="btn absolute top-3 right-3" onClick={fill}>Exit full screen ({at + 1} of {pictures.length})</button>
+            )}
             {pictures.length > 1 && (
               <>
                 <button type="button" aria-label="Previous picture" className="btn absolute top-1/2 left-3 size-12 -translate-y-1/2 text-xl" onClick={() => go(-1)}>‹</button>
@@ -227,13 +248,23 @@ export function Gallery({ model, working, act, inBrowser, use, onPrompt, onRefer
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" className="btn" disabled={!image.here} onClick={leave(() => onReference(pictureUrl(model, image)))}>Use as reference image</button>
-                      <button type="button" className="btn" disabled={!image.here || gallery.cover?.id === image.id} onClick={() => void change("cover", { model, image: image.id }, "This is the cover now.")}>{gallery.cover?.id === image.id ? "This is the cover" : "Change cover image"}</button>
+                      <button type="button" className="btn" disabled={!image.here || isCover} onClick={() => void change("cover", { model, image: image.id, lora }, "This is the cover now.")}>{isCover ? "This is the cover" : "Choose as cover image"}</button>
                     </div>
                   </>
                 )}
+                {(lora || gallery.changed) && (
+                  <div className="border-t border-line pt-4">
+                    <h3 className="font-semibold">Cover image</h3>
+                    {own && <p className="mt-1 text-sm text-soft">The cover is a picture you chose from this computer.</p>}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {lora && <CoverButton sha256={lora} act={act} label="Choose a cover from this computer" onDone={(said) => setNote(said ?? "Your picture is the cover now.")}>Choose from this computer…</CoverButton>}
+                      <button type="button" className="btn" disabled={!own && !gallery.changed} onClick={() => void change("restore-cover", { lora, model }, "The original cover is back.")}>Restore original cover</button>
+                    </div>
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2 border-t border-line pt-4">
                   <button type="button" className="btn" disabled={ready.length === 0 || gallery.blocked !== null} onClick={() => { setChosen(new Set(ready.map(({ id }) => id))); setName(`${gallery.name} selection`); }}>Create training dataset</button>
-                  <button type="button" className="btn" disabled={working} onClick={() => void change("refresh", { models: [model] }, "Asking Civitai for changes.")}>{working ? "Working…" : "Refresh images"}</button>
+                  <button type="button" className="btn" disabled={working} onClick={() => void change("refresh", { models: [model] }, "Asking Civitai for changes.")}>{working ? "Working…" : "Refresh Civitai images"}</button>
                   <button type="button" className="btn" onClick={() => void openFolder()}>Open image folder</button>
                 </div>
                 <p className="text-sm break-all text-soft">{plural(gallery.here, "picture")} in {gallery.path}</p>

@@ -535,13 +535,15 @@ describe("the LoRA library", () => {
     loraPrefs.favorite(sha, true);
     loraPrefs.favorite(sha, true);
     loraPrefs.show("list");
+    loraPrefs.resize("large");
+    expect(() => loraPrefs.resize("huge")).toThrow(/size/);
     loraPrefs.save("  Two   words ", [applied(sha, 1.1)]);
     loraPrefs.save("Two words", [applied(sha, 0.3)]);
     for (const wrong of ["", " ", 5, "x".repeat(81)]) expect(() => loraPrefs.save(wrong, [applied(sha)])).toThrow(/name/);
     expect(() => loraPrefs.save("empty", [])).toThrow(/Add a LoRA/);
     expect(() => loraPrefs.favorite("../x", true)).toThrow();
     ({ loraPrefs } = start());
-    expect(loraPrefs.view()).toMatchObject({ view: "list", favorites: [sha], mixes: [{ name: "Two words", loras: [{ strength: 0.3 }] }] });
+    expect(loraPrefs.view()).toMatchObject({ view: "list", tiles: "large", favorites: [sha], mixes: [{ name: "Two words", loras: [{ strength: 0.3 }] }] });
     expect(statSync(file).mode & 0o777).toBe(0o600);
     loraPrefs.remove(loraPrefs.view().mixes[0].id);
     loraPrefs.favorite(sha, false);
@@ -617,7 +619,7 @@ describe("saved mixes", () => {
     const old = { view: "list", favorites: ["a".repeat(64)], mixes: [{ name: "Wall", loras: [mix(1, 1.35)] }] };
     writeFileSync(file(), JSON.stringify(old));
     const { mixes, ...rest } = open().view();
-    expect(rest).toEqual({ view: "list", sort: "name", favorites: old.favorites });
+    expect(rest).toEqual({ view: "list", tiles: "medium", sort: "name", favorites: old.favorites });
     expect(mixes).toEqual([{ id: expect.any(String), ...old.mixes[0] }]);
     expect(open().view().mixes).toEqual(mixes);
   });

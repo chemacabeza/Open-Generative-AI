@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { LORA_LIMITS, LORA_SORTS, type AppliedLora, type LoraMix, type LoraPrefs, type LoraSort } from "../../models";
+import { LORA_LIMITS, LORA_SORTS, LORA_TILES, type AppliedLora, type LoraMix, type LoraPrefs, type LoraSort, type LoraTiles } from "../../models";
 import { ModelError } from "./checkpoint";
 
-const EMPTY: LoraPrefs = { view: "grid", sort: "name", favorites: [], mixes: [] };
+const EMPTY: LoraPrefs = { view: "grid", tiles: "medium", sort: "name", favorites: [], mixes: [] };
 const MAX_MIXES = 200;
 const MAX_FAVORITES = 5000;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -32,6 +32,11 @@ export class LoraPreferences {
   show(view: unknown) {
     if (view !== "grid" && view !== "list") throw new ModelError("Choose the grid or the list.");
     this.write({ ...this.saved, view });
+  }
+
+  resize(tiles: unknown) {
+    if (typeof tiles !== "string" || !Object.hasOwn(LORA_TILES, tiles)) throw new ModelError("That size doesn't exist.");
+    this.write({ ...this.saved, tiles: tiles as LoraTiles });
   }
 
   order(sort: unknown) {
@@ -99,10 +104,11 @@ function read(file: string): { prefs: LoraPrefs; upgraded: boolean } {
     return { prefs: EMPTY, upgraded: false };
   }
   try {
-    const { view, sort, favorites, mixes } = JSON.parse(text) as Partial<LoraPrefs>;
+    const { view, tiles, sort, favorites, mixes } = JSON.parse(text) as Partial<LoraPrefs>;
     if (Array.isArray(favorites) && Array.isArray(mixes) && mixes.every(isMix)) {
       const prefs: LoraPrefs = {
         view: view === "list" ? "list" : "grid",
+        tiles: tiles && Object.hasOwn(LORA_TILES, tiles) ? tiles : "medium",
         sort: sort && Object.hasOwn(LORA_SORTS, sort) ? sort : "name",
         favorites: favorites.filter((each) => typeof each === "string"),
         mixes: mixes.map((mix) => (typeof mix.id === "string" ? mix : { ...mix, id: randomUUID() })),

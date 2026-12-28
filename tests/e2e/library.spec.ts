@@ -77,7 +77,7 @@ async function openReview(page: Page, { studio, civitai, home }: World) {
   civitai.models = Array.from({ length: 10 }, (_, at) => ({ id: 20 + at, name: `lora ${at}`, versions: [{ id: 200 + at, name: "V1", files: [{ id: 2000 + at, bytes: small(at) }] }] }));
   fakeLora(path.join(home, "Fooocus/models/loras/lora_3.safetensors"), "something else");
   await openWithModel(page, studio.url);
-  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await page.getByRole("button", { name: "Manage LoRAs…" }).click();
   await tab(page, "My Civitai LoRAs").click();
   await library(page).getByRole("button", { name: /^Install 10 missing LoRAs · / }).click();
   await expect(library(page).getByRole("list", { name: "Missing" }).getByRole("checkbox")).toHaveCount(10);
@@ -121,7 +121,7 @@ async function openWithModel(page: Page, url: string) {
 
 test("Civitai: one approval installs the missing LoRAs, and history remembers what was used", async ({ page, world: { studio, civitai, calls } }) => {
   await openWithModel(page, studio.url);
-  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await page.getByRole("button", { name: "Manage LoRAs…" }).click();
   await tab(page, "My Civitai LoRAs").click();
   await expect(tab(page, "My Civitai LoRAs")).toHaveAttribute("aria-selected", "true");
   await expect(library(page).getByText("4 models, 5 versions, 4 files by maker")).toBeVisible();
@@ -693,7 +693,7 @@ test("review: notices that a batch started although its answer got lost", async 
 test("the library fits a phone", async ({ page, world: { studio } }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openWithModel(page, studio.url);
-  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await page.getByRole("button", { name: "Manage LoRAs…" }).click();
   await expect(library(page).getByRole("button", { name: "Add LoRA mine" })).toBeVisible();
   await shot(page, "phone-loras");
   expect(await library(page).evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
@@ -835,7 +835,7 @@ for (const [width, height] of [[1258, 871], [1280, 720]]) {
     fakeLora(path.join(drive, "two/twin.safetensors"), "twin 2");
     fakeLora(path.join(drive, "older.safetensors"), "older", LORA.sd1);
     await openWithModel(page, studio.url);
-    await page.getByRole("button", { name: "Add LoRAs…" }).click();
+    await page.getByRole("button", { name: "Manage LoRAs…" }).click();
     const shown = library(page);
     const items = shown.getByRole("list", { name: "Local LoRAs" }).getByRole("listitem");
     await expect(tab(page, "Local LoRAs")).toHaveAttribute("aria-selected", "true");
@@ -890,7 +890,7 @@ for (const [width, height] of [[1258, 871], [1280, 720]]) {
     await studio.stop();
     await studio.launch();
     await page.reload();
-    await page.getByRole("button", { name: "Add LoRAs…" }).click();
+    await page.getByRole("button", { name: "Manage LoRAs…" }).click();
     await expect(shown.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(shown.getByRole("button", { name: "Favorite blue tiles" })).toHaveAttribute("aria-pressed", "true");
     await shown.getByRole("button", { name: "Load Kitchen wall" }).click();
@@ -920,7 +920,7 @@ test("local LoRAs: a missing drive, a changed file and another model are explain
   fakeLora(path.join(drive, "red.safetensors"), "red");
   fakeCheckpoint(path.join(home, "Fooocus/models/small.safetensors"), TENSORS.sd1);
   await openWithModel(page, studio.url);
-  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await page.getByRole("button", { name: "Manage LoRAs…" }).click();
   const shown = library(page);
   for (const name of ["blue", "red"]) await shown.getByRole("button", { name: `Add LoRA ${name}` }).click();
   await shown.getByRole("button", { name: "Favorite red" }).click();
@@ -960,7 +960,7 @@ test("local LoRAs: a missing drive, a changed file and another model are explain
   // Another kind of model.
   await page.getByRole("button", { name: "Model Library" }).click();
   await shown.getByRole("button", { name: "Add and use small" }).click();
-  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await page.getByRole("button", { name: "Manage LoRAs…" }).click();
   await expect(shown.getByText("It is made for Stable Diffusion XL, not Stable Diffusion 1.x.")).toBeVisible();
   await expect(applyMix(page)).toBeDisabled();
   await expect(generate(page)).toBeDisabled();
@@ -979,7 +979,7 @@ for (const [width, height] of [[1258, 871], [900, 620]]) {
       add("a/twin.safetensors", "twin a", 30_000);
       add("zinc.safetensors", "zinc", 40_000, { ...LORA.sdxl, "lora_te1_big.lora_down.weight": [64, 64], "lora_te1_big.lora_up.weight": [64, 64] });
       await openWithModel(page, studio.url);
-      await page.getByRole("button", { name: "Add LoRAs…" }).click();
+      await page.getByRole("button", { name: "Manage LoRAs…" }).click();
       const shown = library(page);
       const items = shown.getByRole("list", { name: "Local LoRAs" }).getByRole("listitem");
       const order = () => items.evaluateAll((all) => all.map((item) => item.querySelector("button[title$='the mix']")!.getAttribute("aria-label")!.replace(/^(Add|Remove) LoRA /, "")));
@@ -1085,7 +1085,7 @@ for (const [width, height] of [[1258, 871], [900, 620]]) {
       await studio.launch();
       await page.reload();
       await expect(prompt(page)).toHaveValue("");
-      await page.getByRole("button", { name: "Add LoRAs…" }).click();
+      await page.getByRole("button", { name: "Manage LoRAs…" }).click();
       await expect(sort).toHaveValue("newest");
       await shown.getByRole("button", { name: "Load Kitchen" }).click();
       await expect(applyMix(page)).toBeInViewport({ ratio: 1 });
@@ -1105,7 +1105,7 @@ for (const [width, height] of [[1258, 871], [900, 620]]) {
       const drive = path.join(home, "Drive/LoRAs");
       for (let n = 10; n < 30; n++) fakeLora(path.join(drive, `tile ${n}.safetensors`), n);
       await openWithModel(page, studio.url);
-      await page.getByRole("button", { name: "Add LoRAs…" }).click();
+      await page.getByRole("button", { name: "Manage LoRAs…" }).click();
       const shown = library(page);
       const items = shown.getByRole("list", { name: "Local LoRAs" }).getByRole("listitem");
       const search = shown.getByRole("searchbox", { name: "Search LoRAs" });

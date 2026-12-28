@@ -1,37 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyFormats, sortLoras } from "@/lib/loraList";
-import { FAMILY_LABEL, LORA_LIMITS, LORA_SORTS, type AppliedLora, type CatalogView, type Family, type LocalLora } from "@/lib/models";
-import type { PreviewState } from "@/lib/previews";
+import { FAMILY_LABEL, LORA_LIMITS, LORA_SORTS, type AppliedLora, type Family, type LocalLora } from "@/lib/models";
 import { LoraList, loraProblem } from "../LoraControls";
 import { Gallery } from "./Gallery";
-import { LoraCard, parentOf, type Shown } from "./LoraCard";
+import { describe, found, type Shown } from "./describe";
+import { LoraCard } from "./LoraCard";
 import { CopyMix, SavedMixes } from "./MixTools";
 import type { ViewProps } from "./ModelLibrary";
 import { PreviewTools } from "./PreviewTools";
 import { FIELD, PageLink, PathForm, plural } from "./shared";
-import { usePreviews } from "./usePreviews";
 
 const LINK = "font-medium text-cobalt underline underline-offset-4";
 const inFolder = (folder: string, { path, copies }: LocalLora) => [path, ...copies].some((each) => each.startsWith(`${folder}/`));
 
-/** Local adapters together with what Civitai says about the same content. */
-function describe(loras: readonly LocalLora[], catalog: CatalogView | null, previews: PreviewState | null): Shown[] {
-  const known = new Map((catalog?.models ?? []).flatMap((model) => model.versions.flatMap((version) => version.files.map(({ sha256 }) => [sha256, { title: `${model.name} ${version.name}`, words: version.words }] as const))));
-  const names = new Map<string, number>();
-  for (const { name } of loras) names.set(name, (names.get(name) ?? 0) + 1);
-  return loras.map((lora) => {
-    const match = known.get(lora.sha256);
-    const found = previews?.matches[lora.sha256];
-    const model = (found && previews.models.find(({ id }) => id === found.model)) ?? null;
-    const version = model?.versions.find(({ id }) => id === found!.version);
-    return { ...lora, model, baseModel: version?.baseModel || null, published: match?.title ?? (model && [model.name, version?.name].filter(Boolean).join(" ")), allWords: [...new Set([...(match?.words ?? []), ...(version?.words ?? []), ...lora.words])], label: names.get(lora.name)! > 1 ? `${lora.name} in ${parentOf(lora.path)}` : lora.name };
-  });
-}
-
-export function Loras({ local, model, loras, catalog, mix: edited, onMix, onApplyLoras, change, send, busy, close, setProblem, footer, inBrowser, onShowImage, onPrompt, onReference, onDataset }: ViewProps) {
+export function Loras({ local, model, loras, catalog, mix: edited, onMix, onApplyLoras, change, send, busy, close, setProblem, footer, inBrowser, onShowImage, onPrompt, onReference, onDataset, pictures }: ViewProps) {
   const { view, sort, favorites, mixes } = local.loraPrefs;
-  const { previews, act, working } = usePreviews(setProblem);
+  const { previews, actFor, working } = pictures;
+  const act = useMemo(() => actFor(setProblem), [actFor, setProblem]);
   const [opened, setOpened] = useState<{ model: number; sha256: string | null } | null>(null);
   const [strengths, setStrengths] = useState<Readonly<Record<string, number>>>({});
   const [query, setQuery] = useState("");
@@ -53,11 +39,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
   });
 
   const all = useMemo(() => describe(local.loras, catalog, previews), [local.loras, catalog, previews]);
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const matching = all.filter((lora) => {
-    const text = [lora.name, lora.published ?? "", ...lora.allWords].join("\n").toLowerCase();
-    return terms.every((term) => text.includes(term)) && (!family || lora.family === family) && (!folder || inFolder(folder, lora)) && (!onlyFavorites || favorites.includes(lora.sha256));
-  });
+  const matching = all.filter((lora) => found(lora, query) && (!family || lora.family === family) && (!folder || inFolder(folder, lora)) && (!onlyFavorites || favorites.includes(lora.sha256)));
   const shown = sortLoras(matching, sort, local.folders);
   const folders = local.folders.filter((each) => each.path === folder || each.custom || each.missing || all.some((lora) => inFolder(each.path, lora)));
   const missing = local.folders.filter((each) => each.missing);
@@ -177,6 +159,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
         <Gallery
           key={opened.model}
           model={opened.model}
+          lora={galleryLora?.sha256 ?? null}
           working={working}
           act={act}
           inBrowser={inBrowser}

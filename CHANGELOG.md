@@ -7,6 +7,9 @@
 - Local editing: change a picture, repaint a part or extend it, with LoRAs.
 - LoRA Training Studio: imports your own Civitai or local pictures, checks and captions them, trains SDXL LoRAs on the NVIDIA card, compares each one at four strengths and installs it.
 - Civitai images: imports the pictures of your published LoRAs, matches them to your files by SHA-256, and shows them on larger LoRA cards and in a full-size gallery. They work offline, and can become a prompt, a reference picture or a training dataset.
+- Choosing LoRAs by their pictures: “Add LoRAs…” opens a gallery with covers, compatibility, strengths, favorites, recently used ones and three picture sizes. The form shows the chosen ones with their pictures. The Model Library’s list is now under “Manage LoRAs…”.
+- Covers: any published picture or one from this computer, kept through synchronizations, with a way back to the original. Galleries can fill the screen.
+- A dark appearance, chosen in Settings or taken from the system.
 - Batches of up to 4, named presets, prompt help, reference files, and results with several files.
 - The database is now version 4. See [MIGRATION.md](MIGRATION.md).
 - Docker: `./run.sh`, on port 4311, with training in a separate optional container, and commands for models, backups and starting after sign-in. See [README-DOCKER.md](README-DOCKER.md).

@@ -33,7 +33,7 @@ export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRechec
   const imageUrl = job && `/api/jobs/${job.id}/image`;
   return (
     <section aria-label="Preview" className="min-w-0">
-      <div className="relative flex h-[min(68vh,44rem)] min-h-80 items-center justify-center overflow-hidden rounded-tile border border-line bg-[#f1e9d8] max-lg:h-[min(62vh,calc(100vw-2rem))]">
+      <div className="relative flex h-[min(68vh,44rem)] min-h-80 items-center justify-center overflow-hidden rounded-tile border border-line bg-mat max-lg:h-[min(62vh,calc(100vw-2rem))]">
         <Stage job={job} part={part} empty={empty} busy={busy} onRecheck={onRecheck} onCancel={onCancel} onRetry={onRetry} />
       </div>
       {job && job.files > 1 && !busy && (

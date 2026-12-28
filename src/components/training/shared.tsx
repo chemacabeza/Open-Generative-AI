@@ -21,4 +21,4 @@ export function Rights({ checked, onChange }: { checked: boolean; onChange: (che
   );
 }
 
-export const Shot = ({ src, alt, className = "" }: { src: string; alt: string; className?: string }) => <img src={src} alt={alt} loading="lazy" decoding="async" className={`rounded-tile border border-line bg-[#f1e9d8] object-contain ${className}`} />;
+export const Shot = ({ src, alt, className = "" }: { src: string; alt: string; className?: string }) => <img src={src} alt={alt} loading="lazy" decoding="async" className={`rounded-tile border border-line bg-mat object-contain ${className}`} />;

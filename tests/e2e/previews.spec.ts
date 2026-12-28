@@ -50,14 +50,14 @@ async function open(page: Page) {
   await page.getByRole("form").getByText("Local AI", { exact: true }).click();
   // The checkpoint is remembered from the second time on.
   const choose = page.getByRole("button", { name: "Open Model Library" });
-  const add = page.getByRole("button", { name: "Add LoRAs…" });
+  const add = page.getByRole("button", { name: "Manage LoRAs…" });
   await expect(choose.or(add)).toBeVisible();
   if (await choose.isVisible()) {
     await choose.click();
     await library(page).getByRole("button", { name: "Add and use base xl" }).click();
     await expect(library(page)).toHaveCount(0);
   }
-  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await page.getByRole("button", { name: "Manage LoRAs…" }).click();
   await library(page).getByRole("tab", { name: "Local LoRAs" }).click();
 }
 async function importAll(page: Page) {
@@ -114,14 +114,14 @@ test("imports my pictures, and shows them on the matching LoRA and in a gallery"
   await expect(gallery(page).getByRole("button", { name: "Fit to the window" })).toHaveText("Fit");
 
   // Another cover, which stays after another synchronization and a restart without Civitai.
-  await gallery(page).getByRole("button", { name: "Change cover image" }).click();
+  await gallery(page).getByRole("button", { name: "Choose as cover image" }).click();
   await expect(gallery(page).getByText("This is the cover now.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(gallery(page)).toHaveCount(0);
   await expect(library(page)).toBeVisible();
   await expect(mine.locator("img")).toHaveAttribute("src", /image=3&/);
-  await library(page).getByRole("button", { name: "Synchronize my Civitai profile" }).click();
-  await expect(library(page).getByRole("button", { name: "Synchronize my Civitai profile" })).toBeEnabled();
+  await library(page).getByRole("button", { name: "Synchronize all previews" }).click();
+  await expect(library(page).getByRole("button", { name: "Synchronize all previews" })).toBeEnabled();
   await expect(mine.locator("img")).toHaveAttribute("src", /image=3&/);
   civitai.stop();
   await studio.stop();
@@ -145,11 +145,11 @@ test("uses a LoRA, a prompt and a reference picture", async ({ page }) => {
     await card(page, "harbor").getByRole("button", { name: "View gallery of harbor" }).click();
   };
   // With another kind of checkpoint, it chooses one that fits, and says so before.
-  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await page.getByRole("button", { name: "Manage LoRAs…" }).click();
   await library(page).getByRole("tab", { name: "Installed" }).click();
   await library(page).getByRole("button", { name: "Add and use old one" }).click();
   await expect(page.getByLabel("Model", { exact: true }).locator("option:checked")).toHaveText("old one");
-  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await page.getByRole("button", { name: "Manage LoRAs…" }).click();
   await library(page).getByRole("tab", { name: "Local LoRAs" }).click();
   await expect(card(page, "harbor")).toContainText("It doesn’t work with old one.");
   await expect(card(page, "harbor")).toContainText("“Use LoRA” chooses base xl.");
@@ -176,14 +176,14 @@ test("says which picture failed, repairs it, and makes a dataset only with permi
   const folder = at("loras/Previews/blue-harbor");
   const lost = path.join(folder, readdirSync(folder).find((name) => name.startsWith("preview-02"))!);
   rmSync(lost);
-  await library(page).getByRole("button", { name: /^Download missing images/ }).click();
+  await library(page).getByRole("button", { name: /^Download missing previews/ }).click();
   await expect.poll(() => existsSync(lost) && statSync(lost).size > 0).toBe(true);
-  await expect(library(page).getByRole("button", { name: /^Download missing images/ })).toBeEnabled();
+  await expect(library(page).getByRole("button", { name: /^Download missing previews/ })).toBeEnabled();
 
   // A new picture whose file isn't there.
   const { images } = civitai.models[0].versions[0];
   images!.push({ id: 9, bytes: Buffer.from("not a picture") });
-  await library(page).getByRole("button", { name: "Refresh images" }).click();
+  await library(page).getByRole("button", { name: "Refresh Civitai images" }).click();
   await expect(library(page).getByRole("alert")).toContainText("Blue Harbor");
   await expect(library(page).getByText(/4 of 5 pictures here/)).toBeVisible();
   await card(page, "harbor").getByRole("button", { name: "View gallery of harbor" }).click();
@@ -202,4 +202,128 @@ test("says which picture failed, repairs it, and makes a dataset only with permi
   await expect(page.getByText("2 of 2 pictures are used.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Withdraw approval" })).toHaveCount(0);
   await expect(page.getByLabel("Caption of 001.png").or(page.getByLabel(/^Caption of 001/))).not.toHaveValue("");
+});
+
+const picker = (page: Page) => page.getByRole("dialog", { name: "Choose LoRAs" });
+const pick = (page: Page, name: string) => picker(page).getByRole("list", { name: "LoRAs", exact: true }).getByRole("listitem", { name, exact: true });
+
+test("chooses LoRAs by their pictures, with a strength for each", async ({ page }) => {
+  fakeLora(at("loras", "second.safetensors"), "second", LORA.sdxl);
+  fakeLora(at("loras", "older.safetensors"), "older", LORA.sd1);
+  await open(page);
+  await importAll(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await expect(picker(page).getByText("3 LoRAs. 1 more for other models is hidden")).toBeVisible();
+  await expectLoaded(pick(page, "harbor").locator("img"));
+  await expect(pick(page, "harbor")).toContainText("Version V1 · SDXL 1.0");
+  await expect(pick(page, "private").locator("img")).toHaveCount(0); // never someone else's picture
+
+  await pick(page, "harbor").getByRole("slider").fill("0.65");
+  await pick(page, "harbor").getByRole("button", { name: "Select harbor by its picture" }).click();
+  await expect(pick(page, "harbor").getByRole("button", { name: "Select harbor by its picture" })).toHaveAttribute("aria-pressed", "true");
+  await pick(page, "private").getByRole("button", { name: "Select LoRA private" }).click();
+  await pick(page, "private").getByRole("slider").fill("1.2");
+  const chosen = picker(page).getByRole("complementary", { name: "Selected LoRAs" });
+  await expect(chosen.getByRole("slider", { name: "Strength of harbor" })).toHaveValue("0.65");
+  await expect(chosen.getByRole("slider", { name: "Strength of private" })).toHaveValue("1.2");
+  await shot(page, "picker");
+
+  // Finding them.
+  await picker(page).getByRole("searchbox").fill("harborstyle");
+  await expect(picker(page).getByRole("list", { name: "LoRAs", exact: true }).getByRole("listitem")).toHaveCount(1);
+  await picker(page).getByRole("searchbox").fill("");
+  await pick(page, "second").getByRole("button", { name: "Favorite second" }).click();
+  await picker(page).getByRole("button", { name: "Favorites (1)" }).click();
+  await expect(picker(page).getByRole("list", { name: "LoRAs", exact: true }).getByRole("listitem")).toHaveCount(1);
+  await picker(page).getByRole("button", { name: /^All LoRAs/ }).click();
+  await picker(page).getByRole("button", { name: "Large" }).click();
+  await expect(picker(page).getByRole("button", { name: "Large" })).toHaveAttribute("aria-pressed", "true");
+
+  // The form shows them with their pictures. Nothing was started.
+  await picker(page).getByRole("button", { name: "Done (2)" }).click();
+  await expect(picker(page)).toHaveCount(0);
+  await expect(page.getByRole("slider", { name: "Strength of private" })).toHaveValue("1.2");
+  await expectLoaded(page.getByRole("form").getByRole("listitem", { name: "harbor" }).locator("img"));
+  expect(studio.stored().rows).toBe(0);
+  await page.getByRole("button", { name: "Remove private" }).click();
+  await prompt(page).fill("a boat");
+  await page.getByRole("form").getByRole("button", { name: "Generate" }).click();
+  await expect.poll(() => studio.stored().rows).toBe(1);
+
+  // After a reload, what was used, and one that needs another checkpoint.
+  await page.reload();
+  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await expect(picker(page).getByRole("button", { name: "Large" })).toHaveAttribute("aria-pressed", "true");
+  await picker(page).getByRole("button", { name: "Recently used (1)" }).click();
+  await expect(pick(page, "harbor")).toBeVisible();
+  await picker(page).getByRole("button", { name: /^All LoRAs/ }).click();
+  await picker(page).getByLabel("Only compatible ones").uncheck();
+  await expect(pick(page, "older").getByRole("button", { name: "Select LoRA older" })).toBeDisabled();
+  await expect(pick(page, "older")).toContainText("checkpoint. Add one in the Model Library.");
+  await pick(page, "harbor").getByRole("button", { name: "Select LoRA harbor" }).click();
+  for (const width of [390, 768, 1100, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await picker(page).evaluate((dialog) => [...dialog.querySelectorAll("*")].filter((each) => each.getBoundingClientRect().right > (each.closest("ul[aria-label=LoRAs] > li") ?? dialog).getBoundingClientRect().right + 1 && !each.closest("svg, .sr-only")).length)).toBe(0);
+  }
+});
+
+test("keeps my own covers, fills the screen, and works offline", async ({ page }) => {
+  await open(page);
+  await importAll(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  const own = { name: "mine.png", mimeType: "image/png", buffer: await sharp({ create: { width: 80, height: 110, channels: 3, background: "#207040" } }).png().toBuffer() };
+  await pick(page, "private").getByLabel("Add cover image of private").setInputFiles({ ...own, buffer: Buffer.from("no picture") });
+  await expect(picker(page).getByRole("alert")).toContainText("isn't a picture");
+  await pick(page, "private").getByLabel("Add cover image of private").setInputFiles(own);
+  await expectLoaded(pick(page, "private").locator("img"));
+
+  await pick(page, "harbor").getByRole("button", { name: "Preview gallery of harbor" }).click();
+  await gallery(page).getByRole("button", { name: "Full screen" }).click();
+  await expect(gallery(page).getByRole("button", { name: "Exit full screen (1 of 3)" })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await gallery(page).getByRole("button", { name: "Exit full screen (2 of 3)" }).click();
+  await expect(gallery(page).getByRole("button", { name: /^Exit full screen/ })).toHaveCount(0);
+  await gallery(page).getByRole("button", { name: "Choose as cover image" }).click();
+  await expect(gallery(page).getByText("This is the cover now.")).toBeVisible();
+  await gallery(page).getByLabel("Choose a cover from this computer").setInputFiles(own);
+  await expect(gallery(page).getByText("Your picture is the cover now.")).toBeVisible();
+  await gallery(page).getByRole("button", { name: "Use LoRA" }).click();
+  await expect(gallery(page)).toHaveCount(0);
+  await expect(pick(page, "harbor").getByRole("button", { name: "Remove LoRA harbor" })).toBeVisible();
+  await expect(pick(page, "harbor").locator("img")).toHaveAttribute("src", /lora=/);
+
+  // Both survive a synchronization, a restart and having no internet.
+  await picker(page).getByText("Update pictures from Civitai").click();
+  const synced = async () => ((await (await page.request.get(`${studio.url}/api/previews`)).json()) as { syncedAt: number; task: object | null });
+  const before = (await synced()).syncedAt;
+  await picker(page).getByRole("button", { name: "Synchronize all previews" }).click();
+  await expect.poll(async () => { const { syncedAt, task } = await synced(); return task === null && syncedAt > before; }).toBe(true);
+  civitai.stop();
+  await studio.stop();
+  await studio.launch();
+  await page.reload();
+  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  for (const name of ["harbor", "private"]) {
+    await expect(pick(page, name).locator("img")).toHaveAttribute("src", /lora=/);
+    await expectLoaded(pick(page, name).locator("img"));
+  }
+  for (const name of ["harbor", "private"]) await pick(page, name).getByRole("button", { name: `Restore original cover of ${name}` }).click();
+  await expect(pick(page, "harbor").locator("img")).toHaveAttribute("src", /image=1&/);
+  await expect(pick(page, "private").locator("img")).toHaveCount(0);
+
+  // A reference picture fills the editor, and starts nothing.
+  await pick(page, "harbor").getByRole("button", { name: "Preview gallery of harbor" }).click();
+  await gallery(page).getByRole("button", { name: "Use as reference image" }).click();
+  await expect(page).toHaveURL(/#\/editing$/);
+  await expect(page.getByText("Choose another picture")).toBeVisible();
+  expect(studio.stored().rows).toBe(0);
+
+  // Dark, remembered from the first thing drawn.
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByText("Dark", { exact: true }).click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe("rgb(18, 20, 28)");
 });

@@ -14,7 +14,7 @@ interface Props {
 }
 
 const link = (active: boolean) =>
-  `flex min-h-10 items-center justify-between gap-2 rounded-tile px-3 text-sm font-medium whitespace-nowrap ${active ? "bg-cobalt text-white" : "text-ink hover:bg-wash hover:text-cobalt-deep"}`;
+  `flex min-h-10 items-center justify-between gap-2 rounded-tile px-3 text-sm font-medium whitespace-nowrap ${active ? "bg-cobalt text-on-cobalt" : "text-ink hover:bg-wash hover:text-cobalt-deep"}`;
 
 /** Links, so that every section has an address, the back button works, and the keyboard needs nothing special. */
 export function Sidebar({ section, library, training, counts, onSettings }: Props) {

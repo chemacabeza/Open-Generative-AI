@@ -39,6 +39,8 @@ export interface PreviewModel {
   /** What its creator recommends, if the description says so. */
   strength: number | null;
   cover: { id: number; here: string } | null;
+  /** The user chose that cover. Otherwise it is the first picture. */
+  changed: boolean;
   images: number;
   /** Pictures on this computer, with those that are the same as another. */
   here: number;
@@ -75,6 +77,18 @@ export interface PreviewState {
   models: PreviewModel[];
   /** By the SHA-256 of a LoRA file on this computer. */
   matches: Record<string, PreviewMatch>;
+  /** Covers from the user's own files, by the SHA-256 of the LoRA. The value changes with the picture. */
+  covers: Record<string, string>;
 }
 
 export const pictureUrl = (model: number, { id, here }: { id: number; here: string | null }) => `/api/previews/file?model=${model}&image=${id}&v=${here ?? ""}`;
+
+/** The picture that stands for a LoRA: the user's own, the one of its published model, or the one next to its file. */
+export function coverUrl({ sha256, preview }: { sha256: string; preview: boolean }, previews: PreviewState | null): string | null {
+  const own = previews?.covers[sha256];
+  if (own) return `/api/previews/file?lora=${sha256}&v=${own}`;
+  const match = previews?.matches[sha256];
+  const model = match && previews!.models.find(({ id }) => id === match.model);
+  if (model?.cover) return pictureUrl(model.id, model.cover);
+  return preview ? `/api/local/loras/${sha256}/preview` : null;
+}

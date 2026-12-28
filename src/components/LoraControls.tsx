@@ -1,3 +1,4 @@
+import { LoraPicture } from "./LoraPicture";
 import { FAMILY_LABEL, LORA_LIMITS, type AppliedLora, type CatalogView, type Family, type LocalLora } from "@/lib/models";
 
 /** Why this adapter can't be used now, or null. */
@@ -23,15 +24,18 @@ export function LoraList({ loras, known, catalog, family, onChange, onInsert }: 
   const [low, high] = LORA_LIMITS.strength;
   const change = (at: number, next: Partial<AppliedLora>) => onChange(loras.map((lora, index) => (index === at ? { ...lora, ...next } : lora)));
   return (
-    <ul className="grid gap-3">
+    <ul className="grid grid-cols-1 gap-3">
       {loras.map((lora, index) => {
         const enabled = lora.enabled !== false;
+        const file = known.find(({ sha256 }) => sha256 === lora.sha256);
         const problem = loraProblem(lora, known, family);
         const published = catalog?.models.find(({ id }) => id === lora.modelId)?.versions.find(({ id }) => id === lora.versionId)?.words ?? [];
-        const words = published.length > 0 ? published : (known.find(({ sha256 }) => sha256 === lora.sha256)?.words ?? []);
+        const words = published.length > 0 ? published : (file?.words ?? []);
         const title = [lora.name, lora.versionName].filter(Boolean).join(" ");
         return (
-          <li key={lora.sha256} aria-label={title} className="rounded-tile border border-line bg-card p-3">
+          <li key={lora.sha256} aria-label={title} className="flex gap-3 rounded-tile border border-line bg-card p-3">
+            <LoraPicture lora={{ sha256: lora.sha256, preview: file?.preview ?? false }} className={`h-20 w-15 shrink-0 rounded-md ${enabled ? "" : "opacity-40"}`} />
+            <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <label className="flex min-w-0 items-center gap-2 font-medium">
                 <input type="checkbox" className="size-4 shrink-0 accent-cobalt" checked={enabled} aria-label={`Enable ${title}`} onChange={({ target }) => change(index, { enabled: target.checked })} />
@@ -64,6 +68,7 @@ export function LoraList({ loras, known, catalog, family, onChange, onInsert }: 
                 Insert trigger words: {words.join(", ")}
               </button>
             )}
+            </div>
           </li>
         );
       })}
@@ -71,15 +76,16 @@ export function LoraList({ loras, known, catalog, family, onChange, onInsert }: 
   );
 }
 
-export function LoraControls({ onLibrary, ...props }: Props & { onLibrary: () => void }) {
+export function LoraControls({ onAdd, onLibrary, ...props }: Props & { onAdd: () => void; onLibrary: () => void }) {
   const full = props.loras.length >= LORA_LIMITS.count;
   return (
     <fieldset>
       <legend className="mb-1.5 text-sm font-semibold">LoRAs</legend>
       <LoraList {...props} />
-      <button type="button" className="btn mt-2" onClick={onLibrary}>
-        Add LoRAs…
-      </button>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" className="btn" onClick={onAdd}>Add LoRAs…</button>
+        <button type="button" className="btn" onClick={onLibrary}>Manage LoRAs…</button>
+      </div>
       {full && <p className="mt-1 text-sm text-soft">Up to {LORA_LIMITS.count} at a time.</p>}
     </fieldset>
   );

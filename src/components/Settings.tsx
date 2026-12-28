@@ -9,9 +9,16 @@ interface Props {
   onClose: () => void;
 }
 
+function applyTheme(theme: "system" | "light" | "dark") {
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  document.cookie = `azulejo-theme=${theme}; path=/; max-age=${theme === "system" ? 0 : 31536000}; samesite=lax`;
+}
+
 export function Settings({ local, liveSetup, onLocal, onLibrary, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme ?? "system"); // only ever opened in the browser
   const [working, setWorking] = useState(false);
 
   useEffect(() => dialog.current?.showModal(), []);
@@ -46,7 +53,7 @@ export function Settings({ local, liveSetup, onLocal, onLibrary, onClose }: Prop
       ref={dialog}
       onClose={onClose}
       aria-labelledby="settings-title"
-      className="m-auto max-h-[calc(100vh-2rem)] w-[min(44rem,calc(100vw-2rem))] overflow-y-auto rounded-tile border border-edge bg-card p-5 text-ink backdrop:bg-ink/45 sm:p-6"
+      className="m-auto max-h-[calc(100vh-2rem)] w-[min(44rem,calc(100vw-2rem))] overflow-y-auto rounded-tile border border-edge bg-card p-5 text-ink backdrop:bg-shade/45 sm:p-6"
     >
       <div className="flex items-center justify-between gap-4">
         <h2 id="settings-title" className="font-display text-2xl font-semibold">
@@ -62,6 +69,18 @@ export function Settings({ local, liveSetup, onLocal, onLibrary, onClose }: Prop
           {problem}
         </p>
       )}
+
+      <fieldset className="mt-6">
+        <legend className="font-display text-lg font-semibold">Appearance</legend>
+        <div className="mt-2 grid max-w-sm grid-cols-3 gap-2">
+          {(["system", "light", "dark"] as const).map((each) => (
+            <label key={each} className="choice">
+              <input type="radio" name="theme" className="sr-only" checked={theme === each} onChange={() => (setTheme(each), applyTheme(each))} />
+              {{ system: "Like the system", light: "Light", dark: "Dark" }[each]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       {local && (
         <section aria-labelledby="local-models" className="mt-6">

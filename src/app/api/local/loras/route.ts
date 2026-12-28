@@ -13,8 +13,9 @@ export const POST = (request: Request) =>
 /** Changes a favorite, or how the list looks and is ordered. */
 export const PUT = (request: Request) =>
   withLocal(async ({ loraPrefs }) => {
-    const { favorite, on, view, sort } = await bodyOf(request);
+    const { favorite, on, view, tiles, sort } = await bodyOf(request);
     if (view !== undefined) loraPrefs.show(view);
+    else if (tiles !== undefined) loraPrefs.resize(tiles);
     else if (sort !== undefined) loraPrefs.order(sort);
     else loraPrefs.favorite(favorite, on);
   });

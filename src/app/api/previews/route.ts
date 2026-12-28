@@ -1,3 +1,4 @@
+import { KnownError } from "@/lib/server/errors";
 import { handle, jsonError } from "@/lib/server/http";
 import type { Previews } from "@/lib/server/previews/previews";
 import { getRuntime } from "@/lib/server/runtime";
@@ -12,7 +13,13 @@ const ACTIONS: Record<string, (previews: Previews, body: Body) => void> = {
   refresh: (previews, { models }) => previews.refresh(models),
   download: (previews, { models }) => previews.downloadAll(models),
   repair: (previews) => previews.repair(),
-  cover: (previews, { model, image }) => previews.setCover(model, image),
+  cover: (previews, { model, image, lora }) => previews.setCover(model, image, lora),
+  "own-cover": (previews, { lora, upload }) => {
+    const file = getRuntime().uploads.find(upload);
+    if (!file || file.type !== "image") throw new KnownError("Choose a PNG, JPEG or WebP picture.", 400);
+    previews.setOwnCover(lora, file.path);
+  },
+  "restore-cover": (previews, { lora, model }) => previews.restoreCover(lora, model),
   auto: (previews, { on }) => previews.setAuto(on),
   cancel: (previews) => previews.cancel(),
   dismiss: (previews) => previews.dismiss(),

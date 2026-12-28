@@ -42,7 +42,7 @@ export function KeyDialog({ service, saved, onSaved, onClose }: { service: keyof
       onClose={onClose}
       onCancel={(event) => working && event.preventDefault()}
       aria-labelledby="key-title"
-      className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-tile border border-edge bg-card p-5 text-ink backdrop:bg-ink/45"
+      className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-tile border border-edge bg-card p-5 text-ink backdrop:bg-shade/45"
     >
       <form onSubmit={(event) => void save(event)}>
         <h2 id="key-title" className="font-display text-xl font-semibold">

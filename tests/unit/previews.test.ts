@@ -185,3 +185,43 @@ it("reads a recommended strength from the description only when it's there", () 
   expect(recommended("Her strength is 1.85 meters of height")).toBe(null);
   expect(recommended("A strong woman, 28 years old. Weight: 65 kg")).toBe(null);
 });
+
+it("keeps the user's own cover through a synchronization and a restart, and restores the original", async () => {
+  previews.sync("maker");
+  await idle();
+  const published = createHash("sha256").update(civitai.models[0].versions[0].files[0].bytes).digest("hex");
+  const other = "ab".repeat(32);
+  loras = [lora(published), lora(other)];
+  const mine = path.join(root, "mine.bin");
+  writeFileSync(mine, png(77));
+  for (const sha256 of [published, other]) previews.setOwnCover(sha256, mine);
+  expect(() => previews.setOwnCover("cd".repeat(32), mine)).toThrow(/isn't on this computer/);
+  expect(() => previews.setOwnCover("../x", mine)).toThrow(/isn't on this computer/);
+  writeFileSync(path.join(root, "text"), "not a picture");
+  expect(() => previews.setOwnCover(other, path.join(root, "text"))).toThrow(/PNG, JPEG or WebP/);
+  const stored = previews.view().covers;
+  expect(Object.keys(stored).sort()).toEqual([published, other].sort());
+  expect(previews.view().matches[other]).toBeUndefined(); // a cover doesn't make it someone's published LoRA
+
+  previews = start();
+  previews.sync();
+  await idle();
+  expect(previews.view().covers).toEqual(stored);
+  expect(readFileSync(previews.coverFile(other))).toEqual(png(77));
+
+  // Another picture takes its place, and choosing a published one ends it.
+  writeFileSync(mine, png(78));
+  previews.setOwnCover(other, mine);
+  expect(previews.view().covers[other]).not.toBe(stored[other]);
+  expect(readdirSync(path.join(folder(), "_covers"))).toHaveLength(2);
+  previews.setCover(11, 502, published);
+  expect(Object.keys(previews.view().covers)).toEqual([other]);
+  expect(model(11)).toMatchObject({ cover: { id: 502 }, changed: true });
+  previews.restoreCover(published, 11);
+  previews.restoreCover(other);
+  expect(model(11)).toMatchObject({ cover: { id: 501 }, changed: false });
+  expect(previews.view().covers).toEqual({});
+  expect(() => previews.coverFile(other)).toThrow();
+  expect(existsSync(mine)).toBe(true);
+  expect(previews.gallery(11).here).toBe(3);
+});

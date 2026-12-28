@@ -1,21 +1,7 @@
-/* eslint-disable @next/next/no-img-element -- local pictures need no optimizing */
-import { useState } from "react";
-import { FAMILY_LABEL, LORA_LIMITS, type LocalLora } from "@/lib/models";
-import { pictureUrl, type PreviewModel } from "@/lib/previews";
+import { FAMILY_LABEL, LORA_LIMITS } from "@/lib/models";
+import { LoraPicture } from "../LoraPicture";
+import { parentOf, type Shown } from "./describe";
 import { fileSize, PageLink, plural } from "./shared";
-
-export const parentOf = (path: string) => path.split("/").at(-2) ?? "";
-
-export interface Shown extends LocalLora {
-  /** Its name on Civitai, if it was published there. */
-  published: string | null;
-  allWords: string[];
-  /** Tells files with the same name apart. */
-  label: string;
-  /** The published model that this file belongs to, with its pictures. */
-  model: PreviewModel | null;
-  baseModel: string | null;
-}
 
 interface Props {
   lora: Shown;
@@ -84,11 +70,11 @@ export function LoraCard({ lora, grid, used, full, fits, blocked, switchTo, favo
       <li title={path} className={`flex flex-col overflow-hidden rounded-tile border bg-card ${used ? "border-cobalt ring-1 ring-cobalt" : "border-line"}`}>
         {gallery ? (
           <button type="button" className="group relative block overflow-hidden" aria-label={`Open the pictures of ${label}`} onClick={onGallery}>
-            <Picture lora={lora} className="aspect-[4/5] w-full" />
-            <span aria-hidden className="absolute right-2 bottom-2 rounded-tile bg-ink/75 px-2 py-0.5 text-sm text-white">{plural(model.here, "picture")}</span>
+            <LoraPicture lora={lora} className="aspect-[4/5] w-full" />
+            <span aria-hidden className="absolute right-2 bottom-2 rounded-tile bg-shade/75 px-2 py-0.5 text-sm text-white">{plural(model.here, "picture")}</span>
           </button>
         ) : (
-          <Picture lora={lora} className="aspect-[4/5] w-full" />
+          <LoraPicture lora={lora} className="aspect-[4/5] w-full" />
         )}
         <div className="flex flex-1 flex-col gap-1 p-3">
           <p className="font-display text-lg leading-tight font-semibold break-words">{name}</p>
@@ -112,7 +98,7 @@ export function LoraCard({ lora, grid, used, full, fits, blocked, switchTo, favo
   }
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
-      <Picture lora={lora} className="size-20 shrink-0 rounded-tile" />
+      <LoraPicture lora={lora} className="size-20 shrink-0 rounded-tile" />
       <div className="min-w-0 flex-1 basis-56">
         <p className="font-medium break-words">{name}</p>
         {alias}
@@ -130,14 +116,4 @@ export function LoraCard({ lora, grid, used, full, fits, blocked, switchTo, favo
       </div>
     </li>
   );
-}
-
-const TILES = ["bg-wash bg-size-[48px_48px]", "bg-paper bg-size-[32px_32px]", "bg-clay-wash bg-size-[64px_64px]", "bg-card bg-size-[24px_24px]"];
-
-/** The cover from Civitai, the picture next to the file, or a tile that is always the same for the same LoRA. */
-function Picture({ lora: { sha256, preview, model }, className }: { lora: Shown; className: string }) {
-  const source = model?.cover ? pictureUrl(model.id, model.cover) : preview ? `/api/local/loras/${sha256}/preview` : null;
-  const [broken, setBroken] = useState<string | null>(null);
-  if (source && broken !== source) return <img src={source} alt="" loading="lazy" decoding="async" className={`${className} bg-paper object-cover object-top`} onError={() => setBroken(source)} />;
-  return <div aria-hidden data-tile className={`motif ${TILES[parseInt(sha256.slice(0, 2), 16) % TILES.length]} ${className}`} />;
 }

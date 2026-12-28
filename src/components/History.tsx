@@ -30,7 +30,7 @@ export function History({ jobs, total, selectedId, onOpen, onShowMore, title = "
                 className="group block w-full rounded-tile text-left"
                 onClick={() => onOpen(job)}
               >
-                <span className="relative flex aspect-square items-center justify-center overflow-hidden rounded-tile border border-line bg-[#f1e9d8] group-hover:border-cobalt group-aria-[current=true]:outline-2 group-aria-[current=true]:outline-offset-2 group-aria-[current=true]:outline-cobalt">
+                <span className="relative flex aspect-square items-center justify-center overflow-hidden rounded-tile border border-line bg-mat group-hover:border-cobalt group-aria-[current=true]:outline-2 group-aria-[current=true]:outline-offset-2 group-aria-[current=true]:outline-cobalt">
                   {job.status === "completed" ? (
                     <Thumbnail job={job} />
                   ) : isPending(job.status) ? (

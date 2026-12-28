@@ -3,7 +3,7 @@ import type { CatalogModel, LocalState } from "@/lib/models";
 import { sizeOf, type Counts, type Row } from "./catalogRows";
 import { Fact, Facts, fileSize, plural, timeLeft } from "./shared";
 
-const FRAME = "m-auto max-h-[calc(100vh-2rem)] w-[min(38rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-tile border border-edge bg-card text-ink backdrop:bg-ink/45 open:flex";
+const FRAME = "m-auto max-h-[calc(100vh-2rem)] w-[min(38rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-tile border border-edge bg-card text-ink backdrop:bg-shade/45 open:flex";
 
 /** One confirmation for a whole batch. Models can still be left out here. */
 export function BatchReview({ rows, local, onStart, onClose }: { rows: readonly Row[]; local: LocalState; onStart: (items: CatalogModel[]) => void; onClose: () => void }) {

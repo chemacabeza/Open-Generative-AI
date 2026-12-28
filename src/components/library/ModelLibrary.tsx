@@ -8,6 +8,7 @@ import { Installed } from "./Installed";
 import { KeyDialog } from "./KeyDialog";
 import { Loras } from "./Loras";
 import { useSend, type Send } from "./shared";
+import type { PreviewLibrary } from "./usePreviews";
 
 export const TABS = { installed: "Installed", hub: "Hugging Face", loras: "Local LoRAs", civitai: "My Civitai LoRAs", downloads: "Downloads" } as const;
 export type Tab = keyof typeof TABS;
@@ -16,6 +17,7 @@ interface Props {
   tab: Tab;
   local: LocalState;
   catalog: CatalogView | null;
+  pictures: PreviewLibrary;
   /** The chosen model, which decides what is compatible. */
   model: LocalModel | undefined;
   loras: readonly AppliedLora[];
@@ -133,7 +135,7 @@ export function ModelLibrary(props: Props) {
       ref={dialog}
       onClose={({ target, currentTarget }) => target === currentTarget && onClose()} // in React, dialogs inside it report here too
       aria-labelledby="library-title"
-      className={`m-auto h-[calc(100vh-2rem)] max-w-none ${tab === "loras" ? "w-[min(96rem,calc(100vw-2rem))]" : "w-[min(60rem,calc(100vw-2rem))]"} flex-col overflow-hidden rounded-tile border border-edge bg-card text-ink backdrop:bg-ink/45 open:flex`}
+      className={`m-auto h-[calc(100vh-2rem)] max-w-none ${tab === "loras" ? "w-[min(96rem,calc(100vw-2rem))]" : "w-[min(60rem,calc(100vw-2rem))]"} flex-col overflow-hidden rounded-tile border border-edge bg-card text-ink backdrop:bg-shade/45 open:flex`}
     >
       <div className="shrink-0 border-b border-line px-5 pt-5 sm:px-6">
         <div className="flex items-center justify-between gap-4">
