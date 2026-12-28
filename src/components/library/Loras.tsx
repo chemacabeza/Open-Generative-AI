@@ -1,38 +1,39 @@
-/* eslint-disable @next/next/no-img-element -- local pictures need no optimizing */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyFormats, sortLoras } from "@/lib/loraList";
 import { FAMILY_LABEL, LORA_LIMITS, LORA_SORTS, type AppliedLora, type CatalogView, type Family, type LocalLora } from "@/lib/models";
+import type { PreviewState } from "@/lib/previews";
 import { LoraList, loraProblem } from "../LoraControls";
+import { Gallery } from "./Gallery";
+import { LoraCard, parentOf, type Shown } from "./LoraCard";
 import { CopyMix, SavedMixes } from "./MixTools";
 import type { ViewProps } from "./ModelLibrary";
-import { FIELD, fileSize, PathForm, plural } from "./shared";
+import { PreviewTools } from "./PreviewTools";
+import { FIELD, PageLink, PathForm, plural } from "./shared";
+import { usePreviews } from "./usePreviews";
 
 const LINK = "font-medium text-cobalt underline underline-offset-4";
-const parentOf = (path: string) => path.split("/").at(-2) ?? "";
 const inFolder = (folder: string, { path, copies }: LocalLora) => [path, ...copies].some((each) => each.startsWith(`${folder}/`));
 
-interface Shown extends LocalLora {
-  /** Its name on Civitai, if it was published there. */
-  published: string | null;
-  allWords: string[];
-  /** Tells files with the same name apart. */
-  label: string;
-}
-
 /** Local adapters together with what Civitai says about the same content. */
-function describe(loras: readonly LocalLora[], catalog: CatalogView | null): Shown[] {
+function describe(loras: readonly LocalLora[], catalog: CatalogView | null, previews: PreviewState | null): Shown[] {
   const known = new Map((catalog?.models ?? []).flatMap((model) => model.versions.flatMap((version) => version.files.map(({ sha256 }) => [sha256, { title: `${model.name} ${version.name}`, words: version.words }] as const))));
   const names = new Map<string, number>();
   for (const { name } of loras) names.set(name, (names.get(name) ?? 0) + 1);
   return loras.map((lora) => {
     const match = known.get(lora.sha256);
-    return { ...lora, published: match?.title ?? null, allWords: [...new Set([...(match?.words ?? []), ...lora.words])], label: names.get(lora.name)! > 1 ? `${lora.name} in ${parentOf(lora.path)}` : lora.name };
+    const found = previews?.matches[lora.sha256];
+    const model = (found && previews.models.find(({ id }) => id === found.model)) ?? null;
+    const version = model?.versions.find(({ id }) => id === found!.version);
+    return { ...lora, model, baseModel: version?.baseModel || null, published: match?.title ?? (model && [model.name, version?.name].filter(Boolean).join(" ")), allWords: [...new Set([...(match?.words ?? []), ...(version?.words ?? []), ...lora.words])], label: names.get(lora.name)! > 1 ? `${lora.name} in ${parentOf(lora.path)}` : lora.name };
   });
 }
 
-export function Loras({ local, model, loras, catalog, mix: edited, onMix, onApplyLoras, change, send, busy, close, setProblem, footer }: ViewProps) {
+export function Loras({ local, model, loras, catalog, mix: edited, onMix, onApplyLoras, change, send, busy, close, setProblem, footer, inBrowser, onShowImage, onPrompt, onReference, onDataset }: ViewProps) {
   const { view, sort, favorites, mixes } = local.loraPrefs;
+  const { previews, act, working } = usePreviews(setProblem);
+  const [opened, setOpened] = useState<{ model: number; sha256: string | null } | null>(null);
+  const [strengths, setStrengths] = useState<Readonly<Record<string, number>>>({});
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState<Family | "">("");
   const [folder, setFolder] = useState("");
@@ -51,7 +52,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
     void change("/api/local/scan", "POST"); // reads file headers only
   });
 
-  const all = useMemo(() => describe(local.loras, catalog), [local.loras, catalog]);
+  const all = useMemo(() => describe(local.loras, catalog, previews), [local.loras, catalog, previews]);
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matching = all.filter((lora) => {
     const text = [lora.name, lora.published ?? "", ...lora.allWords].join("\n").toLowerCase();
@@ -73,16 +74,32 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
         ? "Add a LoRA first."
         : null;
 
+  const strengthOf = (lora: Shown) => mix.find(({ sha256 }) => sha256 === lora.sha256)?.strength ?? strengths[lora.sha256] ?? lora.model?.strength ?? 0.8;
+  const entry = (lora: Shown): AppliedLora => ({ sha256: lora.sha256, name: lora.label, strength: strengthOf(lora), modelId: null, versionId: null, versionName: null });
+  const setStrength = ({ sha256 }: Shown, strength: number) => {
+    setStrengths((now) => ({ ...now, [sha256]: strength }));
+    if (mix.some((each) => each.sha256 === sha256)) onMix(mix.map((each) => (each.sha256 === sha256 ? { ...each, strength } : each)));
+  };
   const toggle = (lora: Shown) =>
-    onMix(mix.some(({ sha256 }) => sha256 === lora.sha256) ? mix.filter(({ sha256 }) => sha256 !== lora.sha256) : [...mix, { sha256: lora.sha256, name: lora.label, strength: 0.8, modelId: null, versionId: null, versionName: null }]);
+    onMix(mix.some(({ sha256 }) => sha256 === lora.sha256) ? mix.filter(({ sha256 }) => sha256 !== lora.sha256) : [...mix, entry(lora)]);
   /** The server looks at every file again first. Making the image is left to the user. */
-  const apply = async () => {
+  const apply = async (mix: readonly AppliedLora[], show?: () => void) => {
     if (!model) return;
     const answer = await send<{ loras: AppliedLora[] }>("/api/local/loras", "POST", { model: model.id, loras: mix.filter(({ enabled }) => enabled !== false) });
     if (!answer) return void document.getElementById("library-body")?.scrollTo({ top: 0 });
     onApplyLoras(mix.map((lora) => (lora.enabled === false ? lora : (answer.loras.find(({ sha256 }) => sha256 === lora.sha256) ?? lora))), model);
     close();
+    show?.();
   };
+  /** Puts one LoRA on the image form at once, next to those that are there. */
+  const applyOne = (lora: Shown) => {
+    const others = mix.filter(({ sha256 }) => sha256 !== lora.sha256);
+    void apply([...others.filter((each) => !problems.includes(each)), entry(lora)], onShowImage);
+  };
+  const whyNot = (lora: Shown | undefined) =>
+    !lora ? "This LoRA isn’t on this computer. Download it from its Civitai page first." : !model ? "Choose a checkpoint first, under Installed." : model.family !== lora.family ? `It doesn’t work with ${model.name}. Choose another checkpoint.` : mix.length >= LORA_LIMITS.count && !mix.some(({ sha256 }) => sha256 === lora.sha256) ? `The mix is full. Up to ${LORA_LIMITS.count} LoRAs work together.` : null;
+  const galleryLora = opened ? all.find(({ sha256, model }) => sha256 === opened.sha256 || (opened.sha256 === null && model?.id === opened.model)) : undefined;
+  const absent = (previews?.models ?? []).filter(({ id, images }) => images > 0 && !all.some((lora) => lora.model?.id === id));
   const addFolder = async (url: string, path?: string) => {
     const next = await change(url, "POST", path === undefined ? undefined : { path });
     if (!next) return setProblem((now) => now ?? "Nothing was chosen. You can also type the folder’s path.");
@@ -141,6 +158,21 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
 
   return (
     <>
+      {previews && <PreviewTools previews={previews} act={act} creator={catalog?.creator ?? ""} />}
+      {opened && (
+        <Gallery
+          key={opened.model}
+          model={opened.model}
+          working={working}
+          act={act}
+          inBrowser={inBrowser}
+          use={{ run: () => galleryLora && applyOne(galleryLora), blocked: whyNot(galleryLora) }}
+          onPrompt={(prompt) => (close(), onPrompt(prompt))}
+          onReference={(url) => (close(), onReference(url))}
+          onDataset={(id) => (close(), onDataset(id))}
+          onClose={() => setOpened(null)}
+        />
+      )}
       <div className="flex flex-wrap items-end gap-3">
         <label className="min-w-0 flex-1 basis-56 text-sm font-semibold">
           Search LoRAs
@@ -167,8 +199,6 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
             ))}
           </select>
         </label>
-      </div>
-      <div className="mt-3 flex flex-wrap items-end gap-3">
         <label className="min-w-0 flex-1 basis-56 text-sm font-semibold">
           Folder
           <select className={`${FIELD} mt-1 font-normal`} value={folder} onChange={({ target }) => setFolder(target.value)}>
@@ -196,13 +226,15 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
           Refresh
         </button>
       </div>
-      <details className="mt-2 text-sm">
-        <summary className="w-fit cursor-pointer text-cobalt">Type a folder’s path</summary>
-        <PathForm label="LoRA folder" hint="/media/drive/LoRAs" action="Add folder" busy={busy} onSubmit={(path) => void addFolder("/api/local/folders", path)} />
-      </details>
-      <p className="mt-2 text-sm text-soft">
-        Shortcuts: <kbd>Ctrl+K</kbd> search, <kbd>F5</kbd> refresh, <kbd>Ctrl+S</kbd> save the mix. Changes in the folders show up by themselves.
-      </p>
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-x-6 gap-y-1 text-sm">
+        <details>
+          <summary className="w-fit cursor-pointer text-cobalt">Type a folder’s path</summary>
+          <PathForm label="LoRA folder" hint="/media/drive/LoRAs" action="Add folder" busy={busy} onSubmit={(path) => void addFolder("/api/local/folders", path)} />
+        </details>
+        <p className="text-soft">
+          Shortcuts: <kbd>Ctrl+K</kbd> search, <kbd>F5</kbd> refresh, <kbd>Ctrl+S</kbd> save the mix. Changes in the folders show up by themselves.
+        </p>
+      </div>
       {missing.map(({ path }) => (
         <p key={path} className="mt-3 rounded-tile border border-line bg-paper px-3 py-2 text-sm break-words">
           {path} isn’t available. If it’s on a drive, connect the drive and its LoRAs come back by themselves. Your favorites and mixes are kept.
@@ -222,21 +254,42 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
           </div>
           {onlyFavorites && lostFavorites > 0 && <p className="mt-1 text-sm">{plural(lostFavorites, "favorite isn’t", "favorites aren’t")} on this computer right now.</p>}
           {shown.length === 0 && local.checking === 0 && <p className="mt-2">{all.length === 0 ? "No LoRAs were found. Choose the folder that has them." : "No LoRA matches. Change the search or the filters."}</p>}
-          <ul ref={list} tabIndex={-1} aria-label="Local LoRAs" onFocus={() => (focused.current = true)} onBlur={() => (focused.current = false)} className={view === "grid" ? "mt-2 grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3" : "mt-2 divide-y divide-line border-y border-line empty:hidden"}>
+          <ul ref={list} tabIndex={-1} aria-label="Local LoRAs" onFocus={() => (focused.current = true)} onBlur={() => (focused.current = false)} className={view === "grid" ? "mt-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-4" : "mt-2 divide-y divide-line border-y border-line empty:hidden"}>
             {shown.map((lora) => (
-              <Item
+              <LoraCard
                 key={lora.sha256}
                 lora={lora}
                 grid={view === "grid"}
                 used={mix.some(({ sha256 }) => sha256 === lora.sha256)}
                 full={mix.length >= LORA_LIMITS.count}
-                misfit={model && model.family !== lora.family ? model.name : null}
+                fits={model ? { name: model.name, works: model.family === lora.family } : null}
+                strength={strengthOf(lora)}
+                busy={busy}
+                onStrength={(strength) => setStrength(lora, strength)}
+                onUse={() => applyOne(lora)}
+                onGallery={() => lora.model && setOpened({ model: lora.model.id, sha256: lora.sha256 })}
                 favorite={favorites.includes(lora.sha256)}
                 onToggle={() => toggle(lora)}
                 onFavorite={(on) => void change("/api/local/loras", "PUT", { favorite: lora.sha256, on })}
               />
             ))}
           </ul>
+          {absent.length > 0 && (
+            <section aria-label="Published, but not here" className="mt-6">
+              <h3 className="font-display text-lg font-semibold">On Civitai, but not on this computer</h3>
+              <ul className="mt-2 divide-y divide-line border-y border-line">
+                {absent.map((each) => (
+                  <li key={each.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                    <span className="font-medium">{each.name}</span>
+                    <span className="flex items-center gap-4 text-sm">
+                      <button type="button" className={LINK} aria-label={`View gallery of ${each.name}`} onClick={() => setOpened({ model: each.id, sha256: null })}>View gallery ({each.here})</button>
+                      <PageLink href={each.url}>Civitai page</PageLink>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </section>
 
         <aside aria-label="Mix" className="-m-1 min-w-0 self-start p-1 md:sticky md:top-0 md:max-h-[calc(100vh-17rem)] md:overflow-y-auto">
@@ -278,7 +331,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
             <p id="mix-note" className="min-w-0 flex-1 basis-56 text-sm">
               {blocked ?? `${plural(mix.length, "LoRA")} for ${model!.name}. Applying changes the settings only. You start the image yourself.`}
             </p>
-            <button type="button" className="btn btn-main" aria-describedby="mix-note" disabled={busy || blocked !== null} onClick={() => void apply()}>
+            <button type="button" className="btn btn-main" aria-describedby="mix-note" disabled={busy || blocked !== null} onClick={() => void apply(mix)}>
               Apply to image
             </button>
           </div>,
@@ -286,80 +339,4 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
         )}
     </>
   );
-}
-
-interface ItemProps {
-  lora: Shown;
-  grid: boolean;
-  used: boolean;
-  full: boolean;
-  /** The chosen model's name, if it doesn't work with this adapter. */
-  misfit: string | null;
-  favorite: boolean;
-  onToggle: () => void;
-  onFavorite: (on: boolean) => void;
-}
-
-function Item({ lora, grid, used, full, misfit, favorite, onToggle, onFavorite }: ItemProps) {
-  const { name, label, published, kind, family, size, path, copies, allWords } = lora;
-  const actions = (
-    <>
-      <button type="button" className="btn disabled:cursor-not-allowed disabled:opacity-50" disabled={!used && (full || misfit !== null)} aria-label={`${used ? "Remove" : "Add"} LoRA ${label}`} onClick={onToggle}>
-        {used ? "Remove" : "Add"}
-      </button>
-      <button type="button" className={`btn ${favorite ? "text-clay" : "text-soft"}`} aria-pressed={favorite} aria-label={`Favorite ${label}`} onClick={() => onFavorite(!favorite)}>
-        <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill={favorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
-          {/* A square on its corner, with half a circle on each upper side. */}
-          <path d="M12 20 4.5 12.5A5.3 5.3 0 0 1 12 5a5.3 5.3 0 0 1 7.5 7.5Z" />
-        </svg>
-      </button>
-    </>
-  );
-  const words = allWords.length > 0 && <p className="text-sm break-words text-soft">Trigger words: {allWords.slice(0, 6).join(", ")}</p>;
-  const warning = misfit !== null && <p className="text-sm">It doesn’t work with {misfit}.</p>;
-  const alias = published !== null && published !== name && <p className="text-sm break-words text-soft">{published}</p>;
-
-  if (grid) {
-    return (
-      <li title={path} className={`flex flex-col overflow-hidden rounded-tile border bg-card ${used ? "border-cobalt" : "border-line"}`}>
-        <Picture lora={lora} className="aspect-[4/3] w-full" />
-        <div className="flex flex-1 flex-col gap-0.5 p-2.5">
-          <p className="font-medium break-words">{name}</p>
-          {alias}
-          {label !== name && <p className="text-sm break-all text-soft">In {parentOf(path)}</p>}
-          <p className="text-sm text-soft">
-            {FAMILY_LABEL[family]}, {fileSize(size)}
-          </p>
-          {words}
-          {warning}
-          <div className="mt-auto flex justify-between gap-2 pt-2">{actions}</div>
-        </div>
-      </li>
-    );
-  }
-  return (
-    <li className="flex flex-wrap items-center gap-3 py-3">
-      <Picture lora={lora} className="size-14 shrink-0 rounded-tile" />
-      <div className="min-w-0 flex-1 basis-56">
-        <p className="font-medium break-words">{name}</p>
-        {alias}
-        <p className="text-sm break-all text-soft">
-          {kind} for {FAMILY_LABEL[family]}, {fileSize(size)}. {path}
-          {copies.length > 0 && ` (and ${plural(copies.length, "identical copy", "identical copies")})`}
-        </p>
-        {words}
-        {warning}
-      </div>
-      <div className="flex gap-2">{actions}</div>
-    </li>
-  );
-}
-
-const TILES = ["bg-wash bg-size-[48px_48px]", "bg-paper bg-size-[32px_32px]", "bg-clay-wash bg-size-[64px_64px]", "bg-card bg-size-[24px_24px]"];
-
-/** The picture next to the file, or a tile that is always the same for the same LoRA. */
-function Picture({ lora: { sha256, preview }, className }: { lora: LocalLora; className: string }) {
-  const [broken, setBroken] = useState(false);
-  if (preview && !broken) return <img src={`/api/local/loras/${sha256}/preview`} alt="" loading="lazy" className={`${className} object-cover`} onError={() => setBroken(true)} />;
-  return <div aria-hidden data-tile className={`motif ${TILES[parseInt(sha256.slice(0, 2), 16) % TILES.length]} ${className}`} />;
 }

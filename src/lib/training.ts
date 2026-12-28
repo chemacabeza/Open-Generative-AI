@@ -67,7 +67,7 @@ export interface Dataset {
   name: string;
   trigger: string;
   subject: string;
-  source: { kind: "civitai"; creator: string; modelId: number; versionIds: number[]; url: string; words: string[] } | { kind: "local" };
+  source: { kind: "civitai"; creator: string; modelId: number; versionIds: number[]; url: string; words: string[]; /** Only pictures that were chosen by hand. */ selection?: boolean } | { kind: "local" };
   folder: string;
   images: number;
   /** Null until it has been prepared. */

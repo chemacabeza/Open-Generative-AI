@@ -29,6 +29,7 @@ the source changed, starts the studio, waits until it answers, and opens
 | `./run.sh training-status` | What is being trained, how far it is, and the state of the card |
 | `./run.sh training-logs` | Follows the log of the current training |
 | `./run.sh training-stop` | Saves and stops the current training. It can be resumed |
+| `./run.sh images NAME` | Imports the pictures that a Civitai profile posted with its LoRAs. Without the name, it synchronizes the profile again |
 | `./run.sh launcher` | Adds "Azulejo Studio Docker" to the applications menu |
 
 Only one command runs at a time. Starting twice reuses the same container.
@@ -42,6 +43,7 @@ Everything is under `/media/Shared/Azulejo-Studio` (`AZULEJO_STORAGE`):
 |---|---|
 | `Models/`, `LoRAs/` | Shared with the desktop app, at the same path in the container |
 | `LoRA-Training/` | Datasets, checkpoints and the trainer. Shared with the desktop app |
+| `LoRAs/Previews/` | Pictures from Civitai, a folder per LoRA with `cover`, `preview-01`… and `metadata.json`. Shared with the desktop app and kept when the container is replaced |
 | `Docker/data/` | The database. Separate from the desktop app's |
 | `Docker/images/` | Images you make here |
 | `Docker/downloads/` | The lists of models, LoRAs and downloads |

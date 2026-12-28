@@ -97,7 +97,17 @@ export interface FakeLoraModel {
   name: string;
   author?: string;
   type?: string;
-  versions: { id: number; name: string; baseModel?: string; words?: string[]; files: { id: number; name?: string; bytes: Buffer; type?: string; format?: string; hash?: string }[]; extra?: object }[];
+  versions: { id: number; name: string; baseModel?: string; words?: string[]; files: { id: number; name?: string; bytes: Buffer; type?: string; format?: string; hash?: string; weights?: string }[]; images?: FakePicture[]; extra?: object }[];
+  description?: string;
+}
+
+export interface FakePicture {
+  id: number;
+  bytes: Buffer;
+  prompt?: string;
+  /** Who posted it, if it wasn't the creator. */
+  by?: string;
+  level?: number;
 }
 
 export class FakeCivitai extends Fake {
@@ -116,15 +126,25 @@ export class FakeCivitai extends Fake {
     return this.calls.filter(({ path }) => path.startsWith("/api/download/")).length;
   }
 
-  private raw({ id, name, author = "maker", type = "LORA", versions }: FakeLoraModel) {
+  /** The address of the original. The smaller one is the same file here. */
+  private picture({ id, bytes }: FakePicture) {
+    for (const size of ["original=true", "width=90,optimized=true"]) {
+      const key = `/pictures/${id}/${size}/${id}.${size === "original=true" ? "jpeg" : "webp"}`;
+      if (!this.storage.files.has(key)) this.storage.files.set(key, { id, bytes, behavior: {} });
+    }
+    return `${this.url}/pictures/${id}/original=true/${id}.jpeg`;
+  }
+
+  private raw({ id, name, author = "maker", type = "LORA", versions, description = "" }: FakeLoraModel) {
     return {
-      id, name, type, creator: { username: author }, stats: { downloadCount: 1000 - id }, allowNoCredit: true, allowCommercialUse: ["Image"], allowDerivatives: true, allowDifferentLicense: false,
+      id, name, type, description, creator: { username: author }, stats: { downloadCount: 1000 - id }, allowNoCredit: true, allowCommercialUse: ["Image"], allowDerivatives: true, allowDifferentLicense: false,
       modelVersions: versions.map((version) => ({
         id: version.id, name: version.name, baseModel: version.baseModel ?? "SDXL 1.0", trainedWords: version.words ?? [], publishedAt: "2026-01-01T00:00:00Z", availability: "Public", ...version.extra,
+        images: (version.images ?? []).map((picture) => ({ id: picture.id, url: this.picture(picture), type: "image", width: 90, height: 120, nsfwLevel: picture.level ?? 1 })),
         files: version.files.map((file) => {
           const key = `/files/${version.id}/${file.id}`;
           if (!this.storage.files.has(key)) this.storage.files.set(key, { id: file.id, bytes: file.bytes, behavior: {} });
-          return { id: file.id, name: file.name ?? `${name}.safetensors`, type: file.type ?? "Model", sizeKB: file.bytes.length / 1024, metadata: { format: file.format ?? "SafeTensor" }, hashes: { SHA256: (file.hash ?? sha256(file.bytes)).toUpperCase() }, primary: true };
+          return { id: file.id, name: file.name ?? `${name}.safetensors`, type: file.type ?? "Model", sizeKB: file.bytes.length / 1024, metadata: { format: file.format ?? "SafeTensor" }, hashes: { SHA256: (file.hash ?? sha256(file.bytes)).toUpperCase(), ...(file.weights && { AutoV3: file.weights.toUpperCase() }) }, primary: true };
         }),
       })),
     };
@@ -146,6 +166,11 @@ export class FakeCivitai extends Fake {
       const next = (at + 1) * this.pageSize < all.length ? { nextCursor: String(at + 1) } : {};
       return this.json(response, { items: all.slice(at * this.pageSize, (at + 1) * this.pageSize).map((model) => this.raw(model)), metadata: next });
     }
+    if (pathname === "/api/v1/images") {
+      const version = this.models.flatMap(({ versions, author = "maker" }) => versions.map((each) => ({ ...each, author }))).find((each) => each.id === Number(searchParams.get("modelVersionId")));
+      return this.json(response, { items: (version?.images ?? []).map((picture) => ({ id: picture.id, url: this.picture(picture), type: "image", width: 90, height: 120, nsfwLevel: "None", browsingLevel: picture.level ?? 1, username: picture.by ?? version!.author, createdAt: "2026-01-02T00:00:00Z", meta: picture.prompt && searchParams.get("withMeta") ? { id: picture.id, meta: { prompt: picture.prompt, sampler: "Euler a", steps: 30 } } : null })), metadata: {} });
+    }
+    if (pathname.startsWith("/pictures/")) return void response.writeHead(302, { location: `${this.redirect}${pathname}` }).end();
     const version = /^\/api\/download\/models\/(\d+)$/.exec(pathname)?.[1];
     if (!version) return void response.writeHead(404).end();
     if (headers.authorization !== `Bearer ${this.key}`) return void response.writeHead(401).end("{}");

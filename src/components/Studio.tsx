@@ -74,6 +74,7 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
   const [drafts, setDrafts] = useState<Partial<Record<Making, CloudDraft>>>({});
   const [inCloud, setInCloud] = useState<Partial<Record<Making, boolean>>>({});
   const [toEdit, setToEdit] = useState<string | null>(null);
+  const [dataset, setDataset] = useState<string | null>(null);
   const [count, setCount] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState<"sending" | "recovering" | null>(null);
@@ -360,10 +361,11 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
     const ready = local && firstChoice(local);
     return input.mode === "local" || !ready ? input : { ...localInput(ready), prompt: input.prompt };
   };
-  const editPicture = (job: JobView, part: number) => {
-    setToEdit(`/api/jobs/${job.id}/image${part ? `?file=${part}` : ""}`);
+  const editPicture = (job: JobView, part: number) => editFrom(`/api/jobs/${job.id}/image${part ? `?file=${part}` : ""}`, job.prompt.slice(0, 2000));
+  const editFrom = (url: string, prompt?: string) => {
+    setToEdit(url);
     setInCloud((now) => ({ ...now, editing: false }));
-    if (local) setInput({ ...editInput(), prompt: job.prompt.slice(0, 2000) });
+    if (local) setInput({ ...editInput(), ...(prompt !== undefined && { prompt }) });
     window.location.hash = "#/editing";
   };
 
@@ -402,6 +404,8 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
         {section === "queue" && <Queue jobs={jobs} onCancel={cancel} onRecheck={recheck} />}
         {section === "training" && (
           <TrainingStudio
+            key={dataset}
+            start={dataset}
             inBrowser={inBrowser}
             creator={catalog?.creator ?? ""}
             onUse={async (job) => {
@@ -531,6 +535,20 @@ export function Studio({ initial, liveSetup, inBrowser, initialLocal }: Props) {
           onUse={use}
           onAddLora={addLora}
           onApplyLoras={applyLoras}
+          inBrowser={inBrowser}
+          onShowImage={() => {
+            window.location.hash = "#/image";
+          }}
+          onPrompt={(prompt) => {
+            setInput((now) => ({ ...now, prompt: prompt.slice(0, 2000) }));
+            setPromptError(null);
+            window.location.hash = "#/image";
+          }}
+          onReference={(url) => editFrom(url)}
+          onDataset={(id) => {
+            setDataset(id);
+            window.location.hash = "#/training";
+          }}
           onConfirm={setConfirmation}
           onClose={() => setTab(null)}
         />

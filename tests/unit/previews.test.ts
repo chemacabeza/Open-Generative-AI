@@ -1,0 +1,187 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import type { LocalLora } from "../../src/lib/models";
+import { recommended } from "../../src/lib/server/training/civitaiImages";
+import { Previews, SYNC_EVERY_MS, weightsOf } from "../../src/lib/server/previews/previews";
+import { encodePng } from "../../src/lib/server/png";
+import { FakeCivitai } from "../support/fakeRemote";
+import { fakeLora } from "../support/fakeLora";
+
+const png = (tone: number) => encodePng(90, 120, new Uint8Array(90 * 120 * 3).fill(tone));
+let root: string;
+let civitai: FakeCivitai;
+let previews: Previews;
+let loras: LocalLora[];
+let clock: number;
+
+const folder = () => path.join(root, "LoRAs/Previews");
+const start = () => new Previews({ folder: folder(), data: path.join(root, "data"), loras: () => loras, civitai: civitai.url, now: () => clock });
+const idle = async () => {
+  for (let at = 0; at < 500; at++) {
+    const { task, waiting } = previews.view();
+    if (!task && waiting === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("It never ended");
+};
+const lora = (sha256: string, file = "x.safetensors") => ({ sha256, name: "renamed", path: file, family: "sdxl", kind: "LoRA", size: 1, copies: [], words: [], preview: false, modified: 0 }) as LocalLora;
+const model = (id: number) => previews.view().models.find((each) => each.id === id)!;
+
+beforeEach(async () => {
+  root = mkdtempSync(path.join(tmpdir(), "azulejo previews "));
+  clock = Date.parse("2026-12-28T10:00:00Z");
+  loras = [];
+  civitai = await new FakeCivitai().start();
+  const file = (name: string) => readFileSync(fakeLora(path.join(root, `${name}.safetensors`), name));
+  civitai.models = [
+    { id: 11, name: "Sofia", description: "<p>A fictional woman. Recommended strength: 0.7 - 0.9.</p>", versions: [{ id: 111, name: "V1", words: ["sofia style"], files: [{ id: 1, bytes: file("sofia"), weights: await weightsOf(path.join(root, "sofia.safetensors")) }], images: [{ id: 501, bytes: png(1), prompt: "a woman by the sea" }, { id: 502, bytes: png(2) }, { id: 503, bytes: png(1) }, { id: 504, bytes: png(3), by: "visitor" }, { id: 505, bytes: png(4), level: 16 }] }] },
+    { id: 12, name: "emma", versions: [{ id: 121, name: "V1", files: [{ id: 2, bytes: file("emma") }], images: [{ id: 601, bytes: png(5) }] }] },
+    { id: 13, name: "Emma", versions: [{ id: 131, name: "V1", files: [{ id: 3, bytes: file("other") }], images: [{ id: 701, bytes: png(6) }] }] },
+    { id: 14, name: "kid", description: "A girl, 15 years old", versions: [{ id: 141, name: "V1", files: [], images: [{ id: 801, bytes: png(7) }] }] },
+    { id: 15, name: "stranger", author: "someone-else", versions: [{ id: 151, name: "V1", files: [], images: [{ id: 901, bytes: png(8) }] }] },
+  ];
+  previews = start();
+});
+afterEach(async () => {
+  await previews.close();
+  civitai.stop();
+  rmSync(root, { recursive: true, force: true });
+});
+
+it("imports a creator's own pictures into a folder per model, each content once", async () => {
+  expect(previews.view()).toMatchObject({ models: [], creator: "", task: null });
+  expect(existsSync(folder())).toBe(false); // looking creates nothing
+  previews.sync("maker");
+  await idle();
+  const state = previews.view();
+  expect(state.problems).toEqual([]);
+  expect(state.models.map(({ folder, images, here, blocked }) => [folder, images, here, blocked !== null])).toEqual([["emma-12", 1, 1, false], ["emma-13", 1, 1, false], ["kid", 0, 0, true], ["sofia", 3, 3, false]]);
+  expect(model(11)).toMatchObject({ strength: 0.8, url: "https://civitai.com/models/11", versions: [{ id: 111, baseModel: "SDXL 1.0", words: ["sofia style"] }], cover: { id: 501 } });
+  // The third has the same content as the first. The visitor's and the explicit one aren't here.
+  expect(readdirSync(path.join(folder(), "sofia")).sort()).toEqual(["cover.png", "metadata.json", "preview-01.png", "preview-02.png"]);
+  const { pictures } = previews.gallery(11);
+  expect(pictures.map(({ id, sameAs, prompt }) => [id, sameAs !== null, prompt])).toEqual([[501, expect.any(Boolean), "a woman by the sea"], [502, false, null], [503, expect.any(Boolean), null]]);
+  expect(pictures.filter(({ sameAs }) => sameAs !== null)).toHaveLength(1);
+  expect(pictures[0].details).toEqual([["Sampler", "Euler a"], ["Steps", "30"]]);
+  expect(existsSync(path.join(folder(), ".owner.json"))).toBe(false);
+  expect(civitai.calls.every(({ authorization }) => authorization === undefined)).toBe(true);
+});
+
+it("downloads only what is new the next time, also after a restart", async () => {
+  previews.sync("maker");
+  await idle();
+  const before = civitai.storage.requests.length;
+  previews = start();
+  civitai.models[0].versions[0].images!.push({ id: 506, bytes: png(9) });
+  previews.sync();
+  await idle();
+  expect(civitai.storage.requests.slice(before).map(({ path }) => path)).toEqual([expect.stringContaining("/506/width=90,optimized=true/")]);
+  // One that was taken down there stays here.
+  civitai.models[0].versions[0].images!.splice(1, 1);
+  previews.refresh([11]);
+  await idle();
+  expect(previews.gallery(11).pictures.map(({ id }) => id).sort()).toEqual([501, 502, 503, 506]);
+});
+
+it("explains each picture that failed, and fetches only lost, failed and damaged ones again", async () => {
+  civitai.models[0].versions[0].images = [{ id: 501, bytes: png(1) }, { id: 502, bytes: png(2) }];
+  previews.sync("maker");
+  await idle();
+  const at = path.join(folder(), "sofia");
+  const files = ["preview-01.png", "preview-02.png"].map((name) => path.join(at, name));
+  const good = files.map((file) => readFileSync(file).toString("hex")).sort();
+  rmSync(files[0]);
+  const { size } = statSync(files[1]);
+  writeFileSync(files[1], Buffer.alloc(size, 7)); // the same size, other content
+  rmSync(path.join(folder(), "emma-12/preview-01.png"));
+  civitai.behave(601, { page: true });
+  previews.repair();
+  await idle();
+  expect(files.map((file) => readFileSync(file).toString("hex")).sort()).toEqual(good);
+  expect(model(12)).toMatchObject({ here: 0, problems: 1, cover: null });
+  expect(previews.gallery(12).pictures[0].problem).toMatch(/isn't a complete picture/);
+  expect(previews.view().problems).toEqual([expect.stringMatching(/^emma: 1 picture couldn't/)]);
+  civitai.behave(601, {});
+  previews.downloadAll([12]);
+  await idle();
+  expect(model(12)).toMatchObject({ here: 1, problems: 0 });
+});
+
+it("recognizes LoRAs by their content, never by their names", async () => {
+  const sofia = path.join(root, "sofia.safetensors");
+  const sha = createHash("sha256").update(readFileSync(sofia)).digest("hex");
+  previews.sync("maker");
+  await idle();
+  loras = [lora(sha), { ...lora("f".repeat(64), fakeLora(path.join(root, "own/emma.safetensors"), "my own")), name: "emma" }];
+  expect(previews.view().matches).toEqual({ [sha]: { model: 11, version: 111, by: "sha256" } });
+  // The same weights with other notes in the file.
+  const bytes = readFileSync(sofia);
+  const length = Number(bytes.readBigUInt64LE());
+  const header = Buffer.from(JSON.stringify({ ...JSON.parse(bytes.toString("utf8", 8, 8 + length)), __metadata__: { note: "changed" } }));
+  const size = Buffer.alloc(8);
+  size.writeBigUInt64LE(BigInt(header.length));
+  const other = path.join(root, "own/noted.safetensors");
+  writeFileSync(other, Buffer.concat([size, header, bytes.subarray(8 + length)]));
+  loras = [lora("e".repeat(64), other)];
+  previews.view();
+  await expect.poll(() => previews.view().matches).toEqual({ ["e".repeat(64)]: { model: 11, version: 111, by: "weights" } });
+});
+
+it("changes the cover without copying it, and keeps that choice", async () => {
+  previews.sync("maker");
+  await idle();
+  expect(() => previews.setCover(11, 999)).toThrow(/isn't on this computer/);
+  previews.setCover(11, 502);
+  const [cover, picture] = ["cover.png", path.basename(previews.file(11, 502))].map((name) => statSync(path.join(folder(), "sofia", name)));
+  expect(cover.ino).toBe(picture.ino);
+  previews.refresh([11]);
+  await idle();
+  expect(model(11).cover?.id).toBe(502);
+});
+
+it("synchronizes once a day by itself, and lets only one copy of the app write", async () => {
+  previews.tick();
+  expect(previews.view().task).toBeNull(); // nobody chose a creator
+  previews.sync("maker");
+  await idle();
+  const calls = civitai.calls.length;
+  clock += SYNC_EVERY_MS - 1;
+  previews.tick();
+  expect(civitai.calls).toHaveLength(calls);
+  clock += 2;
+  previews.setAuto(false);
+  previews.tick();
+  expect(previews.view().task).toBeNull();
+  previews.setAuto(true);
+  previews.tick();
+  expect(previews.view().task).not.toBeNull();
+  const other = start();
+  expect(() => other.sync("maker")).toThrow(/Another Azulejo Studio/);
+  expect(other.view().models).toHaveLength(4);
+  await idle();
+});
+
+it("can be stopped, and stays inside its folder", async () => {
+  previews.sync("maker");
+  previews.cancel();
+  await idle();
+  expect(previews.view().syncedAt).toBeNull();
+  previews.sync("maker");
+  await idle();
+  const file = path.join(folder(), "sofia/metadata.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  mkdirSync(path.join(root, "secret"));
+  writeFileSync(path.join(root, "secret/x.png"), png(1));
+  writeFileSync(file, JSON.stringify({ ...saved, images: saved.images.map((image: object) => ({ ...image, file: "../../../secret/x.png" })) }, null, 1));
+  expect(() => previews.file(11, 501)).toThrow(/isn't on this computer/);
+});
+
+it("reads a recommended strength from the description only when it's there", () => {
+  expect(recommended("Recommended weight 0.6 to 0.8.")).toBe(0.7);
+  expect(recommended("Use a LoRA strength of 1.0")).toBe(1);
+  expect(recommended("Her strength is 1.85 meters of height")).toBe(null);
+  expect(recommended("A strong woman, 28 years old. Weight: 65 kg")).toBe(null);
+});

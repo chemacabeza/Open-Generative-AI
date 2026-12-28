@@ -8,11 +8,11 @@ import { Rights, type Act } from "./shared";
 const TABS = { civitai: "Civitai Import", local: "Local Images", datasets: "Training Datasets", config: "Training Configuration", queue: "Training Queue", progress: "Training Progress", loras: "Generated LoRAs", compare: "Compare Results" } as const;
 type Tab = keyof typeof TABS;
 
-export function TrainingStudio({ inBrowser, creator, onUse }: { inBrowser: boolean; creator: string; onUse: (job: TrainingJob) => void }) {
+export function TrainingStudio({ start, inBrowser, creator, onUse }: { /** A dataset to begin with. */ start: string | null; inBrowser: boolean; creator: string; onUse: (job: TrainingJob) => void }) {
   const [state, setState] = useState<TrainingState | null>(null);
-  const [tab, setTab] = useState<Tab>("civitai");
+  const [tab, setTab] = useState<Tab>(start ? "datasets" : "civitai");
   const [problem, setProblem] = useState<string | null>(null);
-  const [opened, setOpened] = useState<string | null>(null);
+  const [opened, setOpened] = useState<string | null>(start);
   const tabs = useRef<HTMLDivElement>(null);
 
   const read = useCallback(async () => {

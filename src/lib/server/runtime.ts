@@ -6,6 +6,7 @@ import { LocalAi } from "./local/localAi";
 import { createDemoProvider } from "./providers/demo";
 import { createMuapiProvider, readBalance } from "./providers/muapi";
 import { Presets } from "./presets";
+import { Previews } from "./previews/previews";
 import { ImageStorage } from "./storage";
 import { Training } from "./training/training";
 import { Uploads } from "./uploads";
@@ -25,6 +26,8 @@ interface Runtime {
   /** Only the desktop app bundles the engine. */
   local: LocalAi | null;
   training: Training;
+  /** Pictures of the user's published LoRAs. */
+  previews: Previews;
   /** Lets submissions in progress get their answer, then closes the database. */
   close: () => Promise<void>;
 }
@@ -63,6 +66,14 @@ function start(): Runtime {
     civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
   });
   training.connect(jobs);
+  const previews = new Previews({
+    folder: path.join(process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER, "Previews"),
+    data: dataDir,
+    loras: () => local?.loras.list() ?? [],
+    civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
+  });
+  const previewTimer = setInterval(() => previews.tick(), 60_000);
+  previewTimer.unref();
   const trainingTimer = setInterval(() => void training.tick(), 1000);
   trainingTimer.unref();
 
@@ -81,9 +92,11 @@ function start(): Runtime {
     presets: new Presets(db),
     local,
     training,
+    previews,
     close: async () => {
       clearInterval(trainingTimer);
-      await Promise.all([jobs.submissionsSettled(), training.close(), local?.close()]);
+      clearInterval(previewTimer);
+      await Promise.all([jobs.submissionsSettled(), training.close(), previews.close(), local?.close()]);
       clearInterval(timer);
       db.close();
     },

@@ -26,6 +26,15 @@ interface Props {
   onAddLora: (lora: AppliedLora) => void;
   /** Replaces the LoRAs of the image that is being set up. */
   onApplyLoras: (loras: AppliedLora[], model: LocalModel) => void;
+  /** True where the desktop app's own windows and folders can't be opened. */
+  inBrowser: boolean;
+  /** Goes to the page that makes images. */
+  onShowImage: () => void;
+  onPrompt: (prompt: string) => void;
+  /** Opens a picture for editing. */
+  onReference: (url: string) => void;
+  /** Shows a training dataset. */
+  onDataset: (id: string) => void;
   onConfirm: (request: Confirmation) => void;
   onClose: () => void;
 }
@@ -124,7 +133,7 @@ export function ModelLibrary(props: Props) {
       ref={dialog}
       onClose={({ target, currentTarget }) => target === currentTarget && onClose()} // in React, dialogs inside it report here too
       aria-labelledby="library-title"
-      className="m-auto h-[calc(100vh-2rem)] w-[min(60rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-tile border border-edge bg-card text-ink backdrop:bg-ink/45 open:flex"
+      className={`m-auto h-[calc(100vh-2rem)] max-w-none ${tab === "loras" ? "w-[min(96rem,calc(100vw-2rem))]" : "w-[min(60rem,calc(100vw-2rem))]"} flex-col overflow-hidden rounded-tile border border-edge bg-card text-ink backdrop:bg-ink/45 open:flex`}
     >
       <div className="shrink-0 border-b border-line px-5 pt-5 sm:px-6">
         <div className="flex items-center justify-between gap-4">

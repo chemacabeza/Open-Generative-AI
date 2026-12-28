@@ -11,12 +11,13 @@ import { inspectAdapter } from "../local/adapter";
 import { inspectFile } from "../local/checkpoint";
 import { isDisconnected } from "../local/drives";
 import type { LocalAi } from "../local/localAi";
-import { CivitaiImages, type SourceModel } from "./civitaiImages";
+import { CivitaiImages, type SourceImage, type SourceModel } from "./civitaiImages";
 import { TrainerEngine } from "./python";
 import { datasetName, save, TrainingError, TrainingStore, type Report, type SavedDataset, type SavedJob } from "./store";
 
 const NEEDED_MB = 11_000;
 const NEEDED_BYTES = 5e9;
+const RIGHTS = "The user confirmed that these pictures are their own or may be used for training, with the consent of anyone real who is shown.";
 const LOCK_MS = 15_000;
 const STOP_MS = 90_000;
 /** With validation pictures. Replaced by this computer's own speed after the first training. */
@@ -113,7 +114,7 @@ export class Training {
       found: this.found.map((model) => {
         const { sources, ...rest } = model;
         void sources;
-        return { ...rest, imported: datasets.some(({ source }) => source.kind === "civitai" && source.modelId === model.id) };
+        return { ...rest, imported: datasets.some(({ source }) => source.kind === "civitai" && !source.selection && source.modelId === model.id) };
       }),
       datasets,
       jobs: (this.owned || problem ? this.jobs : this.store.jobs()).map((job) => {
@@ -267,7 +268,7 @@ export class Training {
     if (freeAt(this.options.folder) < NEEDED_BYTES) throw new TrainingError("There is less than 5 GB free on the training drive.");
     const id = this.store.ids().find((each) => {
       const { source } = this.store.read(each);
-      return source.kind === "civitai" && source.modelId === model.id;
+      return source.kind === "civitai" && !source.selection && source.modelId === model.id;
     }) ?? model.dataset;
     const dataset = this.store.ids().includes(id)
       ? this.store.read(id)
@@ -276,7 +277,7 @@ export class Training {
           trigger: `${id.replace(/-\d+$/, "").replace(/-/g, "")}azl${/-\d+$/.test(id) ? model.id % 100 : ""}`,
           subject: model.subject,
           source: { kind: "civitai", creator, modelId: model.id, versionIds: model.versions.map(({ id }) => id), url: model.url, words: [...new Set(model.versions.flatMap(({ words }) => words))] },
-          rights: { text: "The user confirmed that these pictures are their own or may be used for training, with the consent of anyone real who is shown.", at: new Date(this.now()).toISOString() },
+          rights: { text: RIGHTS, at: new Date(this.now()).toISOString() },
         });
     if (dataset.source.kind !== "civitai" || dataset.source.modelId !== model.id) throw new TrainingError(`There is already another dataset named ${id}.`);
     const owned = new Set<number>();
@@ -301,6 +302,49 @@ export class Training {
     if (failed > 0) this.complain(`${model.name}: ${failed} pictures couldn't be downloaded. Import it again to fetch only those.`);
   }
 
+  /** A separate dataset of pictures that were chosen in the LoRA gallery. Originals that are already here are used again. */
+  createFrom(model: { id: number; name: string; creator: string; url: string; subject: string; versionIds: number[]; words: string[] }, images: SourceImage[], name: unknown, rights: unknown): string {
+    this.mustWork();
+    if (rights !== true) throw new TrainingError("Confirm first that you may use these pictures.");
+    if (typeof name !== "string" || !name.trim()) throw new TrainingError("Give the dataset a name.");
+    const wanted = datasetName(name);
+    const taken = new Set(this.store.ids());
+    let id = wanted;
+    for (let at = 2; taken.has(id); at++) id = `${wanted}-${at}`;
+    const { creator, url, words, versionIds } = model;
+    this.store.create(id, {
+      name: name.trim().slice(0, 60),
+      trigger: `${id.replace(/-/g, "")}azl`,
+      subject: model.subject,
+      source: { kind: "civitai", creator, modelId: model.id, versionIds, url, words, selection: true },
+      rights: { text: RIGHTS, at: new Date(this.now()).toISOString() },
+    });
+    this.add(`Collecting pictures for ${id}`, async (progress) => {
+      const here = new Map([...taken].flatMap((other) => this.store.read(other).images.flatMap(({ imageId, file }) => (imageId === null ? [] : [[imageId, this.store.at(other, "original", file)] as const]))));
+      let failed = 0;
+      for (const [at, image] of images.entries()) {
+        progress(at, images.length);
+        try {
+          const file = here.get(image.id);
+          const found = file && existsSync(file) ? { bytes: readFileSync(file), ext: path.extname(file).slice(1) } : await this.civitai.download(image);
+          const target = `${image.id}.${found.ext}`;
+          this.store.addImage(id, target, found.bytes);
+          const dataset = this.store.read(id);
+          this.store.write(id, { ...dataset, images: [...dataset.images, { file: target, sha256: createHash("sha256").update(found.bytes).digest("hex"), url: image.url, imageId: image.id, versionId: image.versionId }] });
+        } catch (error) {
+          failed++;
+          console.error("[azulejo] picture not added:", error instanceof Error ? error.message : "unknown error");
+        }
+      }
+      if (failed > 0) this.complain(`${id}: ${failed} pictures couldn't be downloaded.`);
+    });
+    if (this.engine.view().state === "ready") {
+      this.prepare([id]);
+      this.describePictures([id]);
+    }
+    return id;
+  }
+
   /** An empty dataset for the user's own pictures. */
   createLocal(name: unknown, subject: unknown, rights: unknown): string {
     this.mustWork();
@@ -312,7 +356,7 @@ export class Training {
       trigger: `${id.replace(/-/g, "")}azl`,
       subject: word(subject, "What it shows"),
       source: { kind: "local" },
-      rights: { text: "The user confirmed that these pictures are their own or may be used for training, with the consent of anyone real who is shown.", at: new Date(this.now()).toISOString() },
+      rights: { text: RIGHTS, at: new Date(this.now()).toISOString() },
     });
     return id;
   }

@@ -1,0 +1,32 @@
+import { handle, jsonError } from "@/lib/server/http";
+import type { Previews } from "@/lib/server/previews/previews";
+import { getRuntime } from "@/lib/server/runtime";
+
+export const dynamic = "force-dynamic";
+
+type Body = Record<string, unknown>;
+
+const ACTIONS: Record<string, (previews: Previews, body: Body) => void> = {
+  import: (previews, { creator }) => previews.sync(creator),
+  sync: (previews) => previews.sync(),
+  refresh: (previews, { models }) => previews.refresh(models),
+  download: (previews, { models }) => previews.downloadAll(models),
+  repair: (previews) => previews.repair(),
+  cover: (previews, { model, image }) => previews.setCover(model, image),
+  auto: (previews, { on }) => previews.setAuto(on),
+  cancel: (previews) => previews.cancel(),
+  dismiss: (previews) => previews.dismiss(),
+};
+
+export const GET = () => handle(() => Response.json(getRuntime().previews.view()));
+
+/** Every change names one action, and answers with the whole state. */
+export const POST = (request: Request) =>
+  handle(async () => {
+    const body = (await request.json().catch(() => null)) as Body | null;
+    const act = typeof body?.action === "string" && Object.hasOwn(ACTIONS, body.action) ? ACTIONS[body.action] : null;
+    if (!body || !act) return jsonError(400, "That isn't something the picture library can do.");
+    const { previews } = getRuntime();
+    act(previews, body);
+    return Response.json(previews.view());
+  });

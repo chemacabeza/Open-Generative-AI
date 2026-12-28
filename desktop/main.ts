@@ -258,6 +258,7 @@ async function relay(request: Request): Promise<Response> {
     return new Response(null, { status: problem ? 500 : 204 });
   }
   if (request.method === "POST" && pathname === "/desktop/open-training") return openTraining(backend, request);
+  if (request.method === "POST" && pathname === "/desktop/open-previews") return openPreviews(backend, request);
   if (request.method === "POST" && pathname === "/desktop/open-models") return openModels(backend);
   if (request.method === "POST" && pathname === "/desktop/open-link") return openHubLink(request, openInBrowser);
   const service = services.find((each) => pathname === `/desktop/${each}-key`);
@@ -492,6 +493,15 @@ async function openTraining({ port, secret }: Backend, request: Request): Promis
   const known = answer?.ok ? ((await answer.json()) as { datasets: { id: string; folder: string }[] }).datasets.find(({ id }) => id === dataset) : undefined;
   if (!known) return new Response(null, { status: 404 });
   return new Response(null, { status: (await shell.openPath(path.join(known.folder, "output"))) ? 500 : 204 });
+}
+
+/** Opens the pictures of a LoRA. The page gives its number, and the server says where they are. */
+async function openPreviews({ port, secret }: Backend, request: Request): Promise<Response> {
+  const { model } = ((await request.json().catch(() => null)) ?? {}) as { model?: unknown };
+  if (!Number.isSafeInteger(model)) return new Response(null, { status: 400 });
+  const answer = await fetch(`http://127.0.0.1:${port}/api/previews/gallery?model=${model}`, { headers: { [LAUNCH_HEADER]: secret } }).catch(() => null);
+  if (!answer?.ok) return new Response(null, { status: 404 });
+  return new Response(null, { status: (await shell.openPath(((await answer.json()) as { path: string }).path)) ? 500 : 204 });
 }
 
 async function openPath(target: string) {

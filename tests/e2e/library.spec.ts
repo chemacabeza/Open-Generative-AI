@@ -982,7 +982,7 @@ for (const [width, height] of [[1258, 871], [900, 620]]) {
       await page.getByRole("button", { name: "Add LoRAs…" }).click();
       const shown = library(page);
       const items = shown.getByRole("list", { name: "Local LoRAs" }).getByRole("listitem");
-      const order = () => items.evaluateAll((all) => all.map((item) => item.querySelector("button")!.getAttribute("aria-label")!.replace(/^(Add|Remove) LoRA /, "")));
+      const order = () => items.evaluateAll((all) => all.map((item) => item.querySelector("button[title$='the mix']")!.getAttribute("aria-label")!.replace(/^(Add|Remove) LoRA /, "")));
       const drop = shown.getByRole("combobox", { name: "Folder", exact: true });
       await drop.selectOption(drive);
       await expect.poll(order).toEqual(["azul", "twin in a", "twin in b", "zinc"]);

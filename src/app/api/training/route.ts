@@ -11,6 +11,10 @@ const ACTIONS: Record<string, (training: Training, body: Body) => unknown> = {
   discover: (training, { creator }) => training.discover(creator),
   import: (training, { models, rights }) => training.importModels(models, rights),
   create: (training, { name, subject, rights }) => training.createLocal(name, subject, rights),
+  collect: (training, { model, images, name, rights }) => {
+    const chosen = getRuntime().previews.sources(model, images);
+    return training.createFrom(chosen.model, chosen.images, name, rights);
+  },
   prepare: (training, { datasets }) => training.prepare(datasets),
   describe: (training, { datasets }) => training.describePictures(datasets),
   update: (training, { dataset, ...change }) => training.update(dataset, change),

@@ -1,7 +1,7 @@
 import { hubUrl, isHubUrl } from "../src/lib/hubLinks";
 
 /** The only addresses the app opens in the system's browser. */
-export const isModelPage = (url: string) => isHubUrl(url) || /^https:\/\/civitai\.com\/(models\/\d{1,12}(\?modelVersionId=\d{1,12})?|user\/account\/security)$/.test(url);
+export const isModelPage = (url: string) => isHubUrl(url) || /^https:\/\/civitai\.com\/(models\/\d{1,12}(\?modelVersionId=\d{1,12})?|images\/\d{1,12}|user\/account\/security)$/.test(url) || /^https:\/\/image\.civitai\.com\/[\w-]+\/[\w-]+\/[\w=,-]+\/[\w-]+\.(jpe?g|png|webp)$/.test(url);
 
 const refuse = (status: number, error: string) => Response.json({ error }, { status });
 

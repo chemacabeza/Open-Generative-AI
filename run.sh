@@ -548,6 +548,9 @@ Azulejo Studio in Docker
   ./run.sh training-logs    follow the log of the current training
   ./run.sh training-stop    save and stop the current training; it can go on later
 
+  ./run.sh images           download what is new in your Civitai profile, once it was imported
+  ./run.sh images NAME      import the LoRA images of this Civitai profile, such as your own
+
   ./run.sh launcher   add "Azulejo Studio Docker" to the applications menu
   ./run.sh help       this text
 
@@ -622,10 +625,49 @@ training_stop() {
   ok "Saving and stopping $dataset. Resume it later under Training Queue."
 }
 
+# ---------- Civitai images ----------
+# Shows how far the import is until it ends, and what it brought.
+images() {
+  is_running || die "The studio isn't running." "Start it with: $ROOT/run.sh"
+  python3 -I - "http://localhost:$PORT/api/previews" "$1" <<'PY' || die "Not every picture was downloaded." "The reasons are above. Run this again to try once more."
+import json, sys, time, urllib.error, urllib.request
+
+def ask(body=None):
+    request = urllib.request.Request(sys.argv[1], json.dumps(body).encode() if body else None, {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer: return json.load(answer)
+    except urllib.error.HTTPError as problem:
+        sys.exit(json.load(problem).get("error", str(problem)))
+    except OSError as problem:
+        sys.exit(f"The studio didn't answer: {problem}")
+
+state = ask()
+name = sys.argv[2] or state["creator"]
+if not name: sys.exit("Say whose images: ./run.sh images YOUR_CIVITAI_NAME")
+state = ask({"action": "import", "creator": name})
+last = ""
+while state["task"] or state["waiting"]:
+    task = state["task"]
+    if task:
+        line = "  {label}: {done}".format(**task) + (" of {}".format(task["total"]) if task["total"] else "")
+        if line != last: print(line, flush=True)
+        last = line
+    time.sleep(2)
+    state = ask()
+models = state["models"]
+print("Models:  ", len(models))
+print("Images:  ", sum(each["here"] for each in models), "of", sum(each["images"] for each in models))
+print("Storage: ", round(sum(each["bytes"] for each in models) / 1e6), "MB in", state["folder"])
+print("Matched: ", len({each["model"] for each in state["matches"].values()}), "models with", len(state["matches"]), "LoRA files here")
+for problem in state["problems"]: print("Problem: ", problem)
+sys.exit(1 if state["problems"] else 0)
+PY
+}
+
 main() {
   if [[ "${1:-}" == --gui ]]; then GUI=1; shift; fi
   local command="${1:-start}"
-  (( $# <= 1 )) || die "One command at a time." "See: $ROOT/run.sh help"
+  (( $# <= 1 )) || [[ "$command" == images && $# == 2 ]] || die "One command at a time." "See: $ROOT/run.sh help"
   (( EUID != 0 )) || die "Don't run this as root." "Your own account is enough, and keeps your files yours."
   load_settings
   case "$command" in
@@ -645,6 +687,7 @@ main() {
     training-status) training_status || exit 1 ;;
     training-logs) training_logs ;;
     training-stop) training_stop ;;
+    images) images "${2:-}" ;;
     launcher) launcher ;;
     help|-h|--help) usage ;;
     *) die "Unknown command: $command" "See: $ROOT/run.sh help" ;;
