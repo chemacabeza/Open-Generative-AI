@@ -10,6 +10,12 @@ export const LINK_STATE: Record<LinkState, string> = {
   unreachable: "Google couldn’t be reached",
 };
 
+/** What an album can be used for now. */
+export type AlbumStatus = "training" | "trained" | "ready" | "dataset" | "import" | "association";
+export const ALBUM_STATUS: Record<AlbumStatus, string> = { training: "Training", trained: "Trained", ready: "Ready to use", dataset: "Dataset ready", import: "Import required", association: "Needs association" };
+/** "Hildur" for an album that is called "Example: Hildur". */
+export const personOf = (name: string) => name.split(":").at(-1)!.trim() || name;
+
 export interface PhotoAlbum {
   id: string;
   url: string;
@@ -27,6 +33,7 @@ export interface PhotoAlbum {
   cover: string | null;
   /** The user chose that cover. */
   ownCover: boolean;
+  status: AlbumStatus;
   /** Imported pictures. Google doesn't tell how many the album has. */
   images: string[];
 }
@@ -44,6 +51,8 @@ export interface PhotoImage {
   /** Google's rules for the picker limit what these may train. */
   origin: "file" | "picker";
   thumbnail: boolean;
+  /** Null until it was looked at. */
+  quality: { score: number; notes: string[]; print: string } | null;
 }
 
 export interface GoogleAccount {

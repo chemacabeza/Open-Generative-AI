@@ -1,16 +1,41 @@
 /* eslint-disable @next/next/no-img-element -- the user's own files */
-import { useRef, useState, type DragEvent } from "react";
+import { useContext, useEffect, useRef, useState, type DragEvent } from "react";
 import type { LocalLora } from "@/lib/models";
-import { LINK_STATE, photoUrl, thumbUrl, type PhotoAlbum, type PhotoImage } from "@/lib/photos";
+import { LINK_STATE, personOf, photoUrl, thumbUrl, type PhotoAlbum, type PhotoImage } from "@/lib/photos";
+import { modelOf } from "@/lib/previews";
+import { namesOf } from "../library/describe";
+import { Pictures } from "../LoraPicture";
 import type { Confirmation } from "../ConfirmDialog";
 import { FIELD, fileSize, plural } from "../library/shared";
-import { AddLinks, GooglePanel, LinkLora, MakeDataset } from "./dialogs";
+import { alike } from "@/lib/quality";
+import { AlbumCard, Heart } from "./AlbumCard";
+import { AddLinks, AlbumCover, GooglePanel, LinkLora, MakeDataset, RenameAlbum } from "./dialogs";
 import { PhotoViewer } from "./PhotoViewer";
 import { usePhotos } from "./usePhotos";
 
 const VIEWS = { all: "All albums and shared photos", favorites: "Favorites", recent: "Recently added", images: "Imported images", reference: "Reference images", datasets: "LoRA datasets" } as const;
 type View = keyof typeof VIEWS;
 const LINK = "font-medium text-cobalt underline underline-offset-4";
+const SORTS = { name: "Name", date: "Album date", added: "Recently added", photographs: "Most photographs" } as const;
+const SIZES = { small: ["Small", "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"], medium: ["Medium", "grid-cols-2 md:grid-cols-3 xl:grid-cols-4 min-[1600px]:grid-cols-5"], large: ["Large", "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"] } as const;
+interface Look { sort: keyof typeof SORTS; size: keyof typeof SIZES; list: boolean }
+const LOOK = "azulejo.albums";
+const START: Look = { sort: "name", size: "medium", list: false };
+const readLook = (): Look => {
+  try {
+    return { ...START, ...(JSON.parse(localStorage.getItem(LOOK) ?? "{}") as Partial<Look>) };
+  } catch {
+    return START;
+  }
+};
+/** The day Google shows for an album, such as "Dec 1 – 5" or "Nov 30, 2025". Without a year, it's the latest one before the link was read. */
+function dateOf({ title, description, checkedAt, addedAt }: PhotoAlbum): number {
+  const [, month, date, year] = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* (\d{1,2})(?:[^,\d]*(?:[A-Z][a-z]+ )?\d{0,2})?(?:, (\d{4}))?/.exec(`${description} ${title ?? ""}`) ?? [];
+  if (!month) return 0;
+  const read = new Date(checkedAt ?? addedAt);
+  const at = Date.parse(`${month} ${date}, ${year ?? read.getFullYear()}`);
+  return !year && at > read.getTime() ? Date.parse(`${month} ${date}, ${read.getFullYear() - 1}`) : at;
+}
 const day = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 const ACCEPT = "image/png,image/jpeg,image/webp,.zip,application/zip";
 
@@ -30,6 +55,7 @@ interface Props {
 
 export function PhotosStudio({ opened, loras, inBrowser, onReference, onDataset, onConfirm }: Props) {
   const { state, problem, setProblem, act, importFiles, sending } = usePhotos();
+  const known = useContext(Pictures);
   const [view, setView] = useState<View>("all");
   const [query, setQuery] = useState("");
   const [only, setOnly] = useState("");
@@ -37,6 +63,15 @@ export function PhotosStudio({ opened, loras, inBrowser, onReference, onDataset,
   const [adding, setAdding] = useState<"one" | "many" | null>(null);
   const [linking, setLinking] = useState<string | null>(null);
   const [collecting, setCollecting] = useState<PhotoImage[] | null>(null);
+  const [changing, setChanging] = useState<{ what: "cover" | "name"; album: string } | null>(null);
+  const [look, setLook] = useState<Look>(START);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the server can't know what this browser remembers
+  useEffect(() => setLook(readLook()), []);
+  const arrange = (part: Partial<Look>) => {
+    const next = { ...look, ...part };
+    setLook(next);
+    localStorage.setItem(LOOK, JSON.stringify(next));
+  };
   const [viewing, setViewing] = useState<string | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [over, setOver] = useState(false);
@@ -50,11 +85,19 @@ export function PhotosStudio({ opened, loras, inBrowser, onReference, onDataset,
   const album = albums.find(({ id }) => id === opened) ?? null;
   const text = query.toLowerCase().trim();
   const has = (...parts: (string | null)[]) => parts.some((part) => part?.toLowerCase().includes(text));
-  const loraName = (each: PhotoAlbum) => loras.find(({ sha256 }) => sha256 === each.lora)?.name ?? null;
-  const shownAlbums = (view === "favorites" ? albums.filter(({ favorite }) => favorite) : view === "recent" ? [...albums].sort((a, b) => b.addedAt - a.addedAt).slice(0, 12) : albums).filter((each) => has(each.name, each.description, loraName(each)) && (!only || (only === "images" ? each.images.length > 0 : only === "lora" ? each.lora !== null : each.state === only)));
+  const loraName = (each: PhotoAlbum) => {
+    const person = modelOf(each.lora ?? "", known);
+    return (person === null ? null : namesOf(known!.models).get(person)) ?? loras.find(({ sha256 }) => sha256 === each.lora)?.name ?? null;
+  };
+  const shownAlbums = (view === "favorites" ? albums.filter(({ favorite }) => favorite) : view === "recent" ? [...albums].sort((a, b) => b.addedAt - a.addedAt).slice(0, 12) : albums).filter((each) => has(each.name, each.description, loraName(each)) && (!only || (only === "images" ? each.images.length > 0 : only === "lora" ? each.lora !== null : only === "none" ? each.lora === null : each.state === only)));
+  const order: Record<Look["sort"], (a: PhotoAlbum, b: PhotoAlbum) => number> = { name: () => 0, date: (a, b) => dateOf(b) - dateOf(a), added: (a, b) => b.addedAt - a.addedAt, photographs: (a, b) => b.images.length - a.images.length };
+  if (view !== "recent") shownAlbums.sort((a, b) => order[look.sort](a, b) || personOf(a.name).localeCompare(personOf(b.name)));
   const byContent = new Map(images.map((each) => [each.sha256, each]));
   const pool = album ? album.images.flatMap((each) => byContent.get(each) ?? []) : view === "favorites" ? images.filter(({ favorite }) => favorite) : view === "recent" ? images.slice(0, 60) : view === "reference" ? images.filter(({ reference }) => reference) : images;
   const shownImages = pool.filter(({ name }) => !text || has(name) || (!album && albums.some((each) => each.name.toLowerCase().includes(text) && each.images.some((sha256) => byContent.get(sha256)?.name === name))));
+  // The same photograph in two sizes: only the better one is offered for a selection.
+  const weaker = new Set(shownImages.filter((each, at) => each.quality && shownImages.some((other, place) => other !== each && other.quality && alike(each.quality!.print, other.quality.print) && (other.quality.score > each.quality!.score || (other.quality.score === each.quality!.score && place < at)))).map(({ sha256 }) => sha256));
+  const good = shownImages.filter(({ sha256, quality }) => quality && quality.score >= 60 && !weaker.has(sha256));
   const picked = images.filter(({ sha256 }) => chosen.has(sha256));
   const ids = picked.map(({ sha256 }) => sha256);
   const showsAlbums = !album && ["all", "favorites", "recent"].includes(view);
@@ -174,11 +217,30 @@ export function PhotosStudio({ opened, loras, inBrowser, onReference, onDataset,
                 <option value="">Everything</option>
                 <option value="images">With imported pictures</option>
                 <option value="lora">Linked to a LoRA</option>
+                <option value="none">Without a LoRA</option>
                 <option value="open">Links that open</option>
                 <option value="sign-in">Links that ask for a sign-in</option>
                 <option value="gone">Links that stopped working</option>
               </select>
             </label>
+          )}
+          {showsAlbums && (
+            <>
+              <label className="flex items-center gap-2 text-sm">
+                <span className="font-semibold">Sort by</span>
+                <select className="min-h-10 rounded-tile border border-edge bg-card px-3" value={look.sort} onChange={({ target }) => arrange({ sort: target.value as Look["sort"] })}>
+                  {Object.entries(SORTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
+              <div role="group" aria-label="Show as" className="flex">
+                {[false, true].map((list) => <button key={String(list)} type="button" aria-pressed={look.list === list} className={`btn ${look.list === list ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => arrange({ list })}>{list ? "List" : "Grid"}</button>)}
+              </div>
+              {!look.list && (
+                <div role="group" aria-label="Picture size" className="flex">
+                  {(Object.keys(SIZES) as Look["size"][]).map((size) => <button key={size} type="button" aria-pressed={look.size === size} className={`btn px-2.5 ${look.size === size ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => arrange({ size })}>{SIZES[size][0]}</button>)}
+                </div>
+              )}
+            </>
           )}
           {!album && <button type="button" className="btn" onClick={() => choose(null)}>Import pictures or ZIP files</button>}
         </div>
@@ -189,9 +251,9 @@ export function PhotosStudio({ opened, loras, inBrowser, onReference, onDataset,
         <>
           {albums.length === 0 && <p className="mt-5">No links yet. Add a Google Photos link, or import several at once.</p>}
           {albums.length > 0 && shownAlbums.length === 0 && view !== "favorites" && <p className="mt-5">No album matches.</p>}
-          <ul aria-label="Albums" className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
+          <ul aria-label="Albums" className={look.list ? "mt-4 grid gap-3" : `mt-3 -mx-2 grid ${SIZES[look.size][1]}`}>
             {shownAlbums.map((each) => (
-              <AlbumCard key={each.id} album={each} lora={loraName(each)} onOpen={() => go(each.id)} onFavorite={() => void act("update", { album: each.id, favorite: !each.favorite })} onCopy={() => void copy(each.url, "Link")} onImport={() => choose(each.id)} onLora={() => setLinking(each.id)} onRemove={() => forget(each)} />
+              <AlbumCard key={each.id} album={each} lora={loraName(each)} list={look.list} onGallery={() => go(each.id)} onFavorite={() => void act("update", { album: each.id, favorite: !each.favorite })} onImport={() => choose(each.id)} onCover={() => setChanging({ what: "cover", album: each.id })} onRename={() => setChanging({ what: "name", album: each.id })} onLora={() => setLinking(each.id)} onRemove={() => forget(each)} />
             ))}
           </ul>
         </>
@@ -202,6 +264,7 @@ export function PhotosStudio({ opened, loras, inBrowser, onReference, onDataset,
           {(!showsAlbums || shownImages.length > 0) && (
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="mr-auto font-display text-lg font-semibold">{plural(shownImages.length, "picture")}</h3>
+              {good.length > 0 && good.length < shownImages.length && <button type="button" className="btn" title="Leaves out blurry, dark and repeated ones" onClick={() => setChosen(new Set(good.map(({ sha256 }) => sha256)))}>Select good ones ({good.length})</button>}
               {shownImages.length > 0 && <button type="button" className="btn" onClick={() => setChosen(new Set(chosen.size > 0 ? [] : shownImages.map(({ sha256 }) => sha256)))}>{chosen.size > 0 ? "Select none" : "Select all"}</button>}
             </div>
           )}
@@ -237,6 +300,7 @@ export function PhotosStudio({ opened, loras, inBrowser, onReference, onDataset,
                     return next;
                   })} />
                 </label>
+                {each.quality && (each.quality.notes.length > 0 || weaker.has(each.sha256)) && <p className="px-2 py-1.5 text-xs text-soft">{[weaker.has(each.sha256) && "Repeated", ...each.quality.notes].filter(Boolean).join(", ")}</p>}
                 <span className="absolute top-2 right-2"><Heart on={each.favorite} label={`Favorite ${each.name}`} onClick={() => void act("favorite", { images: [each.sha256], on: !each.favorite })} /></span>
               </li>
             ))}
@@ -261,7 +325,10 @@ export function PhotosStudio({ opened, loras, inBrowser, onReference, onDataset,
 
       {adding && <AddLinks many={adding === "many"} act={act} onSaid={setNote} onClose={() => setAdding(null)} />}
       {linking && albums.some(({ id }) => id === linking) && <LinkLora album={albums.find(({ id }) => id === linking)!} loras={loras} act={act} onClose={() => setLinking(null)} />}
-      {collecting && <MakeDataset images={collecting} suggested={(album ?? albums.find(({ images }) => images.includes(collecting[0]?.sha256)))?.name.split(":").at(-1)!.trim() ?? ""} state={state} act={act} onMade={onDataset} onClose={() => setCollecting(null)} />}
+      {changing && albums.some(({ id }) => id === changing.album) && (changing.what === "name"
+        ? <RenameAlbum album={albums.find(({ id }) => id === changing.album)!} act={act} onClose={() => setChanging(null)} />
+        : <AlbumCover album={albums.find(({ id }) => id === changing.album)!} images={images} act={act} onImport={() => choose(changing.album)} onClose={() => setChanging(null)} />)}
+      {collecting && <MakeDataset images={collecting} album={album?.id ?? null} suggested={(album ?? albums.find(({ images }) => images.includes(collecting[0]?.sha256)))?.name.split(":").at(-1)!.trim() ?? ""} state={state} act={act} onMade={onDataset} onClose={() => setCollecting(null)} />}
       {viewing && shownImages.length > 0 && (
         <PhotoViewer images={shownImages} start={viewing} onClose={() => setViewing(null)} actions={(image, close) => (
           <>
@@ -278,43 +345,7 @@ export function PhotosStudio({ opened, loras, inBrowser, onReference, onDataset,
   );
 }
 
-function Heart({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
-  return (
-    <button type="button" aria-pressed={on} aria-label={label} className={`flex size-8 items-center justify-center rounded-full bg-card/90 shadow ${on ? "text-clay" : "text-soft hover:text-clay"}`} onClick={onClick}>
-      <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 20 4.5 12.5A5.3 5.3 0 0 1 12 5a5.3 5.3 0 0 1 7.5 7.5Z" /></svg>
-    </button>
-  );
-}
-
 const TONE = { waiting: "text-soft", open: "text-cobalt-deep", "sign-in": "text-clay", gone: "text-clay", unreachable: "text-clay" } as const;
-
-function AlbumCard({ album, lora, onOpen, onFavorite, onCopy, onImport, onLora, onRemove }: { album: PhotoAlbum; lora: string | null; onOpen: () => void; onFavorite: () => void; onCopy: () => void; onImport: () => void; onLora: () => void; onRemove: () => void }) {
-  const { name, url, cover, description, images, state, favorite } = album;
-  return (
-    <li aria-label={name} className="group relative flex flex-col overflow-hidden rounded-xl border border-line bg-card shadow-sm transition duration-200 hover:shadow-lg [contain-intrinsic-size:auto_28rem] [content-visibility:auto]">
-      <button type="button" aria-label={`Open album ${name}`} className="block overflow-hidden outline-offset-[-3px]!" onClick={onOpen}>
-        {cover ? <img src={cover} alt="" loading="lazy" decoding="async" className="aspect-[4/3] w-full bg-wash object-cover object-top transition duration-300 motion-safe:group-hover:scale-[1.03]" /> : <span aria-hidden className="motif block aspect-[4/3] w-full bg-wash" />}
-      </button>
-      <span className="absolute top-2 right-2"><Heart on={favorite} label={`Favorite ${name}`} onClick={onFavorite} /></span>
-      <div className="flex flex-1 flex-col gap-1 p-3">
-        <p className="font-display text-lg leading-tight font-semibold break-words">{name}</p>
-        {description && <p className="line-clamp-2 text-sm break-words text-soft">{description}</p>}
-        <p className="text-sm">{images.length > 0 ? `${plural(images.length, "picture")} imported` : "Nothing imported yet"}</p>
-        <p className={`text-sm ${TONE[state]}`}>{LINK_STATE[state]}</p>
-        {lora && <p className="text-sm">LoRA: <strong>{lora}</strong></p>}
-        <div className="mt-auto grid grid-cols-1 gap-2 pt-2">
-          <a href={url} target="_blank" rel="noreferrer" className="btn btn-main" aria-label={`Open ${name} in Google Photos`}>Open in Google Photos</a>
-          <button type="button" className="btn" aria-label={`Import images into ${name}`} onClick={onImport}>Import images</button>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            <button type="button" className={`min-h-8 ${LINK}`} aria-label={`Copy the link of ${name}`} onClick={onCopy}>Copy link</button>
-            <button type="button" className={`min-h-8 ${LINK}`} aria-label={`Link ${name} to a LoRA`} onClick={onLora}>{lora ? "Change LoRA" : "Link to LoRA"}</button>
-            <button type="button" className="min-h-8 font-medium text-clay underline underline-offset-4" aria-label={`Remove ${name} from library`} onClick={onRemove}>Remove</button>
-          </div>
-        </div>
-      </div>
-    </li>
-  );
-}
 
 function AlbumHead({ album, lora, act, onBack, onImport, onLora, onCopy, onRemove }: { album: PhotoAlbum; lora: string | null; act: ReturnType<typeof usePhotos>["act"]; onBack: () => void; onImport: () => void; onLora: () => void; onCopy: () => void; onRemove: () => void }) {
   const [name, setName] = useState(album.name);
@@ -323,16 +354,16 @@ function AlbumHead({ album, lora, act, onBack, onImport, onLora, onCopy, onRemov
     <section aria-label="Album" className="mt-5">
       <button type="button" className="btn" onClick={onBack}>Back to all albums</button>
       <div className="mt-3 flex flex-wrap gap-5 rounded-xl border border-line bg-card p-4">
-        {album.cover ? <img src={album.cover} alt="" className="h-52 w-64 rounded-lg bg-wash object-cover object-top" /> : <span aria-hidden className="motif block h-52 w-64 rounded-lg bg-wash" />}
+        {album.cover ? <img src={album.cover} alt="" className="aspect-[3/4] w-52 rounded-xl bg-wash object-cover object-[50%_20%]" /> : <span aria-hidden className="motif block aspect-[3/4] w-52 rounded-xl bg-wash" />}
         <form className="grid min-w-0 flex-1 basis-72 content-start gap-3" onSubmit={(event) => { event.preventDefault(); void act("update", { album: album.id, name, description }); }}>
           <label className="text-sm font-semibold">Name<input className={`${FIELD} mt-1 font-normal`} maxLength={120} value={name} onChange={({ target }) => setName(target.value)} /></label>
           <label className="text-sm font-semibold">Description<textarea rows={2} className={`${FIELD} mt-1 block py-2 font-normal`} maxLength={1000} value={description} onChange={({ target }) => setDescription(target.value)} /></label>
           <button type="submit" className="btn w-fit" disabled={name === album.name && description === album.description}>Save</button>
         </form>
         <div className="grid basis-56 content-start gap-2">
-          <a href={album.url} target="_blank" rel="noreferrer" className="btn btn-main">Open in Google Photos</a>
-          <button type="button" className="btn" onClick={onImport}>Import images</button>
-          <button type="button" className="btn" onClick={onLora}>{lora ? `LoRA: ${lora}` : "Link to LoRA"}</button>
+          <a href={album.url} target="_blank" rel="noreferrer" className="btn btn-main">Open Album</a>
+          <button type="button" className="btn" onClick={onImport}>Import Photos</button>
+          <button type="button" className="btn" onClick={onLora}>{lora ? `LoRA: ${lora}` : "Associate LoRA"}</button>
           <div className="flex flex-wrap gap-x-4 text-sm">
             <button type="button" className={`min-h-8 ${LINK}`} onClick={onCopy}>Copy link</button>
             <button type="button" className={`min-h-8 ${LINK}`} onClick={() => void act("check", { albums: [album.id] })}>Check link</button>

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,6 +44,8 @@ test.afterEach(async () => {
 const library = (page: Page) => page.getByRole("dialog", { name: "Model Library" });
 const gallery = (page: Page, name = "Blue Harbor") => page.getByRole("dialog", { name, exact: true });
 const card = (page: Page, name: string) => library(page).getByRole("list", { name: "Local LoRAs" }).getByRole("listitem").filter({ hasText: name });
+/** Opens what a card keeps out of sight. */
+const advanced = (card: Locator) => card.getByText("Advanced Settings", { exact: true }).click();
 const shot = async (page: Page, name: string) => void (process.env.AZULEJO_SHOTS && (await page.screenshot({ path: path.join(process.env.AZULEJO_SHOTS, `${name}.png`) })));
 async function open(page: Page) {
   await page.goto(studio.url);
@@ -80,6 +82,8 @@ test("imports my pictures, and shows them on the matching LoRA and in a gallery"
   await expect(mine).toContainText("Trigger words: harborstyle");
   await expectLoaded(mine.locator("img"));
   await expect(card(page, "private").locator("img")).toHaveCount(0);
+  await expect(mine.getByRole("link", { name: "Civitai page" })).toBeHidden();
+  await advanced(mine);
   await expect(mine.getByRole("link", { name: "Civitai page" })).toHaveAttribute("href", "https://civitai.com/models/11");
   await expect(library(page).getByRole("region", { name: "Published, but not here" })).toContainText("Not Here");
   // Someone nobody could be found for: the user says whom it shows, and it stays after a restart.
@@ -89,13 +93,20 @@ test("imports my pictures, and shows them on the matching LoRA and in a gallery"
   await page.getByRole("button", { name: "Find Civitai preview" }).click();
   await expect(page.getByText("Civitai doesn’t know this file")).toBeVisible();
   await page.getByRole("dialog", { name: "Whom does private show?" }).getByRole("button", { name: "Blue Harbor" }).click();
+  // Two files of one person are one card now, and two again when that is asked for.
+  await expect(library(page).getByRole("list", { name: "Local LoRAs" }).getByRole("listitem")).toHaveCount(1);
+  await expect(card(page, "Blue Harbor")).toContainText("2 LoRA versions");
+  const individual = library(page).getByRole("switch", { name: "Show individual versions" });
+  await individual.check();
   await expectLoaded(card(page, "private").locator("img"));
   await expect(card(page, "private")).toContainText("You chose this person");
   await expect(card(page, "private")).not.toContainText("harborstyle"); // it was trained with other words
+  await advanced(card(page, "private"));
   await card(page, "private").getByRole("button", { name: "Change whom private shows" }).click();
   await shot(page, "choose-cover");
   await page.getByRole("dialog", { name: "Whom does private show?" }).getByRole("button", { name: "It’s none of them" }).click();
   await expect(card(page, "private").locator("img")).toHaveCount(0);
+  await individual.uncheck();
   await shot(page, "previews-cards");
   for (const size of ["Small", "Large", "Medium"]) {
     await library(page).getByRole("button", { name: size, exact: true }).click();
@@ -112,7 +123,10 @@ test("imports my pictures, and shows them on the matching LoRA and in a gallery"
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // The gallery, with the keyboard and with the buttons.
-  await mine.getByRole("button", { name: "Open the pictures of harbor" }).click();
+  await mine.getByRole("button", { name: "Add harbor by its photograph" }).click();
+  await expect(mine.getByRole("button", { name: "Remove LoRA harbor" })).toBeVisible();
+  await mine.getByRole("button", { name: "Remove harbor by its photograph" }).click();
+  await mine.getByRole("button", { name: "View gallery of harbor" }).click();
   await expect(gallery(page).getByText("Picture 1 of 3")).toBeVisible();
   await expectLoaded(gallery(page).locator("[data-stage] img"));
   await expect(gallery(page).getByText("a harbor at dawn")).toBeVisible();
@@ -228,7 +242,7 @@ test("says which picture failed, repairs it, and makes a dataset only with permi
 });
 
 const picker = (page: Page) => page.getByRole("dialog", { name: "Choose LoRAs" });
-const pick = (page: Page, name: string) => picker(page).getByRole("list", { name: "LoRAs", exact: true }).getByRole("listitem", { name, exact: true });
+const pick = (page: Page, name: string) => picker(page).getByRole("list", { name: "Characters", exact: true }).getByRole("listitem", { name, exact: true });
 
 test("chooses LoRAs by their pictures, with a strength for each", async ({ page }) => {
   fakeLora(at("loras", "second.safetensors"), "second", LORA.sdxl);
@@ -237,15 +251,15 @@ test("chooses LoRAs by their pictures, with a strength for each", async ({ page 
   await importAll(page);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Add LoRAs…" }).click();
-  await expect(picker(page).getByText("3 LoRAs. 1 more for other models is hidden")).toBeVisible();
+  await expect(picker(page).getByText("3 characters shown. 4 unique characters from 4 LoRA files. 1 more for other models is hidden")).toBeVisible();
   await expectLoaded(pick(page, "harbor").locator("img"));
   await expect(pick(page, "harbor")).toContainText("Version V1 · SDXL 1.0");
   await expect(pick(page, "private").locator("img")).toHaveCount(0); // never someone else's picture
 
   await pick(page, "harbor").getByRole("slider").fill("0.65");
-  await pick(page, "harbor").getByRole("button", { name: "Select harbor by its picture" }).click();
-  await expect(pick(page, "harbor").getByRole("button", { name: "Select harbor by its picture" })).toHaveAttribute("aria-pressed", "true");
-  await pick(page, "private").getByRole("button", { name: "Select LoRA private" }).click();
+  await pick(page, "harbor").getByRole("button", { name: "Select Character harbor" }).click();
+  await expect(pick(page, "harbor").getByRole("button", { name: "Remove Character harbor" })).toHaveAttribute("aria-pressed", "true");
+  await pick(page, "private").getByRole("button", { name: "Select Character private" }).click();
   await pick(page, "private").getByRole("slider").fill("1.2");
   const chosen = picker(page).getByRole("complementary", { name: "Selected LoRAs" });
   await expect(chosen.getByRole("slider", { name: "Strength of harbor" })).toHaveValue("0.65");
@@ -254,17 +268,17 @@ test("chooses LoRAs by their pictures, with a strength for each", async ({ page 
 
   // Finding them.
   await picker(page).getByRole("searchbox").fill("harborstyle");
-  await expect(picker(page).getByRole("list", { name: "LoRAs", exact: true }).getByRole("listitem")).toHaveCount(1);
+  await expect(picker(page).getByRole("list", { name: "Characters", exact: true }).getByRole("listitem")).toHaveCount(1);
   await picker(page).getByRole("searchbox").fill("");
   await pick(page, "second").getByRole("button", { name: "Favorite second" }).click();
   await picker(page).getByRole("button", { name: "Favorites (1)" }).click();
-  await expect(picker(page).getByRole("list", { name: "LoRAs", exact: true }).getByRole("listitem")).toHaveCount(1);
-  await picker(page).getByRole("button", { name: /^All LoRAs/ }).click();
+  await expect(picker(page).getByRole("list", { name: "Characters", exact: true }).getByRole("listitem")).toHaveCount(1);
+  await picker(page).getByRole("button", { name: /^All Characters/ }).click();
   await picker(page).getByRole("button", { name: "Large" }).click();
   await expect(picker(page).getByRole("button", { name: "Large" })).toHaveAttribute("aria-pressed", "true");
 
   // The form shows them with their pictures. Nothing was started.
-  await picker(page).getByRole("button", { name: "Done (2)" }).click();
+  await picker(page).getByRole("button", { name: "Apply to Image (2)" }).click();
   await expect(picker(page)).toHaveCount(0);
   await expect(page.getByRole("slider", { name: "Strength of private" })).toHaveValue("1.2");
   await expectLoaded(page.getByRole("form").getByRole("listitem", { name: "harbor" }).locator("img"));
@@ -278,17 +292,79 @@ test("chooses LoRAs by their pictures, with a strength for each", async ({ page 
   await page.reload();
   await page.getByRole("button", { name: "Add LoRAs…" }).click();
   await expect(picker(page).getByRole("button", { name: "Large" })).toHaveAttribute("aria-pressed", "true");
-  await picker(page).getByRole("button", { name: "Recently used (1)" }).click();
+  await picker(page).getByRole("button", { name: "Recently Used (1)" }).click();
   await expect(pick(page, "harbor")).toBeVisible();
-  await picker(page).getByRole("button", { name: /^All LoRAs/ }).click();
+  await picker(page).getByRole("button", { name: /^All Characters/ }).click();
   await picker(page).getByLabel("Only compatible ones").uncheck();
-  await expect(pick(page, "older").getByRole("button", { name: "Select LoRA older" })).toBeDisabled();
+  await expect(pick(page, "older").getByRole("button", { name: "Select Character older" })).toBeDisabled();
   await expect(pick(page, "older")).toContainText("checkpoint. Add one in the Model Library.");
-  await pick(page, "harbor").getByRole("button", { name: "Select LoRA harbor" }).click();
+  await pick(page, "harbor").getByRole("button", { name: "Select Character harbor" }).click();
   for (const width of [390, 768, 1100, 1920]) {
     await page.setViewportSize({ width, height: 900 });
-    expect(await picker(page).evaluate((dialog) => [...dialog.querySelectorAll("*")].filter((each) => each.getBoundingClientRect().right > (each.closest("ul[aria-label=LoRAs] > li") ?? dialog).getBoundingClientRect().right + 1 && !each.closest("svg, .sr-only")).length)).toBe(0);
+    expect(await picker(page).evaluate((dialog) => [...dialog.querySelectorAll("*")].filter((each) => each.getBoundingClientRect().right > (each.closest("ul[aria-label=Characters] > li") ?? dialog).getBoundingClientRect().right + 1 && !each.closest("svg, .sr-only")).length)).toBe(0);
   }
+});
+
+test("shows each character once, with every version of her LoRA in one list", async ({ page }) => {
+  fakeLora(at("loras", "blue harbor.safetensors"), "somebody else of that name", LORA.sdxl);
+  await open(page);
+  await importAll(page);
+  await page.keyboard.press("Escape");
+  const { loras } = (await (await page.request.get(`${studio.url}/api/local`)).json()) as { loras: { name: string; sha256: string }[] };
+  const sha = (name: string) => loras.find((each) => each.name === name)!.sha256;
+  await page.request.post(`${studio.url}/api/previews`, { data: { action: "link", lora: sha("private"), model: 11 } });
+  await page.reload();
+  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  const one = pick(page, "Blue Harbor");
+  await expect(one).toHaveCount(1);
+  await expect(one).toContainText("2 LoRA versions");
+  await expect(pick(page, "blue harbor")).toHaveCount(1); // the same name alone joins nobody
+  await expect(picker(page).getByText("2 characters shown. 2 unique characters from 3 LoRA files")).toBeVisible();
+  const version = one.getByLabel("LoRA version of Blue Harbor");
+  await expect(version).toBeHidden();
+  await advanced(one);
+  await expect(version.getByRole("option")).toHaveText(["Automatic — Recommended (harbor)", "Original Civitai version (harbor)", "Other version (private)"]);
+  await one.getByRole("button", { name: "Select Character Blue Harbor" }).click();
+  const chosen = picker(page).getByRole("complementary", { name: "Selected LoRAs" });
+  await expect(chosen).toContainText("Original Civitai version");
+  await version.selectOption(sha("private"));
+  await expect(chosen).toContainText("Other version"); // exchanged, not added
+  await expect(chosen.getByText("1 of 8")).toBeVisible();
+  await chosen.getByRole("button", { name: "Change version of Blue Harbor" }).click();
+  await chosen.getByRole("list", { name: "Versions of Blue Harbor" }).getByRole("button", { name: /harbor\)/ }).click();
+  await expect(chosen).toContainText("Original Civitai version");
+  await expect(chosen).not.toContainText("Other version");
+  await chosen.getByLabel("Name of this combination").fill("The harbor");
+  await chosen.getByRole("button", { name: "Save Combination" }).click();
+  await chosen.getByRole("button", { name: "Clear All" }).click();
+  await expect(chosen.getByText("0 of 8")).toBeVisible();
+  await chosen.getByRole("button", { name: "Load The harbor" }).click();
+  await expect(chosen.getByText("1 of 8")).toBeVisible();
+  await picker(page).getByRole("switch", { name: "Show individual versions" }).check();
+  await expect(picker(page).getByRole("list", { name: "Characters", exact: true }).getByRole("listitem")).toHaveCount(3);
+  await picker(page).getByRole("switch", { name: "Show individual versions" }).uncheck();
+  await advanced(one); // another card than before
+  await version.selectOption(sha("private"));
+  await picker(page).getByLabel("Sort by").selectOption("photographs");
+  await expect(picker(page).getByRole("list", { name: "Characters", exact: true }).getByRole("listitem").first()).toHaveAttribute("aria-label", "Blue Harbor");
+  await version.selectOption("");
+  await shot(page, "characters");
+  // The words that the LoRA was trained with come along. Nothing is generated.
+  await picker(page).getByRole("button", { name: "Apply to Image (1)" }).click();
+  await expect(prompt(page)).toHaveValue(/harborstyle/);
+  expect(studio.stored().rows).toBe(0);
+  // The choice stays after a restart.
+  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await advanced(one);
+  await version.selectOption(sha("private"));
+  await expect.poll(async () => Object.values(((await (await page.request.get(`${studio.url}/api/local`)).json()) as { loraPrefs: { versions: Record<string, string> } }).loraPrefs.versions)).toEqual([sha("private")]);
+  await studio.stop();
+  await studio.launch();
+  await page.reload();
+  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  await expect(one.getByLabel("LoRA version of Blue Harbor")).toHaveValue(sha("private"));
+  await picker(page).getByRole("button", { name: "Google Photos" }).click();
+  await expect(picker(page).getByText("No albums yet.", { exact: false })).toBeVisible();
 });
 
 test("keeps my own covers, fills the screen, and works offline", async ({ page }) => {
@@ -314,7 +390,7 @@ test("keeps my own covers, fills the screen, and works offline", async ({ page }
   await expect(gallery(page).getByText("Your picture is the cover now.")).toBeVisible();
   await gallery(page).getByRole("button", { name: "Use this LoRA" }).click();
   await expect(gallery(page)).toHaveCount(0);
-  await expect(pick(page, "harbor").getByRole("button", { name: "Remove LoRA harbor" })).toBeVisible();
+  await expect(pick(page, "harbor").getByRole("button", { name: "Remove Character harbor" })).toBeVisible();
   await expect(pick(page, "harbor").locator("img")).toHaveAttribute("src", /lora=/);
 
   // Both survive a synchronization, a restart and having no internet.

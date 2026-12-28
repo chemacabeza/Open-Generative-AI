@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- local pictures need no optimizing */
-import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { pictureUrl, type PreviewGallery } from "@/lib/previews";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { modelOf, pictureUrl, type PreviewGallery } from "@/lib/previews";
 import { SOURCE_LABEL } from "@/lib/prompts";
 import { Pictures } from "../LoraPicture";
 import { Rights } from "../training/shared";
@@ -56,7 +56,8 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onLook, onP
     void read();
   }, [read, working]);
 
-  const pictures = gallery?.pictures ?? [];
+  // The same photograph posted twice is shown once.
+  const pictures = useMemo(() => { const all = gallery?.pictures ?? []; return all.filter(({ sameAs }) => sameAs === null || !all.some(({ id }) => id === sameAs)); }, [gallery]);
   const at = Math.max(0, pictures.findIndex(({ id }) => id === (shown ?? gallery?.cover?.id)));
   const image = pictures[at];
   const go = (step: number) => {
@@ -120,7 +121,14 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onLook, onP
     if (!response?.ok || !answer?.created) return setNote(answer?.error ?? "The dataset couldn’t be made. Try again.");
     leave(() => onDataset(answer.created!))();
   };
-  const own = useContext(Pictures)?.covers[lora ?? ""] !== undefined;
+  const known = useContext(Pictures);
+  const own = known !== null && Object.keys(known.covers).some((each) => each === lora || modelOf(each, known) === model);
+  const album = known && Object.entries(known.albums ?? {}).find(([each]) => each === lora || modelOf(each, known) === model)?.[1];
+  const like = async () => {
+    const response = image && (await fetch("/api/prompts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "favorite", key: `photo-${image.id}`, on: !image.favorite }) }).catch(() => null));
+    setNote(response?.ok ? (image!.favorite ? "Removed from your favorites." : "Added to your favorites in the Prompt Gallery.") : "That didn’t work. Try again.");
+    if (response?.ok) await read();
+  };
   const isCover = !own && gallery?.cover?.id === image?.id;
   const words = image?.prompt ?? image?.suggested?.prompt ?? null;
   const version = gallery?.versions.find(({ id }) => id === image?.versionId);
@@ -223,6 +231,7 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onLook, onP
                     <div>
                       <h3 className="font-semibold">Prompt</h3>
                       <p className="mt-1 text-sm break-words whitespace-pre-wrap">{words ?? <span className="text-soft">Civitai has no prompt for this picture.</span>}</p>
+                      {image.prompt && <p className="mt-1 text-sm text-soft">{SOURCE_LABEL.original}: as it was published with this photograph.</p>}
                       {!image.prompt && image.suggested && <p className="mt-1 text-sm text-soft">{SOURCE_LABEL[image.suggested.source]}. Civitai has no prompt for this picture.</p>}
                       <div className="mt-2 flex flex-wrap gap-2">
                         <button type="button" className="btn" disabled={!words} onClick={() => void copy(words!, "Prompt")}>Copy prompt</button>
@@ -253,6 +262,7 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onLook, onP
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" className="btn border-cobalt text-cobalt" disabled={!image.here} title="Opens Women Studio with everything filled in from this photograph. You start the picture yourself." onClick={leave(() => onLook(model, image.sameAs ?? image.id))}>Use this look</button>
+                      {image.favorite !== undefined && <button type="button" className={`btn ${image.favorite ? "text-clay" : ""}`} aria-pressed={image.favorite} onClick={() => void like()}>{image.favorite ? "♥ Favorite" : "Add to favorites"}</button>}
                       <button type="button" className="btn" disabled={!image.here} onClick={leave(() => onReference(pictureUrl(model, image)))}>Use as reference image</button>
                       <button type="button" className="btn" disabled={!image.here || isCover} onClick={() => void change("cover", { model, image: image.id, lora }, "This is the cover now.")}>{isCover ? "This is the cover" : "Set as cover"}</button>
                     </div>
@@ -268,6 +278,7 @@ export function Gallery({ model, lora, working, act, inBrowser, use, onLook, onP
                     </div>
                   </div>
                 )}
+                {album && <button type="button" className="btn" onClick={leave(() => { window.location.hash = `#/photos/${album}`; })}>Open Google Photos album</button>}
                 <div className="flex flex-wrap gap-2 border-t border-line pt-4">
                   <button type="button" className="btn" disabled={ready.length === 0 || gallery.blocked !== null} onClick={() => { setChosen(new Set(ready.map(({ id }) => id))); setName(`${gallery.name} selection`); }}>Create training dataset</button>
                   <button type="button" className="btn" disabled={working} onClick={() => void change("refresh", { models: [model] }, "Asking Civitai for changes.")}>{working ? "Working…" : "Refresh Civitai images"}</button>

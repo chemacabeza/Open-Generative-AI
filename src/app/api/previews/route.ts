@@ -30,8 +30,17 @@ const ACTIONS: Record<string, (previews: Previews, body: Body) => void> = {
 };
 
 const view = () => {
-  const { previews, photos, training } = getRuntime();
-  return { ...previews.view(), albums: photos.byLora(), tested: Object.fromEntries(training.trained().flatMap(({ sha256, tested, scenes }) => (tested.length + scenes.length > 0 ? [[sha256, testedStrength(tested, scenes).strength]] : []))) };
+  const { previews, photos, training, jobs } = getRuntime();
+  const trained = training.trained();
+  const tests = trained.filter(({ tested, scenes }) => tested.length + scenes.length > 0);
+  return {
+    ...previews.view(),
+    albums: photos.byLora(),
+    tested: Object.fromEntries(tests.map(({ sha256, tested, scenes }) => [sha256, testedStrength(tested, scenes).strength])),
+    likeness: Object.fromEntries(tests.map(({ sha256, tested, scenes }) => [sha256, Math.max(...[...tested, ...scenes].map(({ likeness }) => likeness))])),
+    triggers: Object.fromEntries(trained.map(({ sha256, trigger, subject }) => [sha256, `${trigger} ${subject}`])),
+    used: jobs.perLora(),
+  };
 };
 
 export const GET = () => handle(() => Response.json(view()));

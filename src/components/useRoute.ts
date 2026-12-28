@@ -1,18 +1,28 @@
 import { useSyncExternalStore } from "react";
 import { SECTION_LABEL, type Section } from "@/lib/sections";
 
-/** Women Studio has a page address of its own. The other sections share the first page. */
-export const WOMEN_PATH = "/women-studio";
-export const addressOf = (section: Section) => (section === "women" ? WOMEN_PATH : `/#/${section}`);
+/** Sections with a page address of their own. The others share the first page. */
+const PATHS: Partial<Record<Section, string>> = { women: "/women-studio", photos: "/google-photos" };
+export const pathOf = (section: Section): string | undefined => PATHS[section];
+const sectionAt = (path: string) => (Object.keys(PATHS) as Section[]).find((section) => PATHS[section] === path);
+const addressOf = (section: Section) => PATHS[section] ?? `/#/${section}`;
 
-const where = () => (window.location.pathname === WOMEN_PATH && !/^#\//.test(window.location.hash) ? "#/women" : window.location.hash);
+const where = () => {
+  const { pathname, hash } = window.location;
+  const own = sectionAt(pathname);
+  return own && !/^#\//.test(hash) ? `#/${own}` : hash;
+};
+
+/** Whether this section is open now. */
+export const isOpen = (section: Section) => where() === `#/${section}`;
 
 const subscribe = (changed: () => void) => {
-  // A link such as #/history on Women Studio's page means the first page, and #/women the other one.
+  // A link such as #/history on a section's own page means the first page, and #/women the page of that section.
   const moved = () => {
     const { pathname, hash } = window.location;
-    if (hash === "#/women") history.replaceState(null, "", WOMEN_PATH);
-    else if (pathname === WOMEN_PATH && /^#\//.test(hash)) history.replaceState(null, "", `/${hash}`);
+    const own = (Object.keys(PATHS) as Section[]).find((section) => hash === `#/${section}`);
+    if (own) history.replaceState(null, "", PATHS[own]);
+    else if (sectionAt(pathname) && /^#\//.test(hash)) history.replaceState(null, "", `/${hash}`);
     changed();
   };
   window.addEventListener("hashchange", moved);
@@ -25,7 +35,7 @@ const subscribe = (changed: () => void) => {
 
 /** The section and entry in the address, such as #/video/1234. `home` is the section of the page that was asked for. */
 export function useRoute(home: Section): { section: Section; id: string | null } {
-  const hash = useSyncExternalStore(subscribe, where, () => (home === "women" ? "#/women" : ""));
+  const hash = useSyncExternalStore(subscribe, where, () => (PATHS[home] ? `#/${home}` : ""));
   const [, name, id] = /^#\/([a-z]+)(?:\/([\w-]+))?$/.exec(hash) ?? [];
   return { section: name in SECTION_LABEL ? (name as Section) : "image", id: id ?? null };
 }

@@ -1,5 +1,6 @@
+/* eslint-disable @next/next/no-img-element -- the user's own files */
 import { useEffect, useState, type ReactNode } from "react";
-import { linksIn, type PhotoAlbum, type PhotoImage, type PhotosState } from "@/lib/photos";
+import { linksIn, personOf, thumbUrl, type PhotoAlbum, type PhotoImage, type PhotosState } from "@/lib/photos";
 import type { LocalLora } from "@/lib/models";
 import { LoraPicture } from "../LoraPicture";
 import { FIELD, plural } from "../library/shared";
@@ -48,6 +49,56 @@ export function AddLinks({ many, act, onSaid, onClose }: { many: boolean; act: P
   );
 }
 
+/** The name of an album in this library. The one in Google Photos stays. */
+export function RenameAlbum({ album, act, onClose }: { album: PhotoAlbum; act: PhotoAct; onClose: () => void }) {
+  return (
+    <Dialog title={`Rename ${album.name}`} onClose={onClose}>
+      {(close) => (
+        <form className="mt-3 grid gap-3" onSubmit={(event) => {
+          event.preventDefault();
+          void act("update", { album: album.id, name: new FormData(event.currentTarget).get("name") }).then(close);
+        }}>
+          <label className="text-sm font-semibold">Name of the character or album<input name="name" autoFocus maxLength={120} className={`${FIELD} mt-1 font-normal`} defaultValue={personOf(album.name)} /></label>
+          <p className="text-sm text-soft">Without a name, the title from Google Photos is used. Nothing changes in Google Photos.</p>
+          <div className="flex gap-2">
+            <button type="submit" className="btn btn-main">Rename</button>
+            <button type="button" className="btn" onClick={close}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+/** Which photograph stands for an album. */
+export function AlbumCover({ album, images, act, onImport, onClose }: { album: PhotoAlbum; images: readonly PhotoImage[]; act: PhotoAct; onImport: () => void; onClose: () => void }) {
+  const mine = album.images.flatMap((sha256) => images.find((each) => each.sha256 === sha256) ?? []).sort((a, b) => (b.quality?.score ?? 0) - (a.quality?.score ?? 0));
+  return (
+    <Dialog wide title={`Cover of ${album.name}`} onClose={onClose}>
+      {(close) => (
+        <>
+          <p className="mt-2 text-sm text-soft">{mine.length > 0 ? "The best portraits come first. Your choice stays until you change it." : "Google gives apps only one small cover per album. Import photographs to choose among them."}</p>
+          <ul aria-label="Photographs of this album" className="mt-3 grid max-h-[60vh] grid-cols-3 gap-3 overflow-y-auto p-1 sm:grid-cols-4">
+            {mine.map((image) => (
+              <li key={image.sha256}>
+                <button type="button" aria-label={`Use ${image.name} as the cover`} className="block w-full overflow-hidden rounded-xl border border-line hover:border-cobalt" onClick={() => void act("update", { album: album.id, cover: image.sha256 }).then(close)}>
+                  <img src={thumbUrl(image)} alt="" loading="lazy" decoding="async" className="aspect-[3/4] w-full bg-wash object-cover object-top" />
+                  {image.quality && <span className="block p-1.5 text-xs text-soft">{image.quality.notes.length > 0 ? image.quality.notes.join(", ") : "Good portrait"}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className="btn" onClick={() => (close(), onImport())}>Import photographs</button>
+            {album.ownCover && <button type="button" className="btn" onClick={() => void act("update", { album: album.id, cover: null }).then(close)}>Restore automatic cover</button>}
+            <button type="button" className="btn" onClick={close}>Cancel</button>
+          </div>
+        </>
+      )}
+    </Dialog>
+  );
+}
+
 const plain = (text: string) => text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
 /** A LoRA whose name has a word of the album's name comes first. It is only a suggestion. */
 const fits = (album: PhotoAlbum, lora: LocalLora) => plain(album.name.split(":").at(-1)!).split(" ").some((word) => word.length > 2 && plain(lora.name).split(" ").includes(word));
@@ -75,7 +126,7 @@ export function LinkLora({ album, loras, act, onClose }: { album: PhotoAlbum; lo
             ))}
           </ul>
           {shown.length === 0 && <p className="mt-3">{loras.length === 0 ? "No LoRAs were found on this computer." : "No LoRA has that name."}</p>}
-          {picture && chosen && (
+          {(picture || album.cover) && chosen && (
             <label className="mt-3 flex items-center gap-2 text-sm">
               <input type="checkbox" className="size-4 accent-cobalt" checked={cover} onChange={({ target }) => setCover(target.checked)} />
               Also show this album’s cover on the LoRA. You can restore its original cover at any time.
@@ -84,7 +135,7 @@ export function LinkLora({ album, loras, act, onClose }: { album: PhotoAlbum; lo
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className="btn btn-main" disabled={!chosen} onClick={async () => {
               if (!(await act("update", { album: album.id, lora: chosen }))) return close();
-              if (cover && picture) await act("lora-cover", { lora: chosen, image: /image=([0-9a-f]{64})/.exec(album.cover ?? "")?.[1] ?? picture });
+              if (cover) await act("lora-cover", { lora: chosen, album: album.id });
               close();
             }}>Link to LoRA</button>
             {album.lora && <button type="button" className="btn" onClick={() => void act("update", { album: album.id, lora: null }).then(close)}>Remove the link</button>}
@@ -96,7 +147,7 @@ export function LinkLora({ album, loras, act, onClose }: { album: PhotoAlbum; lo
   );
 }
 
-export function MakeDataset({ images, suggested, state, act, onMade, onClose }: { images: PhotoImage[]; suggested: string; state: PhotosState; act: PhotoAct; onMade: (id: string) => void; onClose: () => void }) {
+export function MakeDataset({ images, album, suggested, state, act, onMade, onClose }: { images: PhotoImage[]; album: string | null; suggested: string; state: PhotosState; act: PhotoAct; onMade: (id: string) => void; onClose: () => void }) {
   const [into, setInto] = useState("");
   const [name, setName] = useState(suggested);
   const [subject, setSubject] = useState("woman");
@@ -110,7 +161,7 @@ export function MakeDataset({ images, suggested, state, act, onMade, onClose }: 
         <form className="mt-3 grid gap-3" onSubmit={async (event) => {
           event.preventDefault();
           setWorking(true);
-          const next = await act("dataset", { images: images.map(({ sha256 }) => sha256), dataset: into || null, name, subject, rights, personal });
+          const next = await act("dataset", { images: images.map(({ sha256 }) => sha256), dataset: into || null, name, subject, rights, personal, album });
           setWorking(false);
           close();
           if (next?.said?.created) onMade(next.said.created);

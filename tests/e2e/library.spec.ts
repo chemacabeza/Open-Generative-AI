@@ -867,10 +867,10 @@ for (const [width, height] of [[1258, 871], [1280, 720]]) {
     await shown.getByLabel("Family").selectOption("");
     await shown.getByRole("combobox", { name: "Folder", exact: true }).selectOption(drive);
     await expect(items).toHaveCount(4);
-    await shown.getByLabel("Favorites only").check();
+    await shown.getByRole("button", { name: /^Favorites \(/ }).click();
     await expect(items).toHaveCount(1);
     await expect(shown.getByRole("button", { name: "Favorite blue tiles" })).toHaveAttribute("aria-pressed", "true");
-    await shown.getByLabel("Favorites only").uncheck();
+    await shown.getByRole("button", { name: /^All LoRAs/ }).click();
 
     // A mix, by keyboard and mouse. Nothing reaches the image before it's applied.
     await shown.getByRole("button", { name: "Add LoRA blue tiles" }).focus();
@@ -945,9 +945,9 @@ test("local LoRAs: a missing drive, a changed file and another model are explain
   await shown.getByRole("button", { name: "Refresh" }).click();
   await expect(shown.getByText(/Drive\/LoRAs isn’t available/)).toBeVisible();
   await expect(shown.getByRole("button", { name: "Add LoRA blue" })).toHaveCount(0);
-  await shown.getByLabel("Favorites only").check();
+  await shown.getByRole("button", { name: /^Favorites \(/ }).click();
   await expect(shown.getByText("1 favorite isn’t on this computer right now.")).toBeVisible();
-  await shown.getByLabel("Favorites only").uncheck();
+  await shown.getByRole("button", { name: /^All LoRAs/ }).click();
   await shot(page, "loras-offline");
   renameSync(path.join(home, "Unplugged"), path.join(home, "Drive"));
   await shown.getByRole("button", { name: "Refresh" }).click();

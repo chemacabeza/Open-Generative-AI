@@ -52,10 +52,10 @@ async function addLinks(page: Page) {
   await expect(album(page, "Google Photos link").getByText("Asks for a Google sign-in")).toBeVisible();
 }
 async function importZip(page: Page) {
-  await album(page, "Studio: Lisboa").getByRole("button", { name: "Open album" }).click();
+  await album(page, "Studio: Lisboa").getByRole("button", { name: "View Gallery of Studio: Lisboa", exact: true }).click();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Studio: Lisboa");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import images" }).click();
+  await page.getByRole("button", { name: "Import Photos" }).click();
   await (await chooser).setFiles(at("Lisboa.zip"));
   await expect(page.getByLabel("Last import")).toContainText("3 new pictures. 1 picture was here already and stored once. 1 left out.");
   await expect(pictures(page)).toHaveCount(3);
@@ -64,9 +64,9 @@ async function importZip(page: Page) {
 test("registers many links with their covers, tells them apart from imported pictures, and keeps everything", async ({ page }) => {
   await addLinks(page);
   const lisboa = album(page, "Studio: Lisboa");
-  await expect(lisboa.getByText("Nothing imported yet")).toBeVisible();
-  await expect(lisboa.getByText("Opens for anyone with the link")).toBeVisible();
-  const open = lisboa.getByRole("link", { name: "Open Studio: Lisboa in Google Photos" });
+  await expect(lisboa.getByText("No photographs imported yet")).toBeVisible();
+  await expect(lisboa.getByText("Import required")).toBeVisible();
+  const open = lisboa.getByRole("link", { name: "Open Album Studio: Lisboa in Google Photos" });
   await expect(open).toHaveAttribute("href", links[0]);
   await expect(open).toHaveAttribute("rel", "noreferrer");
   await expect.poll(() => lisboa.locator("img").evaluate((each: HTMLImageElement) => each.naturalWidth)).toBe(600);
@@ -79,7 +79,7 @@ test("registers many links with their covers, tells them apart from imported pic
   await studio.stop();
   await studio.launch();
   await page.goto(`${studio.url}/#/photos`);
-  await expect(album(page, "Studio: Lisboa").getByText("3 pictures imported")).toBeVisible();
+  await expect(album(page, "Studio: Lisboa").getByText("3 photographs imported")).toBeVisible();
   await expect(page.getByText("3 links, 3 pictures on this computer")).toBeVisible();
   await page.getByRole("button", { name: "Imported images (3)" }).click();
   await expect(pictures(page)).toHaveCount(3);
@@ -142,7 +142,7 @@ test("links an album to a LoRA with its cover, and makes a dataset that waits fo
   await page.getByRole("button", { name: "Add and use base xl" }).click();
   await addLinks(page);
   await importZip(page);
-  await page.getByRole("button", { name: "Link to LoRA" }).click();
+  await page.getByRole("button", { name: "Associate LoRA" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("list", { name: "LoRAs" }).getByRole("listitem").first()).toContainText("Similar name");
   await dialog.getByRole("list", { name: "LoRAs" }).getByRole("button").first().click();
@@ -165,6 +165,50 @@ test("links an album to a LoRA with its cover, and makes a dataset that waits fo
   await expect(page.getByText("2 pictures, needs your review")).toBeVisible();
   const training = (await (await page.request.get(`${studio.url}/api/training`)).json()) as { jobs: unknown[] };
   expect(training.jobs).toEqual([]);
+
+  // The album is a card inside "Choose LoRAs" too, and stands for its LoRA there.
+  await page.goto(studio.url);
+  await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose LoRAs" });
+  await picker.getByRole("button", { name: "Google Photos", exact: true }).click();
+  await expect(picker.getByRole("list", { name: "Albums without a LoRA" }).getByRole("listitem")).toHaveCount(2);
+  const card = picker.getByRole("list", { name: "Ready to select" }).getByRole("listitem");
+  await expect(card).toContainText("Ready to use");
+  await shot(page, "album-shelf");
+  await card.getByRole("button", { name: "Select Character Lisboa" }).click();
+  await expect(picker.getByRole("complementary", { name: "Selected LoRAs" })).toContainText("lisboa_v1");
+});
+
+test("has an address of its own, and remembers names, covers and the order of albums", async ({ page }) => {
+  await addLinks(page);
+  await page.goto(`${studio.url}/google-photos`);
+  const names = () => page.getByRole("list", { name: "Albums" }).getByRole("listitem").evaluateAll((all) => all.map((each) => each.getAttribute("aria-label")));
+  await expect.poll(names).toEqual(["Google Photos link", "Studio: Lisboa · Dec 1 – 5 📸", "Studio: Porto"].map((name) => expect.stringContaining(name.split(" ·")[0])));
+  await album(page, "Studio: Porto").getByRole("button", { name: "Rename Album" }).click();
+  await page.getByLabel("Name of the character or album").fill("Ana");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect.poll(async () => (await names())[0]).toBe("Ana");
+  await page.getByLabel("Sort by").selectOption("date");
+  await expect.poll(async () => (await names())[0]).toContain("Lisboa");
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await importZip(page);
+  await page.getByRole("button", { name: "Back to all albums" }).click();
+  await expect(page).toHaveURL(`${studio.url}/google-photos`);
+  await album(page, "Studio: Lisboa").getByRole("button", { name: "Change Cover" }).click();
+  await page.getByRole("button", { name: "Use two.png as the cover" }).click();
+  const cover = album(page, "Studio: Lisboa").locator("img");
+  await expect(cover).toHaveAttribute("src", /image=/);
+  const chosen = await cover.getAttribute("src");
+  await studio.stop();
+  await studio.launch();
+  await page.reload();
+  await expect(album(page, "Studio: Lisboa").locator("img")).toHaveAttribute("src", new RegExp(/image=(\w{20})/.exec(chosen!)![1]));
+  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
+  for (const width of [1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByRole("button", { name: "Grid", exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  }
 });
 
 test("connects to Google, imports what was picked, and disconnects", async ({ page, context, problems }) => {

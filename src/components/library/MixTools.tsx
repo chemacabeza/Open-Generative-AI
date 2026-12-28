@@ -58,13 +58,14 @@ export function CopyMix({ formats }: { formats: CopyFormat[] }) {
 interface MixesProps {
   mixes: readonly LoraMix[];
   busy: boolean;
+  title?: string;
   onLoad: (mix: LoraMix) => void;
   onDelete: (mix: LoraMix) => void;
   /** False when it couldn't be saved. */
   onRename: (mix: LoraMix, name: string) => Promise<boolean>;
 }
 
-export function SavedMixes({ mixes, busy, onLoad, onDelete, onRename }: MixesProps) {
+export function SavedMixes({ mixes, busy, title = "Saved mixes", onLoad, onDelete, onRename }: MixesProps) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const back = useRef<string | null>(null);
@@ -81,8 +82,8 @@ export function SavedMixes({ mixes, busy, onLoad, onDelete, onRename }: MixesPro
   if (mixes.length === 0) return null;
   return (
     <>
-      <h4 className="mt-5 text-sm font-semibold">Saved mixes</h4>
-      <ul ref={list} aria-label="Saved mixes" className="mt-1 divide-y divide-line border-y border-line">
+      <h4 className="mt-5 text-sm font-semibold">{title}</h4>
+      <ul ref={list} aria-label={title} className="mt-1 divide-y divide-line border-y border-line">
         {mixes.map((mix) => (
           <li key={mix.id} className="py-2 text-sm">
             {renaming === mix.id ? (

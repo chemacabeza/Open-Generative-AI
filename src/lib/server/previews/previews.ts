@@ -44,7 +44,7 @@ interface Saved {
   strength: number | null;
   blocked: string | null;
   versions: Omit<ProfileModel["versions"][number], "images">[];
-  /** The user's choice. Without one, it's the first picture. */
+  /** The user's choice. Without one, it's the best portrait, or the first picture. */
   cover: number | null;
   images: SavedImage[];
   checkedAt: number;
@@ -84,6 +84,8 @@ interface Options {
   data: string;
   loras: () => readonly LocalLora[];
   civitai?: string;
+  /** The best portrait among photographs, by content, or null while that isn't known. */
+  best?: (images: readonly string[]) => string | null;
   now?: () => number;
 }
 
@@ -178,7 +180,7 @@ export class Previews {
 
   private show(name: string, saved: Saved): PreviewModel {
     const here = saved.images.filter((image) => this.stored(name, saved, image));
-    const cover = here.find(({ id }) => id === saved.cover) ?? here[0];
+    const cover = here.find(({ id }) => id === saved.cover) ?? this.bestOf(name, saved, here) ?? here[0];
     return {
       id: saved.modelId,
       name: saved.name,
@@ -191,11 +193,28 @@ export class Previews {
       cover: cover ? { id: cover.id, here: this.stored(name, saved, cover)!.sha256.slice(0, 16) } : null,
       images: saved.images.length,
       here: here.length,
+      unique: here.filter(({ sameAs }) => sameAs === null).length,
       bytes: here.reduce((sum, { size, sameAs }) => sum + (sameAs === null ? size : 0), 0),
       problems: saved.images.filter((image) => image.problem && !here.includes(image)).length,
       blocked: saved.blocked,
       checkedAt: saved.checkedAt,
     };
+  }
+
+  /** The best portrait among them, as far as they have been judged. The user's own choice goes before it. */
+  private bestOf(name: string, saved: Saved, here: SavedImage[]): SavedImage | undefined {
+    if (!this.options.best || saved.cover !== null) return undefined;
+    const byContent = new Map(here.filter(({ sameAs }) => sameAs === null).map((image) => [image.sha256!, image]));
+    const best = this.options.best([...byContent.keys()]);
+    return best === null ? undefined : byContent.get(best);
+  }
+
+  /** Every LoRA on this computer that shows this person. They share one cover. */
+  private lorasOf(model: number, lora?: unknown): string[] {
+    const saved = [...this.all().values()];
+    const matches = this.match(saved);
+    const kin = this.kin(matches, saved);
+    return [...new Set([...(typeof lora === "string" ? [lora] : []), ...Object.keys(matches).filter((sha256) => matches[sha256].model === model), ...Object.keys(kin).filter((sha256) => kin[sha256].model === model)])];
   }
 
   view(): PreviewState {
@@ -619,8 +638,8 @@ export class Previews {
   /** Back to the first picture on Civitai, or to none. */
   restoreCover(lora: unknown, model?: unknown) {
     this.briefly(() => {
-      if (typeof lora === "string") this.dropOwnCover(lora);
-      if (model === undefined || model === null) return;
+      if (model === undefined || model === null) return void (typeof lora === "string" && this.dropOwnCover(lora));
+      for (const each of this.lorasOf(Number(model), lora)) this.dropOwnCover(each);
       const { name, saved } = this.find(model);
       const next = { ...saved, cover: null };
       this.write(name, next);
@@ -633,7 +652,7 @@ export class Previews {
       const { name, saved } = this.find(model);
       const chosen = saved.images.find(({ id }) => id === image);
       if (!chosen || !this.stored(name, saved, chosen)) throw new PreviewError("That picture isn't on this computer.");
-      if (typeof lora === "string") this.dropOwnCover(lora);
+      for (const each of this.lorasOf(saved.modelId, lora)) this.dropOwnCover(each);
       const next = { ...saved, cover: chosen.id };
       this.write(name, next);
       this.placeCover(name, next);

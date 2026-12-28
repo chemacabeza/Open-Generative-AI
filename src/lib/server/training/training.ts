@@ -378,6 +378,17 @@ export class Training {
     return null;
   }
 
+  /** Nothing is being prepared, so the service that both use is free. */
+  get idle(): boolean {
+    return this.task === null && this.tasks.length === 0;
+  }
+
+  /** What became of a dataset: a training that runs or waits, a finished LoRA, or nothing yet. */
+  stateOf(dataset: string): "training" | "trained" | null {
+    const jobs = this.stores().flatMap((store) => (store === this.store && this.owned ? this.jobs : store.jobs())).filter((job) => job.dataset === dataset);
+    return jobs.some(({ status }) => isTrainingActive(status)) ? "training" : jobs.some(({ output }) => output) ? "trained" : null;
+  }
+
   /** Training, or between two trainings: the graphics card isn't free for anything that takes long. */
   busy(): boolean {
     return this.stores().some((store) => (store === this.store && this.owned ? this.jobs : store.jobs()).some(({ status }) => isTrainingActive(status) && status !== "paused"));

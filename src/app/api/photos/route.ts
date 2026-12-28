@@ -17,8 +17,8 @@ const ACTIONS: Record<string, (runtime: Runtime, body: Body) => unknown> = {
   assign: ({ photos }, { images, album, on }) => photos.assign(images, album, on),
   delete: ({ photos }, { images }) => photos.delete(images),
   dataset: ({ photos }, body) => ({ created: photos.dataset(body) }),
-  /** A picture from here as the cover of a LoRA. */
-  "lora-cover": ({ photos, previews }, { image, lora }) => previews.setOwnCover(lora, photos.pathOf(image)),
+  /** A picture from here, or an album's cover, as the cover of a LoRA. */
+  "lora-cover": ({ photos, previews }, { image, album, lora }) => previews.setOwnCover(lora, album ? photos.coverOf(album) : photos.pathOf(image)),
   client: ({ photos }, { id, secret }) => photos.google.setClient(id, secret),
   disconnect: ({ photos }, { everything }) => (photos.cancelPick(), photos.google.disconnect(everything === true)),
   pick: async ({ photos }, { album }) => ({ picker: await photos.pick(album) }),

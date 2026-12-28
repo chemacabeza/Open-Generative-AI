@@ -323,7 +323,7 @@ test.describe("with a vision model", () => {
     await page.getByRole("button", { name: "Manage LoRAs…" }).or(page.getByRole("button", { name: "Open Model Library" })).first().click();
     const library = page.getByRole("dialog", { name: "Model Library" });
     await library.getByRole("tab", { name: "Local LoRAs" }).click();
-    await library.getByRole("button", { name: "Open the pictures of alina" }).click();
+    await library.getByRole("button", { name: "View gallery of alina" }).click();
     const opened = page.getByRole("dialog", { name: "alina" });
     await expect(opened).toContainText("Suggested from image. Civitai has no prompt for this picture.");
     await expect(opened.getByRole("button", { name: "Copy prompt" })).toBeEnabled();
@@ -510,4 +510,70 @@ test("the gallery fits a phone and a small window", async ({ page }) => {
     await page.keyboard.press("Escape");
     await shot(page, `prompt-gallery-${width}`);
   }
+});
+
+test("Choose LoRAs: a click on a photograph sets everything, and only Generate Image makes a picture", async ({ page }) => {
+  await page.goto(studio.url);
+  const picker = page.getByRole("dialog", { name: "Choose LoRAs" });
+  const chosen = picker.getByRole("complementary", { name: "Selected LoRAs" });
+  const by = (name: string) => picker.getByRole("button", { name: `Select ${name} by its picture` });
+  const make = picker.getByRole("button", { name: "Generate Image", exact: true });
+  const show = async () => {
+    await page.getByRole("form").getByText("Local AI", { exact: true }).click();
+    await page.getByRole("button", { name: "Add LoRAs…" }).click();
+  };
+  await show();
+  await expect(picker.getByText("4 unique characters from 4 LoRA files. 3 women and 1 other")).toBeVisible();
+  await expect(make).toBeDisabled();
+  await by("carmen").click();
+  await expect(by("carmen")).toHaveAttribute("aria-pressed", "true");
+  await by("carmen").click();
+  await expect(chosen.getByText("0 of 8")).toBeVisible(); // a second click takes her out again
+  await by("carmen").click();
+  await expect(chosen.getByText("1 of 8")).toBeVisible();
+  await chosen.getByRole("slider", { name: "Strength of carmen" }).fill("0.65");
+  await shot(page, "one-click");
+
+  // Every part is in reach, on every width.
+  for (const width of [390, 820, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await picker.evaluate((dialog) => [dialog, ...dialog.querySelectorAll("*")].filter((each) => each.scrollWidth > each.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(each).overflowX)).map((each) => `${each.tagName} ${each.className} ${each.scrollWidth}>${each.clientWidth}`))).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(make).toBeInViewport();
+    const portrait = (await by("carmen").boundingBox())!;
+    expect(portrait.width / portrait.height).toBeCloseTo(3 / 4, 1);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(calls()).toHaveLength(0);
+  expect(studio.stored().rows).toBe(0);
+
+  await make.click();
+  await expect(picker).toHaveCount(0);
+  await expect.poll(() => studio.stored().rows).toBe(1);
+  await expect.poll(() => calls().length).toBe(1);
+  expect(calls()[0]).toContain("carmenword");
+  expect(calls()[0]).toContain("RealVisXL");
+  expect(calls()[0].match(/<lora:[^>]*>/g)).toEqual([expect.stringMatching(/:0\.65>$/)]);
+  const [job] = ((await (await fetch(`${studio.url}/api/jobs`)).json()) as JobList).jobs;
+  expect(job.settings!.loras!.map(({ name }) => name)).toEqual(["carmen"]);
+  await expect.poll(async () => ((await (await fetch(`${studio.url}/api/jobs`)).json()) as JobList).jobs.map(({ status }) => status)).toEqual(["completed"]);
+  await expect(page.getByRole("form").getByRole("button", { name: "Add LoRAs…" })).toBeVisible(); // the picture appears here
+  await expectLoaded(page.getByRole("img", { name: /carmenword/ }).first());
+
+  // Her strength is remembered. Two women are two LoRAs, never one of them twice.
+  await studio.stop();
+  await studio.launch();
+  await page.reload();
+  await show();
+  if (await chosen.getByRole("button", { name: "Clear All" }).isVisible()) await chosen.getByRole("button", { name: "Clear All" }).click();
+  await expect(picker.getByRole("slider", { name: "carmen strength" })).toHaveValue("0.65");
+  await by("carmen").click();
+  await by("zoya").click();
+  await expect(chosen.getByText("2 of 8")).toBeVisible();
+  await expect(picker.getByText(/faces can mix/)).toBeVisible();
+  // With an empty form, everything arrives there instead, and waits.
+  await picker.getByRole("button", { name: "Apply to Image (2)" }).click();
+  await expect(page.getByRole("form").getByRole("slider", { name: /^Strength of/ })).toHaveCount(2);
+  await expect(page.getByRole("form").getByLabel("Prompt", { exact: true })).toHaveValue(/two distinct adult women/);
+  expect(studio.stored().rows).toBe(1);
 });

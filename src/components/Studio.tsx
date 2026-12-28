@@ -15,6 +15,7 @@ import { usePreviews } from "./library/usePreviews";
 import { LocalEditor } from "./LocalEditor";
 import { LoraPicker } from "./LoraPicker";
 import { Pictures } from "./LoraPicture";
+import { withoutWords } from "@/lib/women";
 import { PhotosStudio } from "./photos/PhotosStudio";
 import { Preview } from "./Preview";
 import { Queue } from "./Queue";
@@ -23,7 +24,7 @@ import { Sidebar } from "./Sidebar";
 import { TrainingStudio } from "./training/TrainingStudio";
 import { WomenStudio } from "./women/WomenStudio";
 import { useJobs } from "./useJobs";
-import { replaceRoute, useRoute } from "./useRoute";
+import { isOpen, replaceRoute, useRoute } from "./useRoute";
 
 const DEFAULT_INPUT: JobInput = { mode: "demo", model: modelsFor("demo")[0].id, prompt: "", aspectRatio: "1:1" };
 
@@ -66,6 +67,9 @@ interface Props {
   initialLocal: LocalState | null;
 }
 
+/** On the form, a picture belongs to nobody. */
+const withoutWoman = ({ woman, ...input }: JobInput): JobInput => (void woman, input);
+
 export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Props) {
   const { jobs, total, offline, put, drop, refresh, showMore } = useJobs(initial);
   const [local, setLocal] = useState(initialLocal);
@@ -107,7 +111,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
       put(job);
       setSelectedId(job.id);
       setNotice(null);
-      replaceRoute(job.woman ? "women" : sectionOf(job));
+      replaceRoute(job.woman && isOpen("women") ? "women" : sectionOf(job)); // the picture appears where it was asked for
     },
     [put],
   );
@@ -582,6 +586,15 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
           onReference={(url) => editFrom(url)}
           onDataset={showDataset}
           onLibrary={() => setTab("loras")}
+          written={input.prompt}
+          onInput={(next) => (setInput(withoutWoman(next)), remember(next.model))}
+          onGenerate={(next) => make(next, 1)}
+          onWords={(wanted, gone) => setInput((now) => {
+            const rest = withoutWords(now.prompt, gone);
+            const lower = rest.toLowerCase();
+            const missing = wanted.filter((word) => !lower.includes(word.toLowerCase()));
+            return { ...now, prompt: [...missing, rest].filter(Boolean).join(", ").slice(0, 2000) };
+          })}
           onClose={() => setPicking(false)}
         />
       )}

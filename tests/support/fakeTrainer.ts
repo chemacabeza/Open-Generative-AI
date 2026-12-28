@@ -26,10 +26,13 @@ const args = process.argv.slice(2).filter((each) => each !== "-u");
 fs.appendFileSync(path.join(engine, "calls"), JSON.stringify({ args, env: Object.keys(process.env) }) + "\n");
 if (args[0].endsWith("tool.py")) {
   const request = JSON.parse(fs.readFileSync(0));
-  const answer = { prepare, describe, evaluate }[args[1]](request);
+  const answer = { look, prepare, describe, evaluate }[args[1]](request);
   console.log("PROGRESS 1 2 Working\nANSWER " + JSON.stringify(answer));
 } else train();
 
+function look({ files }) {
+  return { pictures: files.map(() => ({ faces: 0, box: null, sure: 0, turn: 0, sharp: 0, light: 120, contrast: 0, print: "0" })) };
+}
 function prepare({ folder, choices }) {
   const images = fs.readdirSync(folder + "/original").filter((name) => !name.startsWith(".")).sort().map((file, at) => {
     const use = choices[file] ?? true;

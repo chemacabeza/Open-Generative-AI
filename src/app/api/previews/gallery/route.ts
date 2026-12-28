@@ -7,5 +7,6 @@ export const GET = (request: Request) =>
     const { previews, prompts } = getRuntime();
     const gallery = previews.gallery(new URL(request.url).searchParams.get("model"));
     const words = prompts?.suggested();
-    return Response.json({ ...gallery, pictures: gallery.pictures.map((picture) => ({ ...picture, suggested: words?.get(picture.id) ?? words?.get(picture.sameAs ?? 0) ?? null })) });
+    const favorites = prompts?.favorites();
+    return Response.json({ ...gallery, pictures: gallery.pictures.map((picture) => ({ ...picture, ...(favorites && { favorite: favorites.has(`photo-${picture.id}`) }), suggested: words?.get(picture.id) ?? words?.get(picture.sameAs ?? 0) ?? null })) });
   });

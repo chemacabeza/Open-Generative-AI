@@ -186,6 +186,9 @@ export interface LoraMix {
 export const LORA_SORTS = { name: "Name A–Z", "name-desc": "Name Z–A", newest: "Newest", largest: "Largest" } as const;
 export type LoraSort = keyof typeof LORA_SORTS;
 
+export const CHARACTER_SORTS = { recommended: "Recommended", name: "Alphabetical", used: "Most used", newest: "Recently added", results: "Best training results", photographs: "Most photographs" } as const;
+export type CharacterSort = keyof typeof CHARACTER_SORTS;
+
 export const LORA_TILES = { small: "Small", medium: "Medium", large: "Large" } as const;
 export type LoraTiles = keyof typeof LORA_TILES;
 
@@ -194,6 +197,14 @@ export interface LoraPrefs {
   /** How large the pictures are where LoRAs are chosen. */
   tiles: LoraTiles;
   sort: LoraSort;
+  /** How characters are ordered where they are chosen. */
+  order: CharacterSort;
+  /** Shows every file as a card of its own, instead of one card per character. */
+  individual: boolean;
+  /** The version that the user chose for a character, by the character's key. Automatic without one. */
+  versions: Record<string, string>;
+  /** The strength that the user set for a LoRA, by its SHA-256. The recommended one without it. */
+  strengths: Record<string, number>;
   /** SHA-256 of each favorite. */
   favorites: string[];
   mixes: LoraMix[];

@@ -6,6 +6,10 @@ import { LoraList, loraProblem } from "../LoraControls";
 import { ChooseCover } from "./ChooseCover";
 import { Gallery } from "./Gallery";
 import { wearLook } from "../useRoute";
+import { charactersOf, filtered, FILTERS, versionFor, type Character, type Filter } from "./characters";
+import { AlbumShelf } from "../photos/AlbumShelf";
+import { useStrengths } from "./useStrengths";
+import { VersionSelect } from "./VersionSelect";
 import { describe, found, type Shown } from "./describe";
 import { LoraCard } from "./LoraCard";
 import { CopyMix, SavedMixes } from "./MixTools";
@@ -22,16 +26,17 @@ const LINK = "font-medium text-cobalt underline underline-offset-4";
 const inFolder = (folder: string, { path, copies }: LocalLora) => [path, ...copies].some((each) => each.startsWith(`${folder}/`));
 
 export function Loras({ local, model, loras, catalog, mix: edited, onMix, onApplyLoras, change, send, busy, close, setProblem, footer, inBrowser, onShowImage, onPrompt, onReference, onDataset, pictures }: ViewProps) {
-  const { view, tiles, sort, favorites, mixes } = local.loraPrefs;
+  const { view, tiles, sort, favorites, mixes, versions, strengths } = local.loraPrefs;
   const { previews, actFor, working } = pictures;
   const act = useMemo(() => actFor(setProblem), [actFor, setProblem]);
+  const [individual, setIndividual] = useState(local.loraPrefs.individual);
   const [opened, setOpened] = useState<{ model: number; sha256: string | null } | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
-  const [strengths, setStrengths] = useState<Readonly<Record<string, number>>>({});
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState<Family | "">("");
   const [folder, setFolder] = useState("");
-  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [filter, setFilter] = useState<Exclude<Filter, "recent"> | "google">("all");
+  const onlyFavorites = filter === "favorites";
   const [name, setName] = useState("");
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
@@ -47,8 +52,17 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
   });
 
   const all = useMemo(() => describe(local.loras, catalog, previews), [local.loras, catalog, previews]);
-  const matching = all.filter((lora) => found(lora, query) && (!family || lora.family === family) && (!folder || inFolder(folder, lora)) && (!onlyFavorites || favorites.includes(lora.sha256)));
-  const shown = sortLoras(matching, sort, local.folders);
+  const matching = all.filter((lora) => found(lora, query) && (!family || lora.family === family) && (!folder || inFolder(folder, lora)));
+  const grouped = useMemo(() => charactersOf(all), [all]);
+  const mixNow = (edited ?? loras).map(({ sha256 }) => sha256);
+  const lists = { favorites, recent: [], selected: mixNow };
+  // One card per character, and one per file only when that is asked for.
+  const cards: Character[] = individual ? all.map((lora) => ({ key: `lora-${lora.sha256}`, name: lora.name, model: lora.model, versions: [lora] })) : grouped;
+  const inFilter = filter === "google" ? [] : filtered(cards, filter, lists).filter((character) => character.versions.some((lora) => matching.includes(lora)));
+  const versionOf = (character: Character) => character.versions.find(({ sha256 }) => mixNow.includes(sha256)) ?? versionFor(character, model?.family, individual ? {} : versions, previews).lora;
+  // A folder or a family that was asked for shows the version that is in it.
+  const visible = new Map(inFilter.map((character) => [versionOf(character), character] as const).map(([lora, character]) => [matching.includes(lora) || mixNow.includes(lora.sha256) ? lora : character.versions.find((each) => matching.includes(each))!, character]));
+  const shown = sortLoras([...visible.keys()], sort, local.folders);
   const folders = local.folders.filter((each) => each.path === folder || each.custom || each.missing || all.some((lora) => inFolder(each.path, lora)));
   const missing = local.folders.filter((each) => each.missing);
   const lostFavorites = favorites.filter((sha256) => !all.some((lora) => lora.sha256 === sha256)).length;
@@ -64,14 +78,28 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
         ? "Add a LoRA first."
         : null;
 
-  const strengthOf = (lora: Shown) => mix.find(({ sha256 }) => sha256 === lora.sha256)?.strength ?? strengths[lora.sha256] ?? lora.advised ?? 0.8;
+  const strengthOf = (lora: Shown) => mix.find(({ sha256 }) => sha256 === lora.sha256)?.strength ?? strengthFor(lora);
   const entry = (lora: Shown): AppliedLora => ({ sha256: lora.sha256, name: lora.label, strength: strengthOf(lora), modelId: null, versionId: null, versionName: null });
-  const setStrength = ({ sha256 }: Shown, strength: number) => {
-    setStrengths((now) => ({ ...now, [sha256]: strength }));
+  const { strengthFor, remember } = useStrengths(strengths, (body) => void change("/api/local/loras", "PUT", body));
+  const setStrength = (lora: Shown, strength: number) => {
+    const { sha256 } = lora;
+    remember(lora, strength);
     if (mix.some((each) => each.sha256 === sha256)) onMix(mix.map((each) => (each.sha256 === sha256 ? { ...each, strength } : each)));
   };
   const toggle = (lora: Shown) =>
-    onMix(mix.some(({ sha256 }) => sha256 === lora.sha256) ? mix.filter(({ sha256 }) => sha256 !== lora.sha256) : [...mix, entry(lora)]);
+    onMix(mix.some(({ sha256 }) => sha256 === lora.sha256) ? mix.filter(({ sha256 }) => sha256 !== lora.sha256) : exchange(lora));
+  /** The mix with this LoRA, in the place of another version of the same person if there is one. */
+  const exchange = (lora: Shown) => {
+    const others = (grouped.find(({ versions }) => versions.includes(lora))?.versions ?? []).filter((each) => each !== lora).map(({ sha256 }) => sha256);
+    const at = mix.findIndex(({ sha256 }) => others.includes(sha256));
+    return at < 0 ? [...mix, entry(lora)] : mix.flatMap((each, index) => (index === at ? [entry(lora)] : others.includes(each.sha256) ? [] : [each]));
+  };
+  const choose = (character: Character, sha256: string | null) => {
+    void change("/api/local/loras", "PUT", { character: character.key, version: sha256 });
+    if (!character.versions.some((lora) => mixNow.includes(lora.sha256))) return;
+    const next = character.versions.find((lora) => lora.sha256 === sha256) ?? versionFor(character, model?.family, {}, previews).lora;
+    if (!mixNow.includes(next.sha256)) onMix(exchange(next));
+  };
   /** The server looks at every file again first. Making the image is left to the user. */
   const apply = async (mix: readonly AppliedLora[], target = model, show?: () => void) => {
     if (!target) return;
@@ -87,7 +115,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
     const others = local.models.filter((each) => each.available && each.family === family);
     return others.find(({ path }) => path.endsWith("/sd_xl_base_1.0.safetensors")) ?? others[0];
   };
-  const beside = (lora: Shown) => mix.filter((each) => each.sha256 !== lora.sha256 && loraProblem(each, local.loras, lora.family) === null);
+  const beside = (lora: Shown) => mix.filter((each) => each.sha256 !== lora.sha256 && !(lora.model && all.find(({ sha256 }) => sha256 === each.sha256)?.model?.id === lora.model.id) && loraProblem(each, local.loras, lora.family) === null);
   /** Puts one LoRA on the image form at once, next to those that work with it. */
   const applyOne = (lora: Shown) => void apply([...beside(lora), entry(lora)], checkpointFor(lora), onShowImage);
   const whyNot = (lora: Shown | undefined) =>
@@ -257,24 +285,43 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
         </p>
       ))}
 
-      <div className="mt-5 grid gap-6 md:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div role="group" aria-label="Show" className="flex flex-wrap gap-1">
+          {(["all", "civitai", "google", "trained", "favorites", "selected"] as const).map((each) => (
+            <button key={each} type="button" aria-pressed={filter === each} className={`btn ${filter === each ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setFilter(each)}>{each === "all" ? "All LoRAs" : FILTERS[each]}{each !== "google" && ` (${filtered(cards, each, lists).length})`}</button>
+          ))}
+        </div>
+        <label className="flex min-h-8 items-center gap-2 text-sm">
+          <input type="checkbox" role="switch" className="size-4 accent-cobalt" checked={individual} onChange={({ target }) => (setIndividual(target.checked), void change("/api/local/loras", "PUT", { individual: target.checked }))} />
+          Show individual versions
+        </label>
+      </div>
+
+      <div className="mt-4 grid gap-6 md:grid-cols-[minmax(0,1fr)_17rem]">
         <section aria-label="LoRAs on this computer" className="min-w-0">
+          {filter === "google" ? (
+            <AlbumShelf loras={all} grid={GRID[tiles]} query={query} selected={mixNow} blocked={(lora) => (mix.length >= LORA_LIMITS.count ? `The mix is full. Up to ${LORA_LIMITS.count} LoRAs work together.` : whyNot(lora))}
+              onSelect={(lora) => { const character = grouped.find(({ versions }) => versions.includes(lora)); toggle(character ? versionOf(character) : lora); }}
+              onPage={(id) => { close(); window.location.hash = `#/photos/${id}`; }} onReference={(url) => (close(), onReference(url))} />
+          ) : (
+          <>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
             <p role="status" className="text-soft">
-              {local.checking > 0 ? `Reading ${plural(local.checking, "file")}. This happens once per file.` : `${shown.length === all.length ? "" : `${shown.length} of `}${plural(all.length, "LoRA")}`}
+              {local.checking > 0 ? `Reading ${plural(local.checking, "file")}. This happens once per file.` : individual || grouped.length === all.length ? `${shown.length === all.length ? "" : `${shown.length} of `}${plural(all.length, "LoRA")}` : `${plural(shown.length, "card")}. ${plural(grouped.length, "unique character")} from ${plural(all.length, "LoRA file")}`}
             </p>
-            <label className="flex min-h-8 items-center gap-2">
-              <input type="checkbox" className="size-4 accent-cobalt" checked={onlyFavorites} onChange={({ target }) => setOnlyFavorites(target.checked)} />
-              Favorites only
-            </label>
           </div>
           {onlyFavorites && lostFavorites > 0 && <p className="mt-1 text-sm">{plural(lostFavorites, "favorite isn’t", "favorites aren’t")} on this computer right now.</p>}
           {shown.length === 0 && local.checking === 0 && <p className="mt-2">{all.length === 0 ? "No LoRAs were found. Choose the folder that has them." : "No LoRA matches. Change the search or the filters."}</p>}
           <ul ref={list} tabIndex={-1} aria-label="Local LoRAs" onFocus={() => (focused.current = true)} onBlur={() => (focused.current = false)} className={view === "grid" ? `mt-2 grid ${GRID[tiles]}` : "mt-2 divide-y divide-line border-y border-line empty:hidden"}>
-            {shown.map((lora) => (
+            {shown.map((lora) => {
+              const character = visible.get(lora)!;
+              const mine = character.versions.map(({ sha256 }) => sha256);
+              const many = mine.length > 1;
+              return (
               <LoraCard
-                key={lora.sha256}
-                lora={lora}
+                key={character.key}
+                lora={many ? { ...lora, label: character.name } : lora}
+                versions={many ? { count: mine.length, choice: <VersionSelect label={character.name} character={character} value={versions[character.key] ?? ""} automatic={versionFor(character, model?.family, {}, previews).lora} family={model?.family} onVersion={(sha256) => choose(character, sha256)} /> } : undefined}
                 grid={view === "grid"}
                 compact={view === "grid" && tiles === "small"}
                 used={mix.some(({ sha256 }) => sha256 === lora.sha256)}
@@ -289,11 +336,12 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
                 onPerson={() => setAsking(lora.sha256)}
                 onRestore={() => void act("restore-cover", { lora: lora.sha256, model: lora.model?.id ?? null })}
                 onGallery={() => lora.model && setOpened({ model: lora.model.id, sha256: lora.sha256 })}
-                favorite={favorites.includes(lora.sha256)}
+                favorite={mine.some((each) => favorites.includes(each))}
                 onToggle={() => toggle(lora)}
-                onFavorite={(on) => void change("/api/local/loras", "PUT", { favorite: lora.sha256, on })}
+                onFavorite={(on) => void change("/api/local/loras", "PUT", { favorite: mine, on })}
               />
-            ))}
+              );
+            })}
           </ul>
           {absent.length > 0 && (
             <section aria-label="Published, but not here" className="mt-6">
@@ -310,6 +358,8 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
                 ))}
               </ul>
             </section>
+          )}
+          </>
           )}
         </section>
 

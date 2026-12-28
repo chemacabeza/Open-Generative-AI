@@ -244,6 +244,10 @@ export class Prompts {
     }));
   }
 
+  favorites(): ReadonlySet<string> {
+    return new Set((this.options.db.prepare("SELECT key FROM prompt_notes WHERE favorite = 1").all() as { key: string }[]).map(({ key }) => key));
+  }
+
   /** Reads photographs once more, for a better description. The user's own words stay in any case. */
   again(keys: unknown) {
     const wanted = new Set(Array.isArray(keys) ? keys.slice(0, 5000).map((key) => Number(/^photo-(\d+)$/.exec(String(key))?.[1])) : []);

@@ -32,11 +32,12 @@ export function Settings({ local, liveSetup, onLocal, onLibrary, onClose }: Prop
       if (response.status === 204) {
         return null;
       }
-      const answer = (await response.json().catch(() => ({}))) as LocalState & { error?: string };
       if (response.ok) {
-        onLocal(answer);
-        return answer;
+        const next = (await response.json()) as LocalState;
+        onLocal(next);
+        return next;
       }
+      const answer = (await response.json().catch(() => ({}))) as { error?: string };
       setProblem(answer.error ?? "That didn’t work. Try again.");
     } catch {
       setProblem("The studio server isn’t answering. Try again in a moment.");

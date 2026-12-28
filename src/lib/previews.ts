@@ -14,6 +14,8 @@ export interface PreviewImage {
   negative: string | null;
   /** Words that aren't from Civitai: seen by the vision model here, or written by the user. */
   suggested?: { prompt: string; source: Source } | null;
+  /** The user's heart. Missing where there is no Prompt Gallery. */
+  favorite?: boolean;
   /** Other settings that Civitai knows, such as the sampler. */
   details: [name: string, value: string][];
   createdAt: string | null;
@@ -47,6 +49,8 @@ export interface PreviewModel {
   images: number;
   /** Pictures on this computer, with those that are the same as another. */
   here: number;
+  /** The same without repeated ones. */
+  unique: number;
   bytes: number;
   problems: number;
   /** Why its pictures aren't imported. */
@@ -97,6 +101,12 @@ export interface PreviewState {
   albums?: Record<string, string>;
   /** The strength at which a LoRA trained here did best in its tests. */
   tested?: Record<string, number>;
+  /** How alike the face was in those tests at best, from 0 to 1. */
+  likeness?: Record<string, number>;
+  /** The words that a LoRA trained here was trained with. */
+  triggers?: Record<string, string>;
+  /** In how many images of the history each LoRA was used. */
+  used?: Record<string, number>;
 }
 
 export const pictureUrl = (model: number, { id, here }: { id: number; here: string | null }) => `/api/previews/file?model=${model}&image=${id}&v=${here ?? ""}`;
@@ -109,9 +119,10 @@ export const modelOf = (sha256: string, previews: PreviewState | null) => previe
 
 /** The picture that stands for a LoRA: the user's own, the one of the person it shows, or the one next to its file. */
 export function coverUrl({ sha256, preview }: { sha256: string; preview: boolean }, previews: PreviewState | null): string | null {
-  const own = previews?.covers[sha256];
-  if (own) return `/api/previews/file?lora=${sha256}&v=${own}`;
   const person = modelOf(sha256, previews);
+  // Every LoRA of a person shows the same cover, whichever of them it was chosen for.
+  const holder = previews?.covers[sha256] ? sha256 : person === null ? undefined : Object.keys(previews!.covers).find((each) => modelOf(each, previews) === person);
+  if (holder) return `/api/previews/file?lora=${holder}&v=${previews!.covers[holder]}`;
   const model = person === null ? undefined : previews!.models.find(({ id }) => id === person);
   if (model?.cover) return pictureUrl(model.id, model.cover);
   return preview ? `/api/local/loras/${sha256}/preview` : null;

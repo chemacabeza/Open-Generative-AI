@@ -61,7 +61,7 @@ export function describe(loras: readonly LocalLora[], catalog: CatalogView | nul
       version: version?.name || match?.version || null,
       baseModel: version?.baseModel || null,
       published: match?.title ?? (exact && [exact.name, version?.name].filter(Boolean).join(" ")),
-      allWords: [...new Set([...(match?.words ?? []), ...(version?.words ?? []), ...lora.words])],
+      allWords: [...new Set([...(previews?.triggers?.[lora.sha256] ? [previews.triggers[lora.sha256]] : []), ...(match?.words ?? []), ...(version?.words ?? []), ...lora.words])],
       label: names.get(lora.name)! > 1 ? `${lora.name} in ${parentOf(lora.path)}` : lora.name,
     };
   });

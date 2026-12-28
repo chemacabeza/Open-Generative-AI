@@ -25,8 +25,8 @@ export function useSend() {
     try {
       const response = await fetch(url, { method, cache: "no-store", ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
       if (response.status === 204) return null;
-      const answer = (await response.json().catch(() => ({}))) as T & { error?: string };
-      if (response.ok) return answer;
+      if (response.ok) return (await response.json()) as T; // half an answer, from a server that stops, is none
+      const answer = (await response.json().catch(() => ({}))) as { error?: string };
       setProblem(answer.error ?? "That didn’t work. Try again.");
     } catch {
       setProblem("The studio server isn’t answering. Try again in a moment.");

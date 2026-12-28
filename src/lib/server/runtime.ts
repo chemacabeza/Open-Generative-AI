@@ -8,6 +8,7 @@ import { createMuapiProvider, readBalance } from "./providers/muapi";
 import { Presets } from "./presets";
 import { Photos } from "./photos/photos";
 import { Previews } from "./previews/previews";
+import { Qualities } from "./previews/quality";
 import { ImageStorage } from "./storage";
 import { Training } from "./training/training";
 import { Uploads } from "./uploads";
@@ -87,19 +88,30 @@ function start(): Runtime {
     data: dataDir,
     loras: () => local?.loras.list() ?? [],
     civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
+    best: (images) => qualities.best(images),
   });
-  const photos = new Photos({
+  const qualities: Qualities = new Qualities({
+    db,
+    folder: process.env.AZULEJO_TRAINING_FOLDER || TRAINING_FOLDER,
+    engine: training.engine,
+    busy: () => training.busy() || !training.idle,
+    pictures: () => [...previews.references().flatMap(({ sha256, file }) => (sha256 && file ? [{ sha256, file }] : [])), ...photos.files()],
+  });
+  const photos: Photos = new Photos({
     db,
     folder: process.env.AZULEJO_PHOTOS_FOLDER || PHOTOS_FOLDER,
     data: dataDir,
     training: () => training,
     hasLora: (sha256) => local?.loras.list().some((lora) => lora.sha256 === sha256) ?? false,
     google: process.env.AZULEJO_GOOGLE_URL || undefined,
+    quality: qualities,
   });
   const photosTimer = setInterval(() => void photos.tick(), 1000);
   photosTimer.unref();
   const previewTimer = setInterval(() => previews.tick(), 60_000);
   previewTimer.unref();
+  const qualityTimer = setInterval(() => qualities.tick(), 5000);
+  qualityTimer.unref();
   const trainingTimer = setInterval(() => void training.tick(), 1000);
   trainingTimer.unref();
 
@@ -141,8 +153,9 @@ function start(): Runtime {
       clearInterval(trainingTimer);
       clearInterval(previewTimer);
       clearInterval(photosTimer);
+      clearInterval(qualityTimer);
       clearInterval(promptsTimer);
-      await Promise.all([jobs.submissionsSettled(), training.close(), previews.close(), photos.close(), prompts?.close(), local?.close()]);
+      await Promise.all([jobs.submissionsSettled(), training.close(), previews.close(), photos.close(), qualities.close(), prompts?.close(), local?.close()]);
       clearInterval(timer);
       db.close();
     },

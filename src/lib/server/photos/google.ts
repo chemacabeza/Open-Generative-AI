@@ -109,7 +109,14 @@ export class Google {
     return none("gone");
   }
 
+  /** The published cover. Link previews are small and wide, so the same picture is asked for upright and larger first. */
   async cover(url: string): Promise<Buffer> {
+    const upright = url.replace(/=w\d+-h\d+(?:-[a-z]+)*$/, "=w900-h1200-p-k");
+    if (upright !== url) {
+      const larger = await this.ask(upright).catch(() => null);
+      if (larger?.ok) return read(larger, 10e6);
+      await larger?.body?.cancel();
+    }
     const response = await this.ask(url);
     if (!response.ok) throw new GoogleError("The cover couldn't be downloaded.");
     return read(response, 10e6);

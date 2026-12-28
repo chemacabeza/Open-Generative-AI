@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -163,6 +163,11 @@ export function openDb(dataDir: string): Db {
         compared     TEXT,               -- what it was compared with, so that it is only repeated for new ones
         at           INTEGER NOT NULL
       );
+    `);
+    // Version 10 added how good each photograph is as a portrait, and which album a dataset was made from.
+    if (version < 10) db.exec(`
+      CREATE TABLE picture_quality (sha256 TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL);
+      ALTER TABLE photo_datasets ADD COLUMN album TEXT;
     `);
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }).immediate();

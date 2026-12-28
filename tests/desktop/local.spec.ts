@@ -667,7 +667,7 @@ test("Civitai images: they appear on the LoRA, and their folder and pages open",
     await shown.getByLabel("Your Civitai name").fill("maker");
     await shown.getByRole("button", { name: "Start importing" }).click();
     await expect(shown.getByText(/1 model by maker, 1 of 1 picture here/)).toBeVisible();
-    await shown.getByRole("button", { name: "Open the pictures of harbor" }).click();
+    await shown.getByRole("button", { name: "View gallery of harbor" }).click();
     const gallery = page.getByRole("dialog", { name: "Blue Harbor", exact: true });
     await expectLoaded(shown.getByRole("list", { name: "Local LoRAs" }).locator("img"));
     await expectLoaded(gallery.locator("[data-stage] img"));

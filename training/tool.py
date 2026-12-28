@@ -49,6 +49,44 @@ class Faces:
         return sorted(faces, key=lambda face: -face[0][2] * face[0][3])
 
 
+def look(request):
+    """What each picture is worth as a portrait: its face, how sharp and how bright it is. Changes nothing."""
+    faces = Faces()
+    pictures = []
+    for at, name in enumerate(request["files"]):
+        progress(at, len(request["files"]), "Looking at pictures")
+        with Image.open(name) as opened:
+            picture = opened.convert("RGB")
+        width, height = picture.size
+        bgr = cv2.cvtColor(np.asarray(picture), cv2.COLOR_RGB2BGR)
+        found, scale = None, 1.0
+        for longest in (1024, 384):
+            scale = min(1.0, longest / max(width, height))
+            small = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else bgr
+            faces.finder.setInputSize((small.shape[1], small.shape[0]))
+            _, found = faces.finder.detect(small)
+            if found is not None:
+                break
+        rows = sorted(found if found is not None else [], key=lambda row: -row[2] * row[3])
+        box, sure, turn, part = None, 0.0, 0.0, picture
+        if rows:
+            x, y, w, h = (float(v) / scale for v in rows[0][:4])
+            sure = float(rows[0][14])
+            right, left, nose = float(rows[0][4]), float(rows[0][6]), float(rows[0][8])
+            middle, half = (right + left) / 2, abs(left - right) / 2 or 1.0
+            turn = min(1.0, abs(nose - middle) / half)
+            box = [x / width, y / height, w / width, h / height]
+            part = picture.crop((max(0, int(x)), max(0, int(y)), min(width, int(x + w)), min(height, int(y + h))))
+        # Always at the same size, so that a small and a large face can be compared.
+        grey = np.asarray(part.convert("L").resize((256, max(1, round(256 * part.height / max(1, part.width)))), Image.LANCZOS), dtype=np.float32)
+        tiny = np.asarray(picture.convert("L").resize((9, 8), Image.LANCZOS), dtype=np.int16)
+        bits = "".join("1" if bit else "0" for bit in (tiny[:, 1:] > tiny[:, :-1]).flatten())
+        # Someone in the background with a tiny face isn't a second subject.
+        subjects = [row for row in rows if row[2] * row[3] > 0.15 * rows[0][2] * rows[0][3]]
+        pictures.append({"faces": len(subjects), "box": box, "sure": sure, "turn": turn, "sharp": float(cv2.Laplacian(grey, cv2.CV_32F).var()), "light": float(grey.mean()), "contrast": float(grey.std()), "print": f"{int(bits, 2):016x}"})
+    return {"pictures": pictures}
+
+
 def bucket(width, height):
     """The training size with the closest proportions. A small picture gets a small size, so nothing is enlarged."""
     area = min(AREA, width * height)
@@ -305,5 +343,5 @@ def evaluate(request):
 
 
 if __name__ == "__main__":
-    work = {"prepare": prepare, "describe": describe, "evaluate": evaluate}[sys.argv[1]]
+    work = {"look": look, "prepare": prepare, "describe": describe, "evaluate": evaluate}[sys.argv[1]]
     print("ANSWER " + json.dumps(work(json.load(sys.stdin))), flush=True)

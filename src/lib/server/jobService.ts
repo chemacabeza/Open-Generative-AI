@@ -167,6 +167,12 @@ export class JobService {
     return Object.fromEntries(rows.map(({ woman, n }) => [woman, n]));
   }
 
+  /** In how many images of the history each LoRA was used, by its content. */
+  perLora(): Record<string, number> {
+    const rows = this.db.prepare("SELECT json_extract(lora.value, '$.sha256') AS sha256, count(*) AS n FROM jobs, json_each(jobs.settings, '$.loras') AS lora WHERE jobs.settings IS NOT NULL AND jobs.deleted_at IS NULL GROUP BY 1").all() as { sha256: string; n: number }[];
+    return Object.fromEntries(rows.map(({ sha256, n }) => [sha256, n]));
+  }
+
   /** A picture that is made on this computer, or waits for its turn. */
   waitingLocally(): boolean {
     return this.db.prepare("SELECT 1 FROM jobs WHERE mode = 'local' AND status IN ('submitting', 'queued', 'processing') AND deleted_at IS NULL LIMIT 1").get() !== undefined;

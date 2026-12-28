@@ -1,6 +1,6 @@
 import { FAMILY_LABEL, LORA_LIMITS } from "@/lib/models";
 import { LoraPicture, Pictures } from "../LoraPicture";
-import { useContext } from "react";
+import { useContext, type ReactNode } from "react";
 import { KIN, parentOf, type Shown } from "./describe";
 import { fileSize, PageLink, plural } from "./shared";
 
@@ -27,9 +27,11 @@ interface Props {
   /** Asks whom it shows. */
   onPerson: () => void;
   onRestore: () => void;
+  /** Set when this card stands for several files of one character. */
+  versions?: { count: number; choice: ReactNode };
 }
 
-export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switchTo, favorite, strength, busy, onStrength, onToggle, onUse, onFavorite, onGallery, onPerson, onRestore }: Props) {
+export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switchTo, favorite, strength, busy, onStrength, onToggle, onUse, onFavorite, onGallery, onPerson, onRestore, versions }: Props) {
   const { name, label, published, kind, family, size, path, copies, allWords, model, baseModel, version, person, kin } = lora;
   const [low, high] = LORA_LIMITS.strength;
   const misfit = fits?.works === false;
@@ -94,27 +96,20 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
       <li title={path} className="flex [contain-intrinsic-size:auto_38rem] [content-visibility:auto]">
         <div className={`group relative flex w-full flex-col overflow-hidden rounded-xl border bg-card shadow-sm transition duration-200 hover:shadow-lg ${used ? "border-cobalt ring-2 ring-cobalt ring-inset" : "border-line"}`}>
           <div className="p-1.5 pb-0">
-            {gallery ? (
-              <button type="button" className="relative block w-full overflow-hidden rounded-lg" aria-label={`Open the pictures of ${label}`} onClick={onGallery}>
+              <button type="button" className="relative block w-full overflow-hidden rounded-lg" aria-label={`${used ? "Remove" : "Add"} ${label} by its photograph`} aria-pressed={used} disabled={!used && (full || misfit)} onClick={onToggle}>
                 {picture}
-                <span aria-hidden className="absolute right-2 bottom-2 rounded-tile bg-shade/75 px-2 py-0.5 text-sm text-white">{plural(model.here, "picture")}</span>
+                {gallery && <span aria-hidden className="absolute right-2 bottom-2 rounded-full bg-shade/75 px-2.5 py-0.5 text-sm text-white">{plural(model.unique, "photo")}</span>}
               </button>
-            ) : (
-              <div className="relative overflow-hidden rounded-lg">{picture}</div>
-            )}
           </div>
           {used && <span aria-hidden className="absolute top-3.5 left-3.5 rounded-full bg-cobalt px-3 py-1 text-sm font-semibold text-on-cobalt shadow">In the mix</span>}
           <button type="button" className={`absolute top-3.5 right-3.5 flex size-10 items-center justify-center rounded-full bg-card/90 shadow ${favorite ? "text-clay" : "text-soft hover:text-clay"}`} aria-pressed={favorite} aria-label={`Favorite ${label}`} onClick={() => onFavorite(!favorite)}>{shape}</button>
           <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
             <p className="font-display text-lg leading-tight font-semibold break-words">{person ?? name}</p>
-            {person && <p className="text-sm break-words text-soft">{name}</p>}
-            {alias}
-            {label !== name && <p className="text-sm break-all text-soft">In {parentOf(path)}</p>}
+            {versions && <p className="text-sm text-soft">{versions.count} LoRA versions</p>}
+            {!versions && label !== name && <p className="text-sm break-all text-soft">In {parentOf(path)}</p>}
             <p className="text-sm text-soft">{[version && `Version ${version}`, baseModel ?? FAMILY_LABEL[family], fileSize(size)].filter(Boolean).join(" · ")}</p>
-            {from}
             {lora.advised !== null && <p className="text-sm text-soft">Recommended strength {lora.advised.toFixed(2)}</p>}
             {(!compact || misfit) && fit}
-            {!compact && words}
             <div className="mt-auto grid grid-cols-1 gap-2 pt-2">
               {slider}
               <div className="flex flex-wrap gap-2 *:flex-auto">
@@ -123,7 +118,17 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
                 {gallery && <button type="button" className="btn px-2" aria-label={`View gallery of ${label}`} onClick={onGallery}>View Gallery</button>}
                 {change}
               </div>
-              {(links || restore) && <div className="flex flex-wrap items-center gap-x-4">{links}{restore}</div>}
+              <details className="text-sm">
+                <summary className="flex min-h-8 w-fit cursor-pointer items-center font-medium text-soft">Advanced Settings</summary>
+                <div className="grid grid-cols-1 gap-1.5 pt-1">
+                  {versions?.choice}
+                  <p className="break-all text-soft">File: {name}</p>
+                  {alias}
+                  {words}
+                  {from}
+                  {(links || restore) && <div className="flex flex-wrap items-center gap-x-4">{links}{restore}</div>}
+                </div>
+              </details>
             </div>
           </div>
         </div>
@@ -146,12 +151,13 @@ export function LoraCard({ lora, grid, compact, used, full, fits, blocked, switc
         {fit}
         {from}
         <div className="flex flex-wrap items-center gap-x-4">
-          {gallery && <button type="button" className="min-h-8 text-sm font-medium text-cobalt underline underline-offset-4" aria-label={`View gallery of ${label}`} onClick={onGallery}>View gallery ({model.here})</button>}
+          {gallery && <button type="button" className="min-h-8 text-sm font-medium text-cobalt underline underline-offset-4" aria-label={`View gallery of ${label}`} onClick={onGallery}>View gallery ({model.unique})</button>}
           {links}
           {restore}
         </div>
       </div>
       <div className="grid gap-2">
+        {versions?.choice}
         {slider}
         <div className="flex flex-wrap gap-2">{use}{add}{change}{heart}</div>
       </div>

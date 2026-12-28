@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { linksIn, type ImportResult, type LinkState, type PhotoAlbum, type PhotoImage, type PhotosState } from "../../photos";
+import { linksIn, type AlbumStatus, type ImportResult, type LinkState, type PhotoAlbum, type PhotoImage, type PhotosState } from "../../photos";
 import type { Db } from "../db";
 import { KnownError } from "../errors";
 import { inspectImage } from "../image";
 import { isDisconnected, nearest } from "../local/drives";
 import { save } from "../training/store";
+import type { Qualities } from "../previews/quality";
 import type { Training } from "../training/training";
 import { Google, type Picked } from "./google";
 import { zipEntries } from "./zip";
@@ -32,9 +33,10 @@ interface Options {
   folder: string;
   /** Private to this studio: the connection to Google. */
   data: string;
-  training: () => Pick<Training, "createLocal" | "addLocalImage" | "datasets">;
+  training: () => Pick<Training, "createLocal" | "addLocalImage" | "datasets"> & Partial<Pick<Training, "stateOf" | "trained">>;
   hasLora: (sha256: string) => boolean;
   google?: string;
+  quality?: Pick<Qualities, "of" | "best">;
   /** How long to wait before each try. */
   wait?: readonly number[];
 }
@@ -84,14 +86,26 @@ export class Photos {
     const items = this.options.db.prepare("SELECT album, sha256 FROM photo_items ORDER BY added_at, rowid").all() as { album: string; sha256: string }[];
     const inside = Map.groupBy(items, ({ album }) => album);
     const thumbs = new Set(existsSync(this.at("Thumbnails")) ? readdirSync(this.at("Thumbnails")).map((name) => name.split(".")[0]) : []);
-    const own = new Set((this.options.db.prepare("SELECT id FROM photo_datasets").all() as { id: string }[]).map(({ id }) => id));
+    const made = this.options.db.prepare("SELECT id, album FROM photo_datasets").all() as { id: string; album: string | null }[];
+    const own = new Set(made.map(({ id }) => id));
+    const training = this.options.training();
+    const datasets = own.size === 0 ? [] : training.datasets().filter(({ id }) => own.has(id));
+    const taught = new Set((training.trained?.() ?? []).map(({ sha256 }) => sha256));
+    const statusOf = (row: AlbumRow, count: number): AlbumStatus => {
+      const mine = datasets.filter(({ id }) => made.some((each) => each.id === id && each.album === row.id));
+      if (mine.some(({ id }) => training.stateOf?.(id) === "training")) return "training";
+      if (row.lora) return taught.has(row.lora) ? "trained" : "ready";
+      if (mine.some(({ id }) => training.stateOf?.(id) === "trained")) return "trained";
+      return mine.length > 0 ? "dataset" : count === 0 ? "import" : "association";
+    };
     const albums = this.albums().map((row): PhotoAlbum => {
       const list = (inside.get(row.id) ?? []).map(({ sha256 }) => sha256);
-      const cover = row.cover_image ?? (row.cover_file ? null : (list[0] ?? null));
+      const cover = row.cover_image ?? this.options.quality?.best(list) ?? (row.cover_file ? null : (list[0] ?? null));
       return {
         id: row.id, url: row.url, name: row.name ?? row.title ?? "Google Photos link", title: row.title, description: row.description, state: row.state, checkedAt: row.checked_at, addedAt: row.added_at, favorite: row.favorite === 1, lora: row.lora,
         cover: cover ? `/api/photos/file?image=${cover}${thumbs.has(cover) ? "&small=1" : ""}` : row.cover_file ? `/api/photos/file?cover=${row.id}&v=${row.checked_at}` : null,
         ownCover: row.cover_image !== null,
+        status: statusOf(row, list.length),
         images: list,
       };
     });
@@ -99,14 +113,24 @@ export class Photos {
       folder: this.options.folder,
       problem: this.problem(),
       albums,
-      images: images.map(({ sha256, name, width, height, size, added_at, favorite, reference, origin }): PhotoImage => ({ sha256, name, width, height, size, addedAt: added_at, favorite: favorite === 1, reference: reference === 1, origin, thumbnail: thumbs.has(sha256) })),
-      datasets: own.size === 0 ? [] : this.options.training().datasets().filter(({ id }) => own.has(id)),
+      images: images.map(({ sha256, name, width, height, size, added_at, favorite, reference, origin }): PhotoImage => ({ sha256, name, width, height, size, addedAt: added_at, favorite: favorite === 1, reference: reference === 1, origin, thumbnail: thumbs.has(sha256), quality: this.judged(sha256) })),
+      datasets,
       google: { ...this.google.view(), picking: this.picking && { url: this.picking.url, album: this.picking.album } },
       task: this.task && { label: this.task.label, done: this.task.done, total: this.task.total },
       result: this.result,
       problems: this.problems,
       bytes: images.reduce((sum, { size }) => sum + size, 0),
     };
+  }
+
+  private judged(sha256: string): PhotoImage["quality"] {
+    const found = this.options.quality?.of(sha256);
+    return found ? { score: found.score, notes: found.notes, print: found.print } : null;
+  }
+
+  /** Every picture here with its file. */
+  files(): { sha256: string; file: string }[] {
+    return this.problem() ? [] : this.images().map((image) => ({ sha256: image.sha256, file: this.original(image) }));
   }
 
   /** The album of each LoRA, for the LoRA lists. */
@@ -383,13 +407,23 @@ export class Photos {
     this.keep();
   }
 
+  /** The picture that stands for an album. */
+  coverOf(album: unknown): string {
+    const row = this.album(album);
+    const list = (this.options.db.prepare("SELECT sha256 FROM photo_items WHERE album = ? ORDER BY added_at, rowid").all(row.id) as { sha256: string }[]).map(({ sha256 }) => sha256);
+    const image = row.cover_image ?? this.options.quality?.best(list) ?? (row.cover_file ? null : list[0]);
+    if (image) return this.pathOf(image);
+    if (!row.cover_file) throw new PhotoError("This album has no picture yet.");
+    return this.at("Thumbnails", path.basename(row.cover_file));
+  }
+
   pathOf(image: unknown) {
     const row = this.image(image);
     return this.original(row);
   }
 
   /** Copies pictures into a training dataset, which the user then reviews. Nothing is trained. */
-  dataset({ images, dataset, name, subject, rights, personal }: Record<string, unknown>): string {
+  dataset({ images, dataset, name, subject, rights, personal, album }: Record<string, unknown>): string {
     const chosen = this.chosen(images);
     this.mustWork();
     if (rights !== true) throw new PhotoError("Confirm first that you may use these pictures.");
@@ -401,7 +435,7 @@ export class Photos {
       training.addLocalImage(id, readFileSync(this.original(image)));
       this.second(["Datasets", id], image, true);
     }
-    this.options.db.prepare("INSERT OR IGNORE INTO photo_datasets (id, added_at) VALUES (?, ?)").run(id, Date.now());
+    this.options.db.prepare("INSERT OR IGNORE INTO photo_datasets (id, added_at, album) VALUES (?, ?, ?)").run(id, Date.now(), typeof album === "string" ? this.album(album).id : null);
     this.keep();
     return id;
   }
