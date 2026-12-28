@@ -338,6 +338,18 @@ esac`,
     expect(existsSync(path.join(root, "hacked"))).toBe(false);
   });
 
+  it("goes on saying that it reads files while a second folder waits for the first", async () => {
+    const scanned = (name: string) => ({ path: fakeLora(path.join(root, `${name}.safetensors`), name), size: 1, family: "sdxl", kind: "LoRA" }) as const;
+    const [one, two] = [scanned("one"), scanned("two")];
+    const first = loras.update([one]);
+    const both = loras.update([one, two]);
+    await first;
+    expect(loras.checking).toBeGreaterThan(0);
+    await both;
+    expect(loras.checking).toBe(0);
+    expect(loras.list().map(({ name }) => name)).toEqual(["one", "two"]);
+  });
+
   it("makes one image at a time, and keeps the queue moving after a cancel", async () => {
     await create(1, "slow");
     await create(2, "quick");

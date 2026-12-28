@@ -36,6 +36,8 @@ export class LoraLibrary {
   private readonly file: string;
   private entries: Entry[];
   private pending = 0;
+  /** Counts the scans, so that one that ends doesn't hide that another is still at work. */
+  private scans = 0;
   private work: Promise<void> = Promise.resolve();
 
   constructor(
@@ -91,6 +93,7 @@ export class LoraLibrary {
 
   /** Takes over what a scan found. Reading the files happens in the background, once per file. */
   update(scanned: ScannedLora[]) {
+    const scan = ++this.scans;
     this.pending = scanned.filter(({ path: file }) => !this.hashes.known(file)).length;
     const next = this.work.then(async () => {
       const queue = [...scanned];
@@ -104,7 +107,7 @@ export class LoraLibrary {
             } catch {
               // It went away.
             }
-            if (fresh) this.pending = Math.max(0, this.pending - 1);
+            if (fresh && scan === this.scans) this.pending = Math.max(0, this.pending - 1);
           }
         }),
       );
@@ -114,7 +117,7 @@ export class LoraLibrary {
       const paths = new Set(kept.map((entry) => entry.path));
       read.sort((a, b) => (a.path < b.path ? -1 : 1)); // so the same copy is shown every time
       this.write([...kept, ...read.filter((entry) => !paths.has(entry.path))]);
-      this.pending = 0;
+      if (scan === this.scans) this.pending = 0;
     });
     this.work = next.catch(() => undefined);
     return next;

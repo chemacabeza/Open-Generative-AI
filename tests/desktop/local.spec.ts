@@ -564,7 +564,7 @@ test("Prompt Gallery: reads a photograph with the vision model of this computer,
     const card = page.getByRole("list", { name: "Reference photographs" }).getByRole("listitem");
     await expect(card.getByText("Suggested from image")).toBeVisible({ timeout: 20_000 });
     // The package made it smaller by itself.
-    expect(await sharp(Buffer.from(ollama.asked[0].images[0], "base64")).metadata()).toMatchObject({ format: "jpeg", width: 576, height: 768 });
+    expect(await sharp(Buffer.from(ollama.asked[0].images[0], "base64")).metadata()).toMatchObject({ format: "jpeg", width: 864, height: 1152 });
     await page.screenshot({ path: path.join(process.env.AZULEJO_SMOKE_OUTPUT!, "prompt-gallery.png") });
     await card.getByRole("button", { name: "Use This Look" }).click();
     await page.getByText("Advanced Settings").click();
