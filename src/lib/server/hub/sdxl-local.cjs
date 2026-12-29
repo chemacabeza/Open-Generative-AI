@@ -11,7 +11,8 @@ const SDXL = Object.freeze({
   bytes: 6938078334,
   sha256: '31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b'
 });
-const suggestedFolder = '/media/Shared/Azulejo-Studio/Models';
+const suggestedFolder = process.platform === 'darwin'
+  ? path.join(require('node:os').homedir(), 'Azulejo-Studio', 'Models') : '/media/Shared/Azulejo-Studio/Models';
 const PART = '.' + SDXL.file + '.' + SDXL.sha256.slice(0,12) + '.part';
 const active = new Set();
 

@@ -5,6 +5,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { importLibrary, ImportError, undoInterruptedImport } from "./library";
+import { DEMO_ONLY } from "../src/lib/server/platform";
+import { backUp, migrate, type MigrationResult } from "./migrate";
 import type { Settings } from "./profile";
 import type { Service } from "./serviceKey";
 
@@ -13,6 +15,9 @@ export type BackendRequest =
   | { type: "import"; from: string; dataDir: string }
   | { type: "check-key"; service: Service; key: string }
   | { type: "use-key"; service: Service; key: string }
+  | { type: "migrate"; from: string; storage: string; dataDir: string }
+  | { type: "back-up"; dataDir: string; folder: string }
+  | { type: "execution"; demo: boolean }
   | { type: "stop" };
 
 export type BackendReply =
@@ -20,12 +25,15 @@ export type BackendReply =
   | { type: "checked"; problem: string | null }
   | { type: "updated" }
   | { type: "imported"; entries: number; images: number }
+  | { type: "migrated"; result: MigrationResult }
+  | { type: "progress"; done: number; total: number; name: string }
+  | { type: "backed-up"; folder: string }
   | { type: "failed"; message: string };
 
 const reply = (message: BackendReply) => process.parentPort.postMessage(message);
 
 process.parentPort.on("message", ({ data }: { data: BackendRequest }) => {
-  const work = data.type === "serve" ? serve(data) : data.type === "import" ? runImport(data) : data.type === "use-key" ? useKey(data) : data.type === "check-key" ? checkKey(data) : stop();
+  const work = data.type === "serve" ? serve(data) : data.type === "import" ? runImport(data) : data.type === "use-key" ? useKey(data) : data.type === "check-key" ? checkKey(data) : data.type === "migrate" ? runMigration(data) : data.type === "back-up" ? runBackUp(data) : data.type === "execution" ? useExecution(data) : stop();
   work.catch((error: unknown) => {
     console.error("[azulejo] backend failed:", error instanceof Error ? error.message : "unknown error");
     process.exit(1);
@@ -61,6 +69,38 @@ async function runImport({ from, dataDir }: Extract<BackendRequest, { type: "imp
     if (!(error instanceof ImportError)) console.error("[azulejo] import failed:", error instanceof Error ? error.message : "unknown error");
     reply({ type: "failed", message: error instanceof ImportError ? error.message : "The library couldn't be read or copied. Nothing was imported." });
   }
+}
+
+async function runMigration({ from, storage, dataDir }: Extract<BackendRequest, { type: "migrate" }>) {
+  try {
+    let told = 0;
+    undoInterruptedImport(dataDir);
+    const result = await migrate(from, storage, dataDir, (done, total, name) => {
+      if (Date.now() - told < 250) return;
+      told = Date.now();
+      reply({ type: "progress", done, total, name });
+    });
+    reply({ type: "migrated", result });
+  } catch (error) {
+    if (!(error instanceof ImportError)) console.error("[azulejo] migration failed:", error instanceof Error ? error.message : "unknown error");
+    reply({ type: "failed", message: error instanceof ImportError ? error.message : "The migration stopped. What was copied is kept. Check the drive and its free space, then repeat it." });
+  }
+}
+
+async function runBackUp({ dataDir, folder }: Extract<BackendRequest, { type: "back-up" }>) {
+  try {
+    reply({ type: "backed-up", folder: await backUp(dataDir, folder) });
+  } catch (error) {
+    console.error("[azulejo] backup failed:", error instanceof Error ? error.message : "unknown error");
+    reply({ type: "failed", message: "The backup couldn't be written. Check the drive and its free space." });
+  }
+}
+
+async function useExecution({ demo }: Extract<BackendRequest, { type: "execution" }>) {
+  process.env.AZULEJO_EXECUTION = demo ? "demo" : "local";
+  const engine = (globalThis as { __azulejo?: { local: { engine: { off: string | null } } | null } }).__azulejo?.local?.engine;
+  if (engine) engine.off = demo ? DEMO_ONLY : null;
+  reply({ type: "updated" });
 }
 
 interface Keys {

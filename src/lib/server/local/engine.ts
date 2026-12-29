@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, type ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -7,11 +7,13 @@ import engineInfo from "../../../../desktop/engine.json";
 import type { Provenance } from "../../jobs";
 import { PRESETS, sizesFor } from "../../models";
 import { inspectImage } from "../image";
+import { spawnBound } from "../platform";
 import { SubmitRejected, type CheckResult, type ImageProvider } from "../providers/types";
 import { ModelError } from "./checkpoint";
 import type { FileHashes } from "./hashes";
 import type { Uploads } from "../uploads";
 import type { LoraLibrary } from "./loras";
+import { macOptions, macProfile, macSize, type MacProfile } from "./mac";
 import { BODY_CHANGE, bodyChange, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, isClose, JOIN_CHANGE, maskFile, maskOf, putBack, SCENES, type Box } from "./people";
 import type { Entry, ModelRegistry } from "./registry";
 
@@ -89,6 +91,8 @@ export class LocalEngine implements ImageProvider {
     private readonly hashes: FileHashes,
     private readonly loras: Pick<LoraLibrary, "resolve">,
     private readonly uploads?: Pick<Uploads, "find">,
+    /** Only on a Mac: how to stay within the memory that everything shares there. */
+    readonly mac: MacProfile | null = process.platform === "darwin" ? macProfile() : null,
   ) {
     this.work = path.join(registry.folder, ".work");
     rmSync(this.work, { recursive: true, force: true }); // left by a crash
@@ -101,7 +105,7 @@ export class LocalEngine implements ImageProvider {
         stdout.split("\n").flatMap((line) => {
           const [, id, name] = /^([A-Za-z]+\d*)\t(.+)$/.exec(line) ?? [];
           // llvmpipe is a graphics card emulated on the CPU: slower than using the CPU itself.
-          return id && !/llvmpipe/i.test(name) ? [{ id, name }] : [];
+          return id && id !== "BLAS" && !/llvmpipe/i.test(name) ? [{ id, name }] : [];
         }),
       )
       .catch(() => [])
@@ -116,6 +120,7 @@ export class LocalEngine implements ImageProvider {
 
   async submit(_requestId: string, input: Parameters<ImageProvider["submit"]>[1]) {
     const { settings } = input;
+    if (this.off) throw new SubmitRejected(this.off);
     if (!settings) throw new SubmitRejected("The settings for this image are missing.");
     if (LORA_TAG.test(input.prompt)) throw new SubmitRejected(LORA_TAG_PROBLEM);
     let model;
@@ -127,9 +132,14 @@ export class LocalEngine implements ImageProvider {
       throw new SubmitRejected(error instanceof ModelError ? error.message : "The model can't be read.");
     }
     const variant = model.variant ?? "standard";
-    const size = sizesFor(model.family, variant)[input.aspectRatio];
-    if (!size) throw new SubmitRejected("That model doesn't support this aspect ratio.");
     const { edit } = settings;
+    // A picture that is changed arrives in the full size already.
+    const mac = this.mac;
+    const fit = (size: readonly [number, number]) => (mac && !edit ? macSize(mac, model.family, size) : size);
+    const chosen = sizesFor(model.family, variant)[input.aspectRatio];
+    if (!chosen) throw new SubmitRejected("That model doesn't support this aspect ratio.");
+    const size = fit(chosen);
+    if (mac && model.size > mac.largest) throw new SubmitRejected(`This model has ${gigabytes(model.size)} GB, which is too much for this Mac's memory. Choose a smaller one, such as an SDXL or Stable Diffusion 1.5 model, or make the picture on your remote computer.`);
     const picture = edit && this.uploads?.find(edit.image);
     const mask = edit?.mask ? this.uploads?.find(edit.mask) : null;
     if (edit && (!picture || (edit.mask && !mask))) throw new SubmitRejected("The picture to change isn't here anymore. Choose it again.");
@@ -142,6 +152,7 @@ export class LocalEngine implements ImageProvider {
     // A list of arguments, never a shell command, so nothing in a prompt can be run.
     const args = ({ prompt, loras, size, steps, seed, from }: Pass) => [
       "--backend", device.id,
+      ...(mac ? macOptions(mac, model.family, device.id) : []),
       ...weights(model),
       ...(loras.length > 0 ? ["--lora-model-dir", path.join(this.work, id, "loras")] : []),
       "-p", prompt + loras.map(({ strength }, index) => `<lora:${alias(index)}:${Number(strength.toFixed(3))}>`).join(""),
@@ -181,7 +192,7 @@ export class LocalEngine implements ImageProvider {
       ...(alone ? (["face"] as const) : (["body", "join", "face"] as const)).flatMap((what) => what === "join" ? (people.length > 0 ? [{ prompt: input.prompt, loras: shared, size, steps: settings.steps, seed: (seed + 99) % 4294967296, from: null, person: { at: 0, name: "", what } }] : []) : people.map((person, at): Pass => ({
         prompt: what === "face" ? person.face : person.prompt,
         loras: adapters.filter(({ sha256 }) => sha256 === person.lora || person.extras.includes(sha256) || shared.some((each) => each.sha256 === sha256)),
-        size: what === "face" ? sizes["1:1"] : sizes["2:3"], wide: sizes["1:1"],
+        size: fit(what === "face" ? sizes["1:1"] : sizes["2:3"]), wide: fit(sizes["1:1"]),
         steps: settings.steps, seed: (seed + 1 + at) % 4294967296, from: null, person: { at, name: person.name, what },
       }))),
     ];
@@ -228,6 +239,9 @@ export class LocalEngine implements ImageProvider {
     const sha256 = await Promise.race([this.hashes.of(model).catch(() => null), late]);
     return { ...provenance, sha256, backend, ...(provenance.loras && { loras: provenance.loras.map((each) => ({ ...each, tensors: used.applied.get(each.file) ?? null })) }) };
   }
+
+  /** Why no model may run at all, or null. */
+  off: string | null = null;
 
   /** Images wait while this is true, because something else needs the graphics card. */
   hold: () => boolean = () => false;
@@ -370,8 +384,7 @@ export class LocalEngine implements ImageProvider {
     rmSync(path.join(work, "output.png"), { force: true });
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     pass.loras.forEach(({ file }, index) => symlinkSync(file, path.join(folder, `${alias(index)}.safetensors`)));
-    // setpriv makes Linux end the engine with this process, even if this process crashes.
-    const child = spawn("/usr/bin/setpriv", ["--pdeathsig", "KILL", "--", path.join(this.folder, "sd-cli"), ...run.args(pass)], {
+    const child = spawnBound("KILL", path.join(this.folder, "sd-cli"), run.args(pass), {
       cwd: work,
       env: environment(),
       stdio: ["ignore", "pipe", "pipe"],
@@ -391,8 +404,8 @@ export class LocalEngine implements ImageProvider {
       const step = [...chunk.toString().matchAll(/(\d+)\/(\d+) -\s+[\d.]+(?:it\/s|s\/it)/g)].at(-1);
       if (step && run.result.state === "processing") run.result = { state: "processing", message: say(Number(step[1]), Number(step[2])) };
     };
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
+    child.stdout!.on("data", read);
+    child.stderr!.on("data", read);
 
     return new Promise((resolve) => {
       const finish = (code: number | null, signal: NodeJS.Signals | null) => {
@@ -446,14 +459,14 @@ function conclude(file: string, size: readonly [number, number], log: string, co
 }
 
 function explain(log: string, signal: NodeJS.Signals | null) {
-  if (signal === "SIGKILL" || /out of memory|failed to allocate|OutOf(Device|Host)Memory|bad_alloc|memory precheck|workspace allocation/i.test(log)) {
+  if (signal === "SIGKILL" || /out of memory|failed to allocate|OutOf(Device|Host)Memory|bad_alloc|kIOGPUCommandBufferCallbackErrorOutOfMemory|memory precheck|workspace allocation/i.test(log)) {
     return "There wasn't enough memory for this image. Close other programs, choose a smaller model, or change the device in Settings.";
   }
   if (/LoRA '.*' has no matching model weights/.test(log)) return "A LoRA doesn't fit this model. Remove it, or choose another model.";
   if (/cannot read model family|unknown format|unsupported model/i.test(log)) {
     return "The engine can't use this model file. Choose a complete Stable Diffusion 1.x or SDXL checkpoint.";
   }
-  if (/vulkan|device lost/i.test(log.split(/[\r\n]+/).filter((line) => line.startsWith("[E]")).join("\n"))) {
+  if (/vulkan|device lost|ggml_metal/i.test(log.split(/[\r\n]+/).filter((line) => line.startsWith("[E]")).join("\n"))) {
     return "The graphics card stopped working on this image. Try again, or choose the processor in Settings.";
   }
   return "The local engine stopped with an error. Details are in the log.";

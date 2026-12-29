@@ -38,7 +38,7 @@ export function Installed({ local, model: chosen, change, busy, onUse, onTab, on
           Add a folder…
         </button>
       </div>
-      <PathForm label="Or type a folder’s path" hint="/media/drive/models" action="Add folder" busy={busy} onSubmit={(path) => void change("/api/local/folders", "POST", { path })} />
+      <PathForm label="Or type a folder’s path" hint="/full/path/to/models" action="Add folder" busy={busy} onSubmit={(path) => void change("/api/local/folders", "POST", { path })} />
 
       <section aria-label="Checkpoints" className="mt-7">
         <h3 className="font-display text-lg font-semibold">Checkpoints</h3>

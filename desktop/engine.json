@@ -5,5 +5,14 @@
   "x64": {
     "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1307-0a45f1e/sd-master-0a45f1e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
     "sha256": "1ad5020b26750e9002e33926f6bcf2f9b94e9c5c3c0e83c04da697ddec0c31e8"
+  },
+  "darwin-arm64": {
+    "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1307-0a45f1e/sd-master-0a45f1e-bin-Darwin-macOS-26.7.3-arm64.zip",
+    "sha256": "01c76ce533a1b1071a6e9c790de6a48f0cbdf254b19f039948e4b94caa6b3b11",
+    "macos": "26.0"
+  },
+  "source": {
+    "repository": "https://github.com/leejet/stable-diffusion.cpp",
+    "ggml": "26f3353cd91d165d3668419079b8e79e33454747"
   }
 }

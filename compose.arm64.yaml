@@ -1,0 +1,26 @@
+# Azulejo Studio's web version in Docker on ARM64, without Metal. ./run.sh docker starts it on a Mac.
+name: azulejo-studio-arm64
+services:
+  studio:
+    build: { context: ., dockerfile: Dockerfile.arm64 }
+    platform: linux/arm64
+    image: azulejo-studio:arm64
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 1024
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    ports: ["127.0.0.1:4311:4311"] # this computer only
+    environment: { AZULEJO_VISION: "off" }
+    volumes:
+      - { type: bind, source: "${AZULEJO_STORAGE:?}/Models", target: /storage/Models, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:?}/LoRAs", target: /storage/LoRAs, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:?}/Training", target: /storage/Training, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:?}/Google-Photos", target: /storage/Google-Photos, bind: { create_host_path: false } }
+      # A library of its own: the Mac app's database must not be open in two places.
+      - { type: bind, source: "${AZULEJO_STORAGE:?}/Docker/data", target: /data, bind: { create_host_path: false } }
+      - { type: bind, source: "${AZULEJO_STORAGE:?}/Docker/cache", target: /cache, bind: { create_host_path: false } }
+    healthcheck: { test: ["CMD", "/app/docker/healthcheck.sh"], interval: 10s, timeout: 8s, start_period: 60s, retries: 3 }
+    stop_grace_period: 100s
+    restart: "no"

@@ -18,7 +18,8 @@
     "desktop:build": "node scripts/desktop-build.mjs",
     "desktop:dev": "npm run desktop:build && node scripts/desktop-dev.mjs",
     "desktop:deb": "node scripts/desktop-build.mjs --deb",
-    "desktop:smoke": "node scripts/desktop-smoke.mjs"
+    "desktop:smoke": "node scripts/desktop-smoke.mjs",
+    "desktop:mac": "node scripts/desktop-build.mjs --mac"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^6.0.0",

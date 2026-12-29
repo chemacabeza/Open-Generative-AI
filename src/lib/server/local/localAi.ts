@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { accessSync, constants, createReadStream, existsSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, totalmem } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { sizesFor } from "../../models";
@@ -19,6 +19,7 @@ import { inspectAdapter, isAdapter } from "./adapter";
 import { inspectFile, ModelError, readHeader } from "./checkpoint";
 import { isDisconnected, isLoraFolder, nearest, onRoot, realFolder } from "./drives";
 import { readGpu } from "./gpu";
+import { outOfMemory } from "./mac";
 import { LocalEngine, LORA_TAG, LORA_TAG_PROBLEM } from "./engine";
 import { FileHashes } from "./hashes";
 import { LoraPreferences } from "./loraPrefs";
@@ -101,6 +102,8 @@ export class LocalAi {
     this.loras = new LoraLibrary(this.registry.folder, this.hashes);
     this.engine = new LocalEngine(engineFolder, this.registry, this.hashes, this.loras, uploads);
     this.engine.memory = async (device) => {
+      // A Mac shares its memory, so a full one is normal. Pictures only wait when macOS says that none is left.
+      if (this.engine.mac) return (await outOfMemory()) ? { free: 0, total: totalmem() } : null;
       const gpu = await readGpu();
       return gpu?.name === device ? { free: (gpu.totalMb - gpu.usedMb) * 1024 ** 2, total: gpu.totalMb * 1024 ** 2 } : null;
     };
@@ -151,6 +154,8 @@ export class LocalAi {
       hubToken: this.hub.hasToken,
       devices: await this.engine.listDevices(),
       device: this.registry.device,
+      demo: this.engine.off !== null,
+      memoryProfile: this.engine.mac?.label ?? null,
       automatic: (await this.engine.automaticDevice()).name,
     };
   }

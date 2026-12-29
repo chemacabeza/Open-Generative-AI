@@ -267,6 +267,10 @@ export interface LocalState {
   device: string;
   /** The device that "auto" stands for. */
   automatic: string;
+  /** How pictures fit in a Mac's shared memory. Null on other computers. */
+  memoryProfile: string | null;
+  /** True in Demo Mode, where no model may run. */
+  demo: boolean;
 }
 
 export interface Folder {

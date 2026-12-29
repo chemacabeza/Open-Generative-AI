@@ -183,7 +183,7 @@ function createFolder(folder: string) {
 
 /** Checks a folder the user typed or picked, and answers with its real path. One for writing is created if needed. */
 export function checkFolder(chosen: unknown, home: string, write = false) {
-  if (typeof chosen !== "string" || !chosen.trim()) throw new ModelError("Type the folder's full path, such as /media/drive/models.");
+  if (typeof chosen !== "string" || !chosen.trim()) throw new ModelError("Type the folder's full path, starting with /.");
   const typed = path.normalize(chosen.trim().replace(/^~(?=\/|$)/, home));
   if (!path.isAbsolute(typed)) throw new ModelError("Type the folder's full path, starting with /.");
   try {

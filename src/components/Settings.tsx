@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { LocalState } from "@/lib/models";
+import { Execution } from "./Execution";
 
 interface Props {
+  inBrowser: boolean;
   local: LocalState | null;
   liveSetup: string | null;
   onLocal: (state: LocalState) => void;
@@ -15,7 +17,7 @@ function applyTheme(theme: "system" | "light" | "dark") {
   document.cookie = `azulejo-theme=${theme}; path=/; max-age=${theme === "system" ? 0 : 31536000}; samesite=lax`;
 }
 
-export function Settings({ local, liveSetup, onLocal, onLibrary, onClose }: Props) {
+export function Settings({ inBrowser, local, liveSetup, onLocal, onLibrary, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme ?? "system"); // only ever opened in the browser
@@ -83,6 +85,8 @@ export function Settings({ local, liveSetup, onLocal, onLibrary, onClose }: Prop
         </div>
       </fieldset>
 
+      {!inBrowser && <Execution />}
+
       {local && (
         <section aria-labelledby="local-models" className="mt-6">
           <h3 id="local-models" className="font-display text-lg font-semibold">
@@ -112,6 +116,7 @@ export function Settings({ local, liveSetup, onLocal, onLibrary, onClose }: Prop
                 </option>
               ))}
             </select>
+            {local.memoryProfile && <p className="mt-2 text-sm text-soft">Memory: {local.memoryProfile}. This is set from the memory of this Mac.</p>}
           </div>
 
         </section>

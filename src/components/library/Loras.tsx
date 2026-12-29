@@ -280,7 +280,7 @@ export function Loras({ local, model, loras, catalog, mix: edited, onMix, onAppl
       <div className="mt-2 flex flex-wrap items-start justify-between gap-x-6 gap-y-1 text-sm">
         <details>
           <summary className="w-fit cursor-pointer text-cobalt">Type a folder’s path</summary>
-          <PathForm label="LoRA folder" hint="/media/drive/LoRAs" action="Add folder" busy={busy} onSubmit={(path) => void addFolder("/api/local/folders", path)} />
+          <PathForm label="LoRA folder" hint="/full/path/to/LoRAs" action="Add folder" busy={busy} onSubmit={(path) => void addFolder("/api/local/folders", path)} />
         </details>
         <p className="text-soft">
           Shortcuts: <kbd>Ctrl+K</kbd> search, <kbd>F5</kbd> refresh, <kbd>Ctrl+S</kbd> save the mix. Changes in the folders show up by themselves.

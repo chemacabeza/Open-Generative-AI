@@ -1,4 +1,5 @@
-import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { nameFile } from "../platform";
 import path from "node:path";
 import type { InstallItem, LocalLora } from "../../models";
 import { type Shelf, coverUrl, type PreviewState } from "../../previews";
@@ -398,7 +399,7 @@ function placeFor(part: string, folder: string, stem: string) {
   for (let count = 1; ; count++) {
     const target = path.join(folder, `${stem}${count > 1 ? ` (${count})` : ""}.safetensors`);
     try {
-      linkSync(part, target);
+      nameFile(part, target);
       return target;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST" || count > 99) throw error;

@@ -47,7 +47,7 @@ export function TrainingStudio({ start, inBrowser, creator, onUse }: { /** A dat
   return (
     <>
       {heading}
-      <p className="mt-1 text-soft">Teaches SDXL one subject from your own pictures, on this computer. {state.gpu ? `${state.gpu.name} found.` : "No NVIDIA card was found, so training can’t start."}</p>
+      <p className="mt-1 text-soft">Teaches SDXL one subject from your own pictures, on this computer. {state.gpu ? `${state.gpu.name} found.` : state.mac ? "Training needs an NVIDIA card, which a Mac doesn’t have. Your datasets can be seen here. To train, use Remote Mode in Settings." : "No NVIDIA card was found, so training can’t start."}</p>
       {[state.problem, problem].filter(Boolean).map((each) => <p key={each} role="alert" className="mt-4 rounded-tile border border-clay bg-clay-wash px-4 py-3">{each}</p>)}
       {state.problems.length > 0 && (
         <div role="alert" className="mt-4 rounded-tile border border-clay bg-clay-wash px-4 py-3">
@@ -188,9 +188,9 @@ function Configuration({ state, act }: { state: TrainingState; act: Act }) {
     <div className="grid gap-6">
       <section>
         <h3 className="font-display text-xl font-semibold">Trainer</h3>
-        <p className="mt-1">{engine.state === "ready" || engine.state === "off" ? "Kohya’s sd-scripts 0.13.1 is installed on the training drive, with its own Python." : engine.state === "installing" ? `Installing. ${engine.message}` : "The trainer isn’t installed. It needs about 12 GB on the training drive, and nothing else on this computer changes."}</p>
+        <p className="mt-1">{state.mac ? (engine.state === "ready" ? "The face finder is installed. High Quality in the LoRA Mixer uses it. Training itself needs an NVIDIA card." : engine.state === "installing" ? `Installing. ${engine.message}` : "The face finder isn’t installed. High Quality in the LoRA Mixer needs it to repaint faces. It downloads about 200 MB into the training folder.") : engine.state === "ready" || engine.state === "off" ? "Kohya’s sd-scripts 0.13.1 is installed on the training drive, with its own Python." : engine.state === "installing" ? `Installing. ${engine.message}` : "The trainer isn’t installed. It needs about 12 GB on the training drive, and nothing else on this computer changes."}</p>
         {(engine.state === "missing" || engine.state === "off") && engine.message && <p className="mt-1 text-clay">{engine.message}</p>}
-        {engine.state === "missing" && <button type="button" className="btn btn-main mt-2" disabled={state.free < 25e9} onClick={() => void act("install")}>Install the trainer</button>}
+        {engine.state === "missing" && <button type="button" className="btn btn-main mt-2" disabled={state.free < (state.mac ? 2e9 : 25e9)} onClick={() => void act("install")}>{state.mac ? "Install the face finder" : "Install the trainer"}</button>}
         <p className="mt-2 text-sm break-all text-soft">Base model: {base.path}{base.ready ? "" : ", which isn’t there"}. {fileSize(state.free)} free.</p>
       </section>
       {dataset ? (

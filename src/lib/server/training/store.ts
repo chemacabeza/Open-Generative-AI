@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { nameFile } from "../platform";
 import { DEFAULT_CONFIG, type Dataset, type DatasetSummary, type TrainingConfig, type TrainingImage, type TrainingJob } from "../../training";
 import { KnownError } from "../errors";
 
@@ -88,7 +89,7 @@ export class TrainingStore {
     const temp = this.at(id, "original", `.${randomUUID()}.part`);
     writeFileSync(temp, bytes, { flag: "wx", flush: true });
     try {
-      linkSync(temp, this.at(id, "original", name)); // fails if the name is taken
+      nameFile(temp, this.at(id, "original", name)); // fails if the name is taken
     } finally {
       rmSync(temp, { force: true });
     }

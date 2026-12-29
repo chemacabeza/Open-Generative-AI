@@ -2,6 +2,8 @@
 # Azulejo Studio in Docker: ./run.sh starts everything. ./run.sh help lists the rest.
 set -Eeuo pipefail
 
+if [[ "$(uname -s)" == Darwin ]]; then exec /bin/bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/scripts/macos/run.sh" "$@"; fi
+
 ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
 readonly ROOT SERVICE=studio CONTAINER=azulejo-studio-app TRAINER=azulejo-studio-trainer IMAGE=azulejo-studio:local PREVIEW=azulejo-studio-preview PREVIEW_PORT=4312
 readonly MIN_BUILD_GB=8 MIN_DATA_GB=5 HEALTH_SECONDS=180

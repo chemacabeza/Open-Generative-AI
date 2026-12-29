@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { openDb, SCHEMA_VERSION } from "../src/lib/server/db";
 import { inspectMedia } from "../src/lib/server/media";
@@ -69,13 +69,21 @@ export function undoInterruptedImport(target: string) {
   const parent = path.dirname(target);
   if (!existsSync(parent)) return;
   if (existsSync(path.join(target, MARKER))) {
-    for (const folder of FOLDERS) rmSync(path.join(target, folder), { recursive: true, force: true });
+    for (const folder of FOLDERS) empty(path.join(target, folder));
     removeDatabase(target);
     rmSync(path.join(target, MARKER));
   }
   for (const name of readdirSync(parent)) {
     if (name.startsWith(stagingPrefix(target))) rmSync(path.join(parent, name), { recursive: true, force: true });
   }
+}
+
+/** On a Mac the pictures are behind a link, which has to stay. */
+const isLink = (folder: string) => lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+
+function empty(folder: string) {
+  if (!isLink(folder)) return rmSync(folder, { recursive: true, force: true });
+  if (existsSync(folder)) for (const name of readdirSync(folder)) rmSync(path.join(folder, name), { recursive: true, force: true });
 }
 
 function removeDatabase(target: string) {
@@ -193,11 +201,14 @@ function readImage(folder: string, name: string) {
 }
 
 function moveIn(target: string, staging: string) {
-  for (const name of FOLDERS) if (existsSync(path.join(target, name))) rmdirSync(path.join(target, name)); // fails unless empty
+  for (const name of FOLDERS) if (existsSync(path.join(target, name)) && !isLink(path.join(target, name))) rmdirSync(path.join(target, name)); // fails unless empty
   assertEmpty(target);
   writeFileSync(path.join(target, MARKER), "", { flush: true });
   removeDatabase(target);
-  for (const name of FOLDERS) renameSync(path.join(staging, name), path.join(target, name));
+  for (const name of FOLDERS) {
+    if (isLink(path.join(target, name))) for (const file of readdirSync(path.join(staging, name))) copyFileSync(path.join(staging, name, file), path.join(target, name, file), constants.COPYFILE_EXCL);
+    else renameSync(path.join(staging, name), path.join(target, name));
+  }
   renameSync(path.join(staging, DB), path.join(target, DB));
   rmSync(path.join(target, MARKER));
 }

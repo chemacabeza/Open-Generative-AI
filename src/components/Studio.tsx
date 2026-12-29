@@ -84,7 +84,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
   const pictures = usePreviews(local !== null);
   // Never opens on MuAPI Cloud, so credits are only used after choosing it.
   const [input, setInput] = useState(() => {
-    const ready = initialLocal && firstChoice(initialLocal);
+    const ready = initialLocal && !initialLocal.demo && firstChoice(initialLocal);
     return ready ? localInput(ready) : DEFAULT_INPUT;
   });
   const { section, id: routed } = useRoute(home);
@@ -574,6 +574,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
 
       {settingsOpen && (
         <Settings
+          inBrowser={inBrowser}
           local={local}
           liveSetup={liveSetup}
           onLocal={changeLocal}

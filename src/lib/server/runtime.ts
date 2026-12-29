@@ -8,6 +8,7 @@ import { SdxlWorker } from "./hub/sdxl";
 import { LocalAi } from "./local/localAi";
 import { createDemoProvider } from "./providers/demo";
 import { createMuapiProvider, readBalance } from "./providers/muapi";
+import { DEMO_ONLY, studioFolders } from "./platform";
 import { Presets } from "./presets";
 import { Photos } from "./photos/photos";
 import { Previews } from "./previews/previews";
@@ -21,12 +22,6 @@ import { readGpu } from "./local/gpu";
 import { Women } from "./women/women";
 
 const TICK_MS = 250;
-/** Where a scan looks for LoRAs until a folder is added. */
-const LORA_FOLDER = "/media/Shared/Azulejo-Studio/LoRAs";
-/** Suggested for checkpoints until a folder is chosen. */
-const MODEL_FOLDER = "/media/Shared/Azulejo-Studio/Models";
-const PHOTOS_FOLDER = "/media/Shared/Azulejo-Studio/Google-Photos";
-const TRAINING_FOLDER = "/media/Shared/Azulejo-Studio/LoRA-Training";
 
 interface Runtime {
   jobs: JobService;
@@ -59,11 +54,13 @@ export function getRuntime(): Runtime {
 
 function start(): Runtime {
   const dataDir = path.resolve(/* turbopackIgnore: true */ process.env.AZULEJO_DATA_DIR || "data");
+  const folders = studioFolders();
   const db = openDb(dataDir);
   const uploads = new Uploads(dataDir);
   const apiKey = process.env.MUAPI_API_KEY?.trim();
   const engine = process.env.AZULEJO_ENGINE_DIR;
-  const local: LocalAi | null = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, loraFolder: process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER, modelFolder: process.env.AZULEJO_MODEL_FOLDER || MODEL_FOLDER, uploads, creator: () => previews.creator, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
+  const local: LocalAi | null = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, loraFolder: folders.loras, modelFolder: folders.models, uploads, creator: () => previews.creator, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
+  if (local && process.env.AZULEJO_EXECUTION === "demo") local.engine.off = DEMO_ONLY;
   const jobs = new JobService({
     db,
     storage: new ImageStorage(dataDir),
@@ -76,11 +73,11 @@ function start(): Runtime {
   });
 
   const training = new Training({
-    folder: process.env.AZULEJO_TRAINING_FOLDER || TRAINING_FOLDER,
+    folder: folders.training,
     scripts: process.env.AZULEJO_TRAINING_SCRIPTS || path.join(/* turbopackIgnore: true */ process.cwd(), "training"),
     ...(process.env.AZULEJO_TRAINER_SOCKET && process.env.AZULEJO_TRAINER_CLIENT && { service: { socket: process.env.AZULEJO_TRAINER_SOCKET, client: process.env.AZULEJO_TRAINER_CLIENT } }),
-    loraFolder: process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER,
-    base: path.join(process.env.AZULEJO_MODEL_FOLDER || MODEL_FOLDER, "sd_xl_base_1.0.safetensors"),
+    loraFolder: folders.loras,
+    base: path.join(folders.models, "sd_xl_base_1.0.safetensors"),
     local,
     others: process.env.AZULEJO_TRAINED_FOLDER || undefined,
     civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
@@ -89,7 +86,7 @@ function start(): Runtime {
   const previews: Previews = new Previews({
     db,
     trained: () => training.trained(),
-    folder: path.join(process.env.AZULEJO_LORA_FOLDER || LORA_FOLDER, "Previews"),
+    folder: path.join(folders.loras, "Previews"),
     data: dataDir,
     loras: () => local?.loras.list() ?? [],
     civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
@@ -98,14 +95,14 @@ function start(): Runtime {
   });
   const qualities: Qualities = new Qualities({
     db,
-    folder: process.env.AZULEJO_TRAINING_FOLDER || TRAINING_FOLDER,
+    folder: folders.training,
     engine: training.engine,
     busy: () => training.busy() || !training.idle,
     pictures: () => [...previews.references().flatMap(({ sha256, file }) => (sha256 && file ? [{ sha256, file }] : [])), ...photos.files()],
   });
   const photos: Photos = new Photos({
     db,
-    folder: process.env.AZULEJO_PHOTOS_FOLDER || PHOTOS_FOLDER,
+    folder: folders.photos,
     data: dataDir,
     training: () => training,
     hasLora: (sha256) => local?.loras.list().some((lora) => lora.sha256 === sha256) ?? false,
@@ -115,7 +112,7 @@ function start(): Runtime {
   // A picture of several people is painted person by person, so their faces have to be found first.
   if (local) local.engine.faces = async (file) => {
     if (!training.engine.ready || training.engine.off) return null;
-    const folder = path.join(process.env.AZULEJO_TRAINING_FOLDER || TRAINING_FOLDER, ".engine", `.faces-${randomUUID()}`); // its service can read there
+    const folder = path.join(folders.training, ".engine", `.faces-${randomUUID()}`); // its service can read there
     mkdirSync(folder, { mode: 0o700 });
     try {
       copyFileSync(file, path.join(folder, "scene.png"));

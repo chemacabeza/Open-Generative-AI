@@ -136,6 +136,8 @@ export interface TrainingState {
   engine: { state: "missing" | "installing" | "ready" | /** Installed, but its service isn't running. */ "off"; message: string | null };
   base: { path: string; ready: boolean };
   gpu: TrainerGpu | null;
+  /** On a Mac, where only the face finder can be installed. */
+  mac: boolean;
   creator: string;
   found: FoundModel[];
   datasets: Dataset[];
