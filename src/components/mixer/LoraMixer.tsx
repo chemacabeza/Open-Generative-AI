@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JobInput, JobView } from "@/lib/jobs";
 import {
-  buildMix, EMPTY_MIX, EXAMPLES, EXPRESSIONS, followed, freeze, HAIRSTYLES, kindByName, lookOf, mixFrom, mixName, mixOf, movePerson, named, placeOf, POSES, QUICK, randomMix, readMix, SCENE_CARDS,
+  buildMix, EMPTY_MIX, EXAMPLES, EXPRESSIONS, followed, freeze, HAIRSTYLES, kindByName, lookOf, mixFrom, mixName, mixOf, movePerson, named, placeOf, POSES, QUICK, randomMix, readMix, KIND_OF, SCENE_CARDS,
   SLOTS, slotOf, surprise, thaw, withExtra, withLook, withoutPerson, withPerson, type Built, type Combination, type Kind, type MixCharacter, type MixContext, type MixState, type Parts, type Slot,
 } from "@/lib/mixer";
 import { LORA_LIMITS, PRESETS, sizesFor, type CatalogView, type LocalState } from "@/lib/models";
@@ -16,11 +16,13 @@ import { Portrait } from "../women/Portraits";
 import { imageOf } from "../women/Stage";
 import { useWomen } from "../women/useWomen";
 import { Boxes, Looks } from "./Boxes";
-import { Chooser, nameOfLora } from "./Chooser";
+import { Chooser, nameOfLora, type OtherLora } from "./Chooser";
 import { Combinations } from "./Combinations";
 import { Library, type Shelf } from "./Library";
+import { Offers } from "./Offers";
 import { Output } from "./Output";
 import { Cards, Choice, Drop, type Dragged } from "./parts";
+import { useOffers } from "./useOffers";
 import { useShelf } from "./useShelf";
 
 const LAST = "azulejo.mix";
@@ -40,7 +42,7 @@ interface Props {
   onConfirm: (request: Confirmation) => void;
   onLocal: (state: LocalState) => void;
 }
-type Open = { what: "scene" } | { what: "gallery"; slot: Slot; at: number | null } | { what: "save"; job: JobView | null } | null;
+type Open = { what: "offers"; slot: Slot | null } | { what: "scene" } | { what: "gallery"; slot: Slot; at: number | null } | { what: "save"; job: JobView | null } | null;
 
 /** Two photographs, a scene, one button. Everything else is filled in, and can be changed. */
 export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGenerate, onCancel, onEdit, onDelete, onConfirm, onLocal }: Props) {
@@ -64,6 +66,10 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
   const [editing, setEditing] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const shelfOf = useShelf(setNotice);
+  /** New files are in the library as soon as they are installed. */
+  const refresh = useCallback(() => {
+    void fetch("/api/local", { cache: "no-store" }).then((response) => (response.ok ? (response.json() as Promise<LocalState>) : null), () => null).then((next) => next && onLocal(next));
+  }, [onLocal]);
   const top = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
 
@@ -95,10 +101,18 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
     return more.length === 0 ? woman : { ...woman, loras: [...woman.loras, ...more.map(({ sha256, name, family, allWords }) => ({ ...woman.loras[0], sha256, name, family, words: allWords, strength: DEFAULT_STRENGTH, origin: "added" as const, why: "Recognized as the same person. The studio’s usual strength." }))] };
   }), [state, all]);
   // A published style has a name too, so a name alone doesn't make somebody a character.
+  const { offers, ...shop } = useOffers(setNotice, refresh);
   const others = useMemo(() => {
     const theirs = new Set(women.flatMap(({ loras }) => loras.map(({ sha256 }) => sha256)));
-    return all.filter(({ sha256 }) => !theirs.has(sha256)).map((lora) => ({ lora, kind: (pictures.previews?.shelf?.[lora.sha256] || lora.kin ? "characters" : kindByName([lora.name, lora.published].join(" "), lora.allWords)) as Kind }));
-  }, [all, women, pictures.previews]);
+    const listed = new Map(offers?.items.map((each) => [each.sha256, each]));
+    return all.filter(({ sha256 }) => !theirs.has(sha256)).map((lora): OtherLora => {
+      const offer = listed.get(lora.sha256);
+      const guess = kindByName([lora.name, lora.published].join(" "), lora.allWords);
+      // The box of a LoRA from the reviewed list is known, whatever its name says.
+      if (offer) return { lora: { ...lora, published: offer.title, advised: lora.advised ?? offer.strength, allWords: offer.words }, kind: offer.slot === "other" && slotOf(guess) === "other" ? guess : KIND_OF[offer.slot] };
+      return { lora, kind: pictures.previews?.shelf?.[lora.sha256] || lora.kin ? "characters" : guess };
+    });
+  }, [all, women, pictures.previews, offers]);
   const kind = useCallback((sha256: string) => others.find(({ lora }) => lora.sha256 === sha256)?.kind ?? "other", [others]);
   const context = useMemo<MixContext>(() => ({ women, models: local.models, extras: others.map(({ lora }) => ({ sha256: lora.sha256, name: lora.person ?? lora.label, family: lora.family, words: lora.allWords, strength: local.loraPrefs.strengths[lora.sha256] ?? lora.advised })) }), [women, local, others]);
   const mixed = useMemo(() => buildMix(mix, context), [mix, context]);
@@ -253,6 +267,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
           <p className="mt-1 text-soft">Click one or two photographs, choose the rest by its picture if you like, then press Generate Image.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {offers && <button type="button" className="btn rounded-xl border-cobalt text-cobalt" onClick={() => setOpen({ what: "offers", slot: null })}>{shop.active ? "Installing LoRAs…" : "Get more LoRAs"}</button>}
           <button type="button" className="btn rounded-xl" disabled={women.length < 2} onClick={() => load(randomMix(women))}>Random Combination</button>
           <button type="button" className="btn rounded-xl" onClick={() => load(EMPTY_MIX, null, 2)}>Reset Settings</button>
         </div>
@@ -407,7 +422,8 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
       />
 
       {open?.what === "scene" && <Dialog wide title="Choose a scene" onClose={() => setOpen(null)}>{(close) => <Sheet close={close}><Cards name="Scenes" folder="scene" all={SCENE_CARDS} chosen={mix.background === "auto" ? mix.scene : ""} automatic="What suits them" onChoose={(id) => (change({ scene: id, background: "auto" }), close())} /></Sheet>}</Dialog>}
-      {open?.what === "gallery" && <Chooser slot={open.slot} at={open.at} mix={mix} context={context} loras={others.filter(({ kind }) => kind !== "characters")} loved={local.loraPrefs.favorites} shelf={shelfOf} recent={recents} pictureOf={pictureOf} onLove={(sha256, on) => void love(sha256, on)} onApply={edit} onClose={() => setOpen(null)} />}
+      {open?.what === "gallery" && <Chooser slot={open.slot} at={open.at} mix={mix} context={context} loras={others.filter(({ kind }) => kind !== "characters")} loved={local.loraPrefs.favorites} shelf={shelfOf} recent={recents} pictureOf={pictureOf} onLove={(sha256, on) => void love(sha256, on)} onApply={edit} onDiscover={offers ? (slot) => setOpen({ what: "offers", slot }) : null} onClose={() => setOpen((now) => (now?.what === "gallery" ? null : now))} />}
+      {open?.what === "offers" && offers && <Offers view={offers} active={shop.active} working={shop.working} start={open.slot} problem={notice} onApprove={shop.approve} onControl={shop.control} onClose={() => setOpen(null)} />}
       {open?.what === "save" && (
         <Dialog title={editing && !open.job ? "Save changes" : "Save combination"} onClose={() => setOpen(null)}>
           {(close) => (

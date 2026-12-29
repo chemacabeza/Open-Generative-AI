@@ -86,6 +86,8 @@ const NAMES: [Kind, RegExp][] = [
   ["background", /background|landscape|scenery|city|interior/i],
   ["style", /style|retro|neon|anime|manga|paint|art(?![a-z])|illustr|comic|render/i],
 ];
+/** The kind that belongs to a box, for LoRAs whose box is known. */
+export const KIND_OF: Record<Slot, Kind> = { clothing: "clothing", photography: "photography", background: "background", lighting: "lighting", other: "details" };
 /** What a LoRA that shows nobody seems to be for, going by its own name, and only then by its trigger words. It decides where it is offered, nothing else. */
 export const kindByName = (name: string, words: readonly string[] = []): Kind => [name, words.join(" ")].map((text) => NAMES.find(([, pattern]) => pattern.test(text))?.[0]).find(Boolean) ?? "other";
 export const slotOf = (kind: Kind): Slot => ({ clothing: "clothing", photography: "photography", background: "background", lighting: "lighting" } as Partial<Record<Kind, Slot>>)[kind] ?? "other";

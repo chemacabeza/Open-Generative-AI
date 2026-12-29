@@ -393,3 +393,27 @@ test("complete looks and Surprise me choose everything, and the user's own promp
     await dialog.getByRole("button", { name: "Cancel" }).click();
   }
 });
+
+test("shows every proposed LoRA before anything is downloaded, also from inside a gallery", async ({ page }) => {
+  await page.route("**/api/mixer/offers/*/*", (route) => route.fulfill({ status: 404, body: "" })); // no pictures from outside in a test
+  await page.route("**/api/mixer/offers", async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), key: "missing" } }); });
+  const sent: string[] = [];
+  page.on("request", (request) => { if (request.method() !== "GET" && request.url().includes("/api/mixer/offers")) sent.push(request.postData() ?? ""); });
+  await page.goto(`${studio.url}/lora-mixer`);
+  await page.getByRole("button", { name: "Get more LoRAs" }).click();
+  const screen = page.getByRole("dialog", { name: "LoRAs for the five boxes" });
+  await expect(screen.getByText("Civitai needs your API key")).toBeVisible();
+  await expect(screen.getByRole("button", { name: "Approve and install all compatible LoRAs" })).toBeVisible();
+  const dress = screen.getByRole("listitem", { name: "Flamenco dress" });
+  for (const fact of ["SDXL 1.0", "228.5 MB", "0.80", "fl4m3nca, flamenco dress", "credit the creator"]) await expect(dress).toContainText(fact);
+  await expect(dress.getByRole("link")).toHaveAttribute("href", /^https:\/\/civitai\.com\/models\/1203491/);
+  await dress.getByRole("checkbox").uncheck();
+  await expect(screen.getByRole("button", { name: /^Approve and install \d+ LoRAs$/ })).toBeVisible();
+  await screen.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Open the gallery: Lighting" }).click();
+  await page.getByRole("button", { name: "Discover more" }).click();
+  await expect(screen.getByRole("listitem", { name: "Rembrandt light" })).toBeVisible();
+  await expect(screen.getByRole("listitem", { name: "Flamenco dress" })).toHaveCount(0);
+  expect(sent).toEqual([]);
+  expect(((await (await fetch(`${studio.url}/api/local`)).json()) as { downloads: unknown[] }).downloads).toEqual([]);
+});

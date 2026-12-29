@@ -42,11 +42,13 @@ interface Props {
   pictureOf: (text: string) => string | null;
   onLove: (sha256: string, on: boolean) => void;
   onApply: (mix: MixState) => void;
+  /** Opens the proposed LoRAs of a box. */
+  onDiscover: ((slot: Slot) => void) | null;
   onClose: () => void;
 }
 
 /** A gallery. Nothing changes until "Apply selection". */
-export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, pictureOf, onLove, onApply, onClose }: Props) {
+export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, pictureOf, onLove, onApply, onDiscover, onClose }: Props) {
   const [draft, setDraft] = useState(mix);
   const [who, setWho] = useState<number | null>(mix.people.length > 1 ? at : 0);
   const [filter, setFilter] = useState("all");
@@ -132,6 +134,7 @@ export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, p
             <input type="search" aria-label="Search the gallery" placeholder="Search" className={`${FIELD} rounded-xl`} value={query} onChange={({ target }) => setQuery(target.value)} />
             <div role="group" aria-label="Categories" className="flex flex-wrap gap-1.5">
               {[...Object.entries(special), ...groups.map((group) => [group, group])].map(([id, name]) => <button key={id} type="button" aria-pressed={filter === id} className={`btn min-h-9 rounded-full px-3 text-sm ${filter === id ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setFilter(id)}>{name}</button>)}
+              {onDiscover && <button type="button" className="btn min-h-9 rounded-full border-cobalt px-3 text-sm text-cobalt" onClick={() => onDiscover(slot)}>Discover more</button>}
             </div>
           </div>
 

@@ -85,6 +85,8 @@ export class LocalAi {
   private offer: (ModelSource & ImportOffer) | null = null;
 
   private readonly creatorHere: () => string | null;
+  /** Puts notes and pictures next to a new LoRA, before it is read. */
+  accompany: ((sha256: string, target: string) => Promise<void>) | null = null;
 
   constructor(
     dataDir: string,
@@ -123,8 +125,11 @@ export class LocalAi {
       worker,
       open: async (wanted, options) => (wanted.from ? readLocal(wanted.from, options) : wanted.civitai ? this.civitai.file(wanted.civitai, options) : this.hub.file(wanted.repo, wanted.revision, wanted.file, options)),
       inspect: ({ kind }, file) => void (kind === "lora" ? inspectAdapter(file) : inspectModel(file)),
-      finish: ({ kind, repo, revision, file, sha256 }, target) =>
-        kind === "lora" ? this.loras.add(target) : this.register(target, { repo, revision, file, sha256 }),
+      finish: async ({ kind, repo, revision, file, sha256 }, target) => {
+        if (kind !== "lora") return this.register(target, { repo, revision, file, sha256 });
+        await this.accompany?.(sha256, target);
+        return this.loras.add(target);
+      },
       free,
       atOnce: () => this.registry.atOnce,
       retryMs,
@@ -251,6 +256,17 @@ export class LocalAi {
     if (this.civitaiKey) await this.civitai.recheck(this.civitaiKey);
   }
 
+  civitaiState() {
+    return !this.civitai.hasKey ? ("missing" as const) : this.civitai.refused ? ("refused" as const) : ("ready" as const);
+  }
+
+  /** Where new LoRAs go, and what can still be promised there. */
+  newLoras() {
+    const { path: folder, writable } = describeFolder(this.registry.downloads);
+    const { free, needed } = this.downloads.space(folder, 0);
+    return { path: folder, writable, free: writable ? Math.max(0, free - needed) : 0 };
+  }
+
   checkCivitaiKey(key: string) {
     return this.civitai.check(key.trim());
   }
@@ -275,7 +291,7 @@ export class LocalAi {
       folder,
       free: writable ? Math.max(0, this.downloads.space(folder, 0).free - this.downloads.space(folder, 0).needed) : free,
       writable,
-      key: !this.civitai.hasKey ? "missing" : this.civitai.refused ? "refused" : "ready",
+      key: this.civitaiState(),
     };
   }
 

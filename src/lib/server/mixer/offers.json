@@ -1,0 +1,2130 @@
+[
+ {
+  "id": "civitai-1203491",
+  "slot": "clothing",
+  "title": "Flamenco dress",
+  "use": "Traditional flamenco dresses",
+  "strength": 0.8,
+  "words": [
+   "fl4m3nca",
+   "flamenco dress"
+  ],
+  "note": null,
+  "name": "Flamenco Dress (Traje de Flamenca) Flux / SDXL",
+  "author": "Human__Error",
+  "url": "https://civitai.com/models/1203491?modelVersionId=1355258",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit, Rent",
+  "file": "Flamenca_Style_SDXL.safetensors",
+  "size": 228469180,
+  "sha256": "09199799675955abbebac70df807d14e79f9cead29009d5cf15eb71d24c6fa75",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5c84d69f-b38d-46ca-941b-9e0661a00614/original=true/55013646.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2793a0a4-01b6-4f3f-80f3-f69e0bbbbe4c/original=true/55013333.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2b3926f5-f33c-43c3-990f-ba110b1686a8/original=true/55013321.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/842f4abb-7234-427b-83eb-2dc115ed0ee1/original=true/55013355.jpeg"
+  ],
+  "civitai": {
+   "modelId": 1203491,
+   "versionId": 1355258,
+   "fileId": 1258579
+  }
+ },
+ {
+  "id": "civitai-2338679",
+  "slot": "clothing",
+  "title": "Sundress",
+  "use": "Summer dresses",
+  "strength": 0.8,
+  "words": [
+   "zzsundress",
+   "sundress"
+  ],
+  "note": null,
+  "name": "Ijon_Sundress_SDXL",
+  "author": "zilbauer",
+  "url": "https://civitai.com/models/2338679?modelVersionId=2630647",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: RentCivit, Rent",
+  "file": "zzsundress_sdxl_r16_v2.safetensors",
+  "size": 85432948,
+  "sha256": "615571e9eaf518871ca1e6c4815aebfba9e9fca0a769a8f3669cfca26fb35a4c",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4a6cd6f3-7ad9-4859-a6bf-30d0079c3ace/original=true/118795225.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/af246f92-1463-4d84-ae63-1b43d82930ff/original=true/118795465.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/a901f215-fb55-4a9d-a9b5-218a6ea0ba32/original=true/118795227.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6223a66f-4e81-4ebd-aacb-57fe81369c1b/original=true/118795226.jpeg"
+  ],
+  "civitai": {
+   "modelId": 2338679,
+   "versionId": 2630647,
+   "fileId": 2518427
+  }
+ },
+ {
+  "id": "civitai-381745",
+  "slot": "clothing",
+  "title": "Summer flower dress",
+  "use": "Summer dresses",
+  "strength": 0.8,
+  "words": [
+   "flwdrss"
+  ],
+  "note": null,
+  "name": "Summer Flower Dress XL",
+  "author": "Pitpe11",
+  "url": "https://civitai.com/models/381745?modelVersionId=426129",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "FlowerDressXL.safetensors",
+  "size": 228453161,
+  "sha256": "69fb9350f82a45b6be93628b73ecda27534a534b297e988d1244208114d56a7d",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6d8690e0-f0e6-499a-8bc0-be3d04f9c8d6/original=true/9180277.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/3a85cd9e-2157-4982-94e0-9e01d219db64/original=true/9073601.jpeg"
+  ],
+  "civitai": {
+   "modelId": 381745,
+   "versionId": 426129,
+   "fileId": 347410
+  }
+ },
+ {
+  "id": "civitai-299590",
+  "slot": "clothing",
+  "title": "Flared jeans",
+  "use": "Casual jeans",
+  "strength": 0.8,
+  "words": [
+   "Flared jeans"
+  ],
+  "note": null,
+  "name": "DAC Flared Jeans/Pants XL",
+  "author": "Human__Error",
+  "url": "https://civitai.com/models/299590?modelVersionId=336462",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: Image, RentCivit, Rent",
+  "file": "Flared_Jeans_XL_V2.safetensors",
+  "size": 228455556,
+  "sha256": "30211890ac59e413aaf7d592728b62160e760ba786edacf0f383e173056ab677",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4eea252b-7c6f-4bb2-a14f-b005da591b32/original=true/6454550.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/793ee6c2-cf64-4bfb-93cb-101ec8832bf6/original=true/6454565.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/3f24f57c-b25f-4288-894f-6dedd2aeb210/original=true/6454553.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/eb742215-ff85-4eb9-889a-4c86eda0937f/original=true/6454555.jpeg"
+  ],
+  "civitai": {
+   "modelId": 299590,
+   "versionId": 336462,
+   "fileId": 266959
+  }
+ },
+ {
+  "id": "civitai-974379",
+  "slot": "clothing",
+  "title": "Belted fur coat",
+  "use": "Winter coats",
+  "strength": 0.8,
+  "words": [
+   "belted fur coat"
+  ],
+  "note": null,
+  "name": "Belted Fur Coat",
+  "author": "spunkybruster",
+  "url": "https://civitai.com/models/974379?modelVersionId=1134395",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: Rent, RentCivit",
+  "file": "Belted_Fur_Coat_XL.safetensors",
+  "size": 228457100,
+  "sha256": "462871fef9108ccdc207b47ab07c70a88219835304fdb28223f0b27086008341",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/29d7d963-ca6b-4aab-8fcc-af8b163b435d/original=true/43955840.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/8a2ea2d6-11b3-4f0a-954f-3809319b9349/original=true/43956274.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2dc9e7af-37f2-467f-8112-c8a2c8e5816a/original=true/43959192.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5eb67570-22f5-4627-85eb-22277e253f0d/original=true/43960616.jpeg"
+  ],
+  "civitai": {
+   "modelId": 974379,
+   "versionId": 1134395,
+   "fileId": 1039211
+  }
+ },
+ {
+  "id": "civitai-722799",
+  "slot": "clothing",
+  "title": "Puffer jacket",
+  "use": "Winter coats",
+  "strength": 0.8,
+  "words": [
+   "puffer jacket"
+  ],
+  "note": null,
+  "name": "Puffer Jacket SDXL",
+  "author": "Puffer_Lover",
+  "url": "https://civitai.com/models/722799?modelVersionId=808184",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; no commercial use",
+  "file": "Puffer_Jacket_SDXL_V1.safetensors",
+  "size": 228464524,
+  "sha256": "30d6a0c79eb5fbc77469f3048c21d648cc87bee5ddc0bd06634e4c63a3554ddd",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/cef490e2-f144-45ec-a5b2-621c8a87de99/original=true/27854912.jpeg"
+  ],
+  "civitai": {
+   "modelId": 722799,
+   "versionId": 808184,
+   "fileId": 721764
+  }
+ },
+ {
+  "id": "civitai-739333",
+  "slot": "clothing",
+  "title": "Long leather coat",
+  "use": "Leather coats",
+  "strength": 0.8,
+  "words": [
+   "trench coat"
+  ],
+  "note": "Its examples are dark leather coats. No good SDXL LoRA for short leather jackets was found.",
+  "name": "SDXL Trench Coat",
+  "author": "CYRID5",
+  "url": "https://civitai.com/models/739333?modelVersionId=826802",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent",
+  "file": "SDXL_Trench_Coat-000008.safetensors",
+  "size": 228454268,
+  "sha256": "fa66aa746a4ba17261abe489857d5045bd4aeb690fb8329a1b2732a3277876f1",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/3f281af2-1be6-422d-befc-99add3ba5c58/original=true/28733314.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0c9a99d0-164a-44b3-a230-0964aa8d4ba0/original=true/28710502.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2b2fb190-f2cb-4ff8-9170-a8f1ad580ec8/original=true/28733349.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/624f7ae9-501c-4eb4-8097-e865342f8d9b/original=true/28710501.jpeg"
+  ],
+  "civitai": {
+   "modelId": 739333,
+   "versionId": 826802,
+   "fileId": 740974
+  }
+ },
+ {
+  "id": "civitai-1875208",
+  "slot": "clothing",
+  "title": "Sportswear",
+  "use": "Sportswear",
+  "strength": 0.8,
+  "words": [
+   "sportswear"
+  ],
+  "note": "Its examples can show a brand logo.",
+  "name": "Nike TightFit Sportswear",
+  "author": "Warfrost",
+  "url": "https://civitai.com/models/1875208?modelVersionId=2122476",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit, Rent",
+  "file": "TightFit_Sportswear.safetensors",
+  "size": 456488492,
+  "sha256": "314438c9f68a17f9c692455fab6515cec5de0f480e9b08be774d97927077191f",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d4351f01-f55e-4712-adb0-48ba45c078dd/original=true/94834017.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/edc3cc11-2b7e-4a50-866b-43c0ece19af7/original=true/94830264.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9cdf55f0-ed90-4533-aba3-d3254fd79f2f/original=true/94830274.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1a8afcba-cb13-4848-8abd-19c743354723/original=true/94833999.jpeg"
+  ],
+  "civitai": {
+   "modelId": 1875208,
+   "versionId": 2122476,
+   "fileId": 2016885
+  }
+ },
+ {
+  "id": "civitai-573712",
+  "slot": "clothing",
+  "title": "Versace style",
+  "use": "Luxury fashion, suits",
+  "strength": 0.8,
+  "words": [
+   "style by Gianni Versace"
+  ],
+  "note": null,
+  "name": "style by Gianni Versace [SDXL] 360",
+  "author": "TangBohu",
+  "url": "https://civitai.com/models/573712?modelVersionId=639571",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit",
+  "file": "tbh360-sdxl.safetensors",
+  "size": 456487172,
+  "sha256": "9638b18d8128e0a2b4d507d1ec2d3534b644a10d90e0547c6658437b358fb2f5",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/70d2af47-bfc0-4b5c-85fc-df796cbc0702/original=true/19545754.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/03069447-b98d-46cb-b8ca-1717d982a6de/original=true/19545758.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d4fe09d2-747d-4cc5-a014-771c03778b8d/original=true/19545756.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e685f92d-a809-449b-9a29-5e8e201b4541/original=true/19545752.jpeg"
+  ],
+  "civitai": {
+   "modelId": 573712,
+   "versionId": 639571,
+   "fileId": 554302
+  }
+ },
+ {
+  "id": "civitai-573703",
+  "slot": "clothing",
+  "title": "Dior style",
+  "use": "Luxury fashion, suits",
+  "strength": 0.8,
+  "words": [
+   "style of Christian Dior"
+  ],
+  "note": null,
+  "name": "style of Christian Dior [SDXL] 322",
+  "author": "TangBohu",
+  "url": "https://civitai.com/models/573703?modelVersionId=639557",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit",
+  "file": "tbh322-sdxl.safetensors",
+  "size": 456487172,
+  "sha256": "bbfb5d5fffa8da7389b5d5caaefac0fb6f76496287cc23099718f40f21e5f483",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/617d0195-4c1a-47e1-bd42-5bcdff611a12/original=true/19545662.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/895d5497-6218-4f9c-9c88-7bc8b60f2793/original=true/19545660.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1ca3d6c3-e041-48de-9477-2f5764256063/original=true/19545657.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4c6cbe2d-4627-42b0-a7ad-57e9d202bc86/original=true/19545658.jpeg"
+  ],
+  "civitai": {
+   "modelId": 573703,
+   "versionId": 639557,
+   "fileId": 554292
+  }
+ },
+ {
+  "id": "civitai-2071431",
+  "slot": "clothing",
+  "title": "Draped evening gown",
+  "use": "Elegant evening dresses",
+  "strength": 0.8,
+  "words": [
+   "gl2005",
+   "evening gown"
+  ],
+  "note": null,
+  "name": "Guy Laroche 2005 (That Blue Dress)",
+  "author": "imakphoto",
+  "url": "https://civitai.com/models/2071431?modelVersionId=2343902",
+  "base": "SDXL 1.0",
+  "license": "credit not required; no commercial use",
+  "file": "The_Blue_Dress.safetensors",
+  "size": 228454676,
+  "sha256": "e92979165a6df3ea3bb9f6655ab1abec36c7b7665b41f0dbcce4d81d64d86dd0",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/18ac230d-caee-4245-a46f-e80d139b9840/original=true/107627515.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5ce0fbbe-3aec-4a95-a535-9970e6f21c8f/original=true/107627525.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b22cf4bb-8c28-46c1-bf9a-5edb25db0307/original=true/107626915.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1d4602e4-1213-4ef3-b178-cf7b522c8586/original=true/107626930.jpeg"
+  ],
+  "civitai": {
+   "modelId": 2071431,
+   "versionId": 2343902,
+   "fileId": 2234440
+  }
+ },
+ {
+  "id": "civitai-2124371",
+  "slot": "clothing",
+  "title": "Satin cocktail dress",
+  "use": "Formal cocktail dresses",
+  "strength": 0.7,
+  "words": [
+   "satinseductress"
+  ],
+  "note": null,
+  "name": "Satin Seductress - v1.0-XL",
+  "author": "unhinged1224",
+  "url": "https://civitai.com/models/2124371?modelVersionId=2402999",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent, Sell, SellMerge",
+  "file": "satinseductress_xl.safetensors",
+  "size": 170542836,
+  "sha256": "0388a4680b401ad164e2ad2f1dd636dff1c932ba9b0be219b2549d7d6af1f17f",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d451bead-1314-403f-8e2f-550dbbdca3fe/original=true/110062379.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fae17122-7fa7-4fba-a31d-844cbe089909/original=true/110062373.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/83c8fb77-f649-4d4d-be1f-926fe7aa2b3c/original=true/110062359.jpeg"
+  ],
+  "civitai": {
+   "modelId": 2124371,
+   "versionId": 2402999,
+   "fileId": 2293512
+  }
+ },
+ {
+  "id": "civitai-488845",
+  "slot": "clothing",
+  "title": "Pencil dress",
+  "use": "Office and cocktail dresses",
+  "strength": 0.8,
+  "words": [
+   "wearing edgpdress"
+  ],
+  "note": null,
+  "name": "Pencil Dresses & Office Ladies (SDXL) - an EDG classic",
+  "author": "EDG",
+  "url": "https://civitai.com/models/488845?modelVersionId=543572",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "edgOfficeLadySDXLv1.safetensors",
+  "size": 28911532,
+  "sha256": "21eec40903a995fe90654f6530b0190b4776bec10402b9494cfb017f95031f37",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ab36db51-a274-4c35-b21b-7406b0d95a38/original=true/14249249.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/212d97bd-cfa9-4845-a815-57009e0c8ef7/original=true/14249323.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/41ddd19f-943a-4916-b6ce-43d5c9d41f5b/original=true/14249248.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e7a242c0-3072-4cfb-91c7-761678ef72d1/original=true/14249245.jpeg"
+  ],
+  "civitai": {
+   "modelId": 488845,
+   "versionId": 543572,
+   "fileId": 459890
+  }
+ },
+ {
+  "id": "civitai-496469",
+  "slot": "clothing",
+  "title": "1950s circle dress",
+  "use": "Vintage clothing",
+  "strength": 0.8,
+  "words": [
+   "circle dress"
+  ],
+  "note": null,
+  "name": "1950s circle dress",
+  "author": "synechodus688",
+  "url": "https://civitai.com/models/496469?modelVersionId=551916",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent",
+  "file": "8fcf1204-8988-4a6b-81d6-6595f4184458.TA_trained.safetensors",
+  "size": 456490364,
+  "sha256": "8f0c1b20d6f005b2f1bcfccc4b84336f2cda9329b3446f49d2dfd25729bc7fd0",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/deb1365e-8ead-40b9-a7d3-e8c0089b97e7/original=true/14672480.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/a0bc0a62-c687-4756-9cb1-e99672b123e7/original=true/14672481.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b41236c3-2b54-419c-9eef-1593172ca680/original=true/14672484.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/322cb499-3430-4244-94bb-15d8f9e60a4f/original=true/14672676.jpeg"
+  ],
+  "civitai": {
+   "modelId": 496469,
+   "versionId": 551916,
+   "fileId": 468064
+  }
+ },
+ {
+  "id": "civitai-340180",
+  "slot": "clothing",
+  "title": "Ballgown wedding dress",
+  "use": "Wedding dresses",
+  "strength": 0.8,
+  "words": [
+   "ba11g0wn"
+  ],
+  "note": null,
+  "name": "Ballgown wedding dress",
+  "author": "MyaSturbate",
+  "url": "https://civitai.com/models/340180?modelVersionId=399243",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Sell, SellMerge",
+  "file": "Ballgown_2.0.safetensors",
+  "size": 228473252,
+  "sha256": "df3c20c27293cd0c7ed0d2d0608cb0914a97e806d621c41fce4e3359f235acf3",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/8f54783a-29c3-4482-a52b-a68d86560337/original=true/8183724.jpeg"
+  ],
+  "civitai": {
+   "modelId": 340180,
+   "versionId": 399243,
+   "fileId": 322067
+  }
+ },
+ {
+  "id": "hf-wearing-a-suit-and-tie",
+  "slot": "clothing",
+  "title": "Suit and tie",
+  "use": "Professional business suits",
+  "strength": 1.5,
+  "words": [
+   "wearing a suit and tie"
+  ],
+  "note": null,
+  "name": "SDXL LoRA slider: wearing a suit and tie",
+  "author": "ntc-ai",
+  "url": "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.wearing-a-suit-and-tie",
+  "base": "SDXL 1.0",
+  "license": "MIT",
+  "file": "wearing a suit and tie.safetensors",
+  "size": 8789076,
+  "sha256": "76c389d810dc4baa681a67393872e7fd1efb26943fd86fff277f240b2f35f9bb",
+  "pictures": [
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.wearing-a-suit-and-tie/resolve/26936e15d9b2825f5a0eaeb68acc260e7b72c72f/images/wearing%20a%20suit%20and%20tie_17_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.wearing-a-suit-and-tie/resolve/26936e15d9b2825f5a0eaeb68acc260e7b72c72f/images/wearing%20a%20suit%20and%20tie_19_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.wearing-a-suit-and-tie/resolve/26936e15d9b2825f5a0eaeb68acc260e7b72c72f/images/wearing%20a%20suit%20and%20tie_20_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.wearing-a-suit-and-tie/resolve/26936e15d9b2825f5a0eaeb68acc260e7b72c72f/images/wearing%20a%20suit%20and%20tie_21_3.0.png"
+  ],
+  "hub": {
+   "repo": "ntc-ai/SDXL-LoRA-slider.wearing-a-suit-and-tie",
+   "revision": "26936e15d9b2825f5a0eaeb68acc260e7b72c72f"
+  }
+ },
+ {
+  "id": "civitai-432586",
+  "slot": "photography",
+  "title": "Cinematic shot",
+  "use": "Cinematic photography",
+  "strength": 0.7,
+  "words": [],
+  "note": null,
+  "name": "Cinematic Shot ✨",
+  "author": "ZyloO",
+  "url": "https://civitai.com/models/432586?modelVersionId=481917",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: RentCivit, Image",
+  "file": "CinematicStyle_v1.safetensors",
+  "size": 127992988,
+  "sha256": "a190d6f35f81e397d04ff49b2932ba27794f9a4d87211a6a78648895d989c14c",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/036d514d-5f82-4beb-8160-38e7f4411b05/original=true/11368089.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ca6a6afb-da3e-4f7f-8167-7530c441136e/original=true/11367975.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e95fe154-bb7a-44dd-a9a9-3890e902703d/original=true/11368106.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/203ec132-2072-4d1d-86ff-294926398a3b/original=true/11367966.jpeg"
+  ],
+  "civitai": {
+   "modelId": 432586,
+   "versionId": 481917,
+   "fileId": 400221
+  }
+ },
+ {
+  "id": "civitai-855261",
+  "slot": "photography",
+  "title": "Cinematography",
+  "use": "Color grading, depth of field",
+  "strength": 0.7,
+  "words": [
+   "cinematography style"
+  ],
+  "note": null,
+  "name": "Digital + Analog \"Cinematography + Photography\" Film style XL + F1D",
+  "author": "EauDeNoire",
+  "url": "https://civitai.com/models/855261?modelVersionId=1342737",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "cinematography digital film style xl v1.safetensors",
+  "size": 456490132,
+  "sha256": "f78c526f6702606cc30e0bc4e64a603868bb2ed22fad2d32818f7d3d4d2767a1",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0902306b-587d-41db-9f8b-7f69943f31ed/original=true/54429526.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b7583ef6-92b7-47d6-bbe3-2f7d969c4c2a/original=true/54429585.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b4ff2946-004a-45c9-97c4-48be4c27a48d/original=true/54429519.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/72593cb1-58ca-485a-ac7f-c8668e6c3cea/original=true/54429578.jpeg"
+  ],
+  "civitai": {
+   "modelId": 855261,
+   "versionId": 1342737,
+   "fileId": 1246282
+  }
+ },
+ {
+  "id": "civitai-725614",
+  "slot": "photography",
+  "title": "Kodak Portra 400",
+  "use": "Analog film photography",
+  "strength": 0.7,
+  "words": [
+   "Kodak Portra 400 analog film stock style"
+  ],
+  "note": null,
+  "name": "Kodak Portra 400 analog film stocks Footage F1D + XL + zib",
+  "author": "EauDeNoire",
+  "url": "https://civitai.com/models/725614?modelVersionId=820720",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "Kodak Portra 400 analog film stock style v2.safetensors",
+  "size": 456485060,
+  "sha256": "b52b1f50015c86ac5272ca1fa9c402b87d377cd89426e8c1febc9e19c21147ba",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6e11c298-7bb6-4a75-a497-96f605070f6f/original=true/28412581.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2773befe-e496-4d1f-bae9-1237c246be8d/original=true/28412614.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/f989fc61-ceb3-4483-b369-7376d1515a7e/original=true/28412585.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/01fd8446-2291-4428-a07d-9a9a2fece3e9/original=true/28412617.jpeg"
+  ],
+  "civitai": {
+   "modelId": 725614,
+   "versionId": 820720,
+   "fileId": 734532
+  }
+ },
+ {
+  "id": "civitai-504579",
+  "slot": "photography",
+  "title": "16 mm film",
+  "use": "Vintage film",
+  "strength": 0.7,
+  "words": [
+   "super_16mm_film style"
+  ],
+  "note": null,
+  "name": "16mm (Super) Film Emulator style XL + F1D",
+  "author": "EauDeNoire",
+  "url": "https://civitai.com/models/504579?modelVersionId=841989",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "super_16mm_film style.safetensors",
+  "size": 456490980,
+  "sha256": "9adaeabb3f54e5d601898434ea9f6b06de8bd53dc115ded9bc7da5f118b217a2",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/42960662-20a6-4ef4-9227-422f19523762/original=true/29371292.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/f2955384-f223-4cf5-a7c0-17cc817daf02/original=true/29371265.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e8d220f5-a1cc-4c0b-a601-4cc1e732e56b/original=true/29371285.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5e5173f8-4bb6-4969-9fed-51567a9b7288/original=true/29371274.jpeg"
+  ],
+  "civitai": {
+   "modelId": 504579,
+   "versionId": 841989,
+   "fileId": 755545
+  }
+ },
+ {
+  "id": "civitai-145166",
+  "slot": "photography",
+  "title": "Polaroid",
+  "use": "Vintage film",
+  "strength": 0.8,
+  "words": [
+   "nkplr0"
+  ],
+  "note": "It can add a white frame.",
+  "name": "Polaroid Style ( from real scans ) - Nuclear SDXL Beta - LoRa",
+  "author": "nucleardiffusion",
+  "url": "https://civitai.com/models/145166?modelVersionId=161440",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image",
+  "file": "NuclearPolaroid1.safetensors",
+  "size": 228450588,
+  "sha256": "40495f5368b3b55156ee6e21f2c126f242b22296e62dc7306058c5f268fa3d91",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2e2bf951-7f53-4797-b0f0-dd2013968d6d/original=true/2490675.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/51c3c473-efad-4a52-bc31-4c7d84054438/original=true/2490674.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c283ce79-5c8a-43dd-a99e-9a32404074d9/original=true/2490671.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/a98e6cb9-6dac-438a-b771-6fc5b6dbe95a/original=true/2490672.jpeg"
+  ],
+  "civitai": {
+   "modelId": 145166,
+   "versionId": 161440,
+   "fileId": 121619
+  }
+ },
+ {
+  "id": "civitai-328765",
+  "slot": "photography",
+  "title": "Natural portrait",
+  "use": "Photorealistic portraits",
+  "strength": 0.6,
+  "words": [],
+  "note": null,
+  "name": "Natural Portraits",
+  "author": "airesearch",
+  "url": "https://civitai.com/models/328765?modelVersionId=368419",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: Image, RentCivit",
+  "file": "Natural_Portraits_v1.safetensors",
+  "size": 228468524,
+  "sha256": "91a408db974e58b5a06cf59b7d8fb2f839c1c99a0018145d28e3d70aed15f2ac",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d8862239-ad58-477f-a719-7b6dff09117f/original=true/7289964.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/374221d9-b545-4696-8e7e-ba3867e224c3/original=true/7290191.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d8ce94e6-df28-4592-b533-a1280d355887/original=true/7290055.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/def12d5c-951b-4366-9110-557ecf97e464/original=true/7290185.jpeg"
+  ],
+  "civitai": {
+   "modelId": 328765,
+   "versionId": 368419,
+   "fileId": 294789
+  }
+ },
+ {
+  "id": "civitai-2665442",
+  "slot": "photography",
+  "title": "High-fashion editorial",
+  "use": "Fashion and magazine photography",
+  "strength": 0.85,
+  "words": [],
+  "note": null,
+  "name": "SDXL High-Fashion Editorial LoRA for Stylish Imagery",
+  "author": "strkyy",
+  "url": "https://civitai.com/models/2665442?modelVersionId=2993004",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent, Sell, SellMerge",
+  "file": "lora.safetensors",
+  "size": 93065304,
+  "sha256": "89c89393ebb4ac604e30780e3ad5ea52b5b5b788e17af5a5d045b71b7f44d5da",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fb94af1e-9475-4174-bdd9-27304c938e65/original=true/132414824.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4f68e707-552d-4e34-8c4d-97cae290074b/original=true/132414833.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d5ed668a-85ef-42df-bc42-8a8153182c69/original=true/132414845.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/cf7cd31f-0c72-4da5-b3cf-5759eece8c85/original=true/132414851.jpeg"
+  ],
+  "civitai": {
+   "modelId": 2665442,
+   "versionId": 2993004,
+   "fileId": 2872630
+  }
+ },
+ {
+  "id": "civitai-346397",
+  "slot": "photography",
+  "title": "1950s photography",
+  "use": "Vintage photography",
+  "strength": 0.8,
+  "words": [
+   "1950s photography"
+  ],
+  "note": null,
+  "name": "1950s_Photography_XL",
+  "author": "General_Awareness",
+  "url": "https://civitai.com/models/346397?modelVersionId=387648",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; no commercial use",
+  "file": "1950s_Photography_XL_V1.safetensors",
+  "size": 342747526,
+  "sha256": "4da6c40e260fa012694a3752af4204875a08f15e3b7d7c88d587d510ab81cbd7",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d4a0b9ca-f5fb-47f3-a631-3dd2d2ae644f/original=true/7815388.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0d956ef3-8676-40c6-a0ae-38d5084cc18f/original=true/7815393.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0abc990a-f527-4039-b135-7dc11785603b/original=true/7815823.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d4008a12-a45e-41fc-b1c8-378e3fc762a1/original=true/7817552.jpeg"
+  ],
+  "civitai": {
+   "modelId": 346397,
+   "versionId": 387648,
+   "fileId": 311478
+  }
+ },
+ {
+  "id": "civitai-2642842",
+  "slot": "photography",
+  "title": "Raw street film",
+  "use": "Street photography",
+  "strength": 0.8,
+  "words": [
+   "TknRwFlm"
+  ],
+  "note": null,
+  "name": "Tukano Raw Film",
+  "author": "Tukanazo1966",
+  "url": "https://civitai.com/models/2642842?modelVersionId=2967540",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "Tukano_Raw_Film.safetensors",
+  "size": 456507692,
+  "sha256": "614883ee60bfcfb01d03e82ebd7c3c288795b5797ac14089be97d2a534051f08",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0a96181b-5736-47d7-84b5-a17037c1dac9/original=true/131513219.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/dabee910-85b2-46fc-9d1f-b766766cbf6b/original=true/131513152.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/846fbf52-2799-483f-acc5-0ed54f9d1386/original=true/131513244.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1121aee8-2f1d-4db5-9814-b5a792490486/original=true/131513247.jpeg"
+  ],
+  "civitai": {
+   "modelId": 2642842,
+   "versionId": 2967540,
+   "fileId": 2847763
+  }
+ },
+ {
+  "id": "civitai-149787",
+  "slot": "photography",
+  "title": "Film noir",
+  "use": "Black and white photography",
+  "strength": 0.8,
+  "words": [
+   "nklnor"
+  ],
+  "note": null,
+  "name": "Nuclear Film Noir 40s and 50s style SDXL ( early beta ) LoRa",
+  "author": "nucleardiffusion",
+  "url": "https://civitai.com/models/149787?modelVersionId=167348",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image",
+  "file": "nklnor.safetensors",
+  "size": 228450916,
+  "sha256": "3756950a6a727064487ece7a913bbba06aed034a455468a1466ba38030ba47af",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9b7fab87-6f12-4985-9d37-feed30d640cd/original=true/2620666.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7dd07c67-531c-4f84-9957-5274ef7a8e63/original=true/2620665.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/146ecd27-d3e7-4236-a667-45cc12ab6af3/original=true/2620660.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1f2a311d-5956-40ce-9865-39656e014e16/original=true/2620664.jpeg"
+  ],
+  "civitai": {
+   "modelId": 149787,
+   "versionId": 167348,
+   "fileId": 126949
+  }
+ },
+ {
+  "id": "civitai-645985",
+  "slot": "photography",
+  "title": "Phone snapshot",
+  "use": "Everyday photographs",
+  "strength": 0.7,
+  "words": [
+   "photo"
+  ],
+  "note": null,
+  "name": "Mobile Cell Phone Photography",
+  "author": "FuenfFingerFaultier",
+  "url": "https://civitai.com/models/645985?modelVersionId=722662",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: RentCivit, Rent",
+  "file": "mobile.safetensors",
+  "size": 340786612,
+  "sha256": "02f7218ee920ed57469a661523b2042b9aafd73323a5804b82b33f20fd47618d",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ea3e4576-943a-483c-ac6d-53a7a76b46eb/original=true/24299146.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0c5652cf-e742-4935-a2b0-3a2105a34daa/original=true/24299155.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d951c73f-16f2-4d63-a8a1-b80639cdca40/original=true/24299149.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7c41bc11-be47-41fa-a7c0-ed0e8dff6cca/original=true/24299163.jpeg"
+  ],
+  "civitai": {
+   "modelId": 645985,
+   "versionId": 722662,
+   "fileId": 637234
+  }
+ },
+ {
+  "id": "hf-stylish-photoshoot",
+  "slot": "photography",
+  "title": "Stylish photo shoot",
+  "use": "Professional studio portraits",
+  "strength": 1.5,
+  "words": [
+   "stylish photoshoot"
+  ],
+  "note": null,
+  "name": "SDXL LoRA slider: stylish photoshoot",
+  "author": "ntc-ai",
+  "url": "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.stylish-photoshoot",
+  "base": "SDXL 1.0",
+  "license": "MIT",
+  "file": "stylish photoshoot.safetensors",
+  "size": 8789076,
+  "sha256": "a922ae36b2c5e31119892b07bbbfd3fb30df5a7b7a471bb00fd49206100beeb9",
+  "pictures": [
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.stylish-photoshoot/resolve/aa496a8338f0a44b895340981d1cab5a0f05e1e0/images/stylish%20photoshoot_17_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.stylish-photoshoot/resolve/aa496a8338f0a44b895340981d1cab5a0f05e1e0/images/stylish%20photoshoot_19_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.stylish-photoshoot/resolve/aa496a8338f0a44b895340981d1cab5a0f05e1e0/images/stylish%20photoshoot_20_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.stylish-photoshoot/resolve/aa496a8338f0a44b895340981d1cab5a0f05e1e0/images/stylish%20photoshoot_21_3.0.png"
+  ],
+  "hub": {
+   "repo": "ntc-ai/SDXL-LoRA-slider.stylish-photoshoot",
+   "revision": "aa496a8338f0a44b895340981d1cab5a0f05e1e0"
+  }
+ },
+ {
+  "id": "civitai-1753819",
+  "slot": "background",
+  "title": "Mediterranean bay terrace",
+  "use": "Mediterranean coast, luxury villas",
+  "strength": 0.8,
+  "words": [
+   "hillside t3rr4c3"
+  ],
+  "note": null,
+  "name": "hillside terrace",
+  "author": "arrssenne",
+  "url": "https://civitai.com/models/1753819?modelVersionId=1984818",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent, Sell, SellMerge",
+  "file": "hillside_t3rr4c3.safetensors",
+  "size": 228454148,
+  "sha256": "40a1806401009c83a5261eb6f75081c645e06a7cf820396e08ced4cbbba7b8b4",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4038cd84-70dd-46ee-9948-014226e9de14/original=true/86849826.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/f81ca6d0-d846-4528-b080-b6d812c6a1f7/original=true/86849836.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c31b8a14-13fe-4495-adea-44dc48a024d3/original=true/86849839.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/14b3c6a5-5d59-4314-b634-f7bf8f57deb8/original=true/86849827.jpeg"
+  ],
+  "civitai": {
+   "modelId": 1753819,
+   "versionId": 1984818,
+   "fileId": 1882285
+  }
+ },
+ {
+  "id": "civitai-594363",
+  "slot": "background",
+  "title": "Mondello beach, Sicily",
+  "use": "Mediterranean beaches",
+  "strength": 0.8,
+  "words": [
+   "Mondello Beach"
+  ],
+  "note": null,
+  "name": "4k Mondello Beach XL",
+  "author": "Felldude",
+  "url": "https://civitai.com/models/594363?modelVersionId=663839",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit",
+  "file": "XL_FD-Mondello-Beach-R16.safetensors",
+  "size": 52072132,
+  "sha256": "cb9a6db4c0c264de7385714cdca8875d8aa35fb43eba5b89c6620a921378be88",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/3fdd181b-64e3-4c37-b325-fff405cc274c/original=true/20880932.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b0935a74-4ed8-441e-856e-17485d3587ca/original=true/20880933.jpeg"
+  ],
+  "civitai": {
+   "modelId": 594363,
+   "versionId": 663839,
+   "fileId": 578862
+  }
+ },
+ {
+  "id": "civitai-591905",
+  "slot": "background",
+  "title": "Rocky cove",
+  "use": "Coastal landscapes",
+  "strength": 0.8,
+  "words": [
+   "secluded beach"
+  ],
+  "note": null,
+  "name": "4k Secluded Beach (Rocky Inlet) XL",
+  "author": "Felldude",
+  "url": "https://civitai.com/models/591905?modelVersionId=660992",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit",
+  "file": "XL_FD-SecludedBeach-R16.safetensors",
+  "size": 47792932,
+  "sha256": "41fa1e85961125e5f78a62c1623f680e64b57c9a766707a81333085f236acb58",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5a759958-9442-4242-a84c-604c48f212a9/original=true/20721804.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/30d6f1bf-d686-4244-933f-c9fb67596a31/original=true/20721806.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/392c7517-199e-480b-b45e-d332e11c5243/original=true/20721805.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/59dafd9c-fab9-4e48-9f01-d5a18afa3081/original=true/20721803.jpeg"
+  ],
+  "civitai": {
+   "modelId": 591905,
+   "versionId": 660992,
+   "fileId": 575999
+  }
+ },
+ {
+  "id": "civitai-1220899",
+  "slot": "background",
+  "title": "Tropical beach house",
+  "use": "Beaches",
+  "strength": 0.8,
+  "words": [
+   "rustic beachfront bung4l0w"
+  ],
+  "note": null,
+  "name": "rustic beachfront bungalow",
+  "author": "arrssenne",
+  "url": "https://civitai.com/models/1220899?modelVersionId=1375464",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent, Sell, SellMerge",
+  "file": "rustic_beachfront_bung4l0w.safetensors",
+  "size": 85453768,
+  "sha256": "0b4eae30e6c679ca07aed19b71a9505553b64963d438a2d7f9d2ca1de3731b41",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0a60404a-0d1e-4e3c-8263-11dbab63378a/original=true/55991120.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ed0d6867-f120-4256-a659-8974f56e817b/original=true/55991126.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/eb1b7a07-7c0e-45d7-bc5b-b221d1bce257/original=true/55991114.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c48be5ca-caab-419d-b15c-7becdc910cca/original=true/55991118.jpeg"
+  ],
+  "civitai": {
+   "modelId": 1220899,
+   "versionId": 1375464,
+   "fileId": 1278382
+  }
+ },
+ {
+  "id": "civitai-1520930",
+  "slot": "background",
+  "title": "Tuscan village",
+  "use": "Historic European streets",
+  "strength": 0.8,
+  "words": [
+   "tuscany-village"
+  ],
+  "note": null,
+  "name": "Tuscany",
+  "author": "kravenor",
+  "url": "https://civitai.com/models/1520930?modelVersionId=1720801",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent, Sell, SellMerge",
+  "file": "Tuscany-000008.safetensors",
+  "size": 228454356,
+  "sha256": "a8343abede90d9cb4067f2a6d789c91153262d032ad66f73c68232a0d99d45e0",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fa9127aa-c842-4d44-8f80-2a15b6c2a226/original=true/72912194.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d8c8fd42-e9e7-45cc-bf53-4bd1234631ee/original=true/72912196.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4a40b91d-790c-401a-93e3-66c02a571739/original=true/72912191.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d515d0ad-aa9c-414f-ae3c-33f66dea8405/original=true/73089888.jpeg"
+  ],
+  "civitai": {
+   "modelId": 1520930,
+   "versionId": 1720801,
+   "fileId": 1621658
+  }
+ },
+ {
+  "id": "civitai-2712208",
+  "slot": "background",
+  "title": "Marble rooftop terrace",
+  "use": "Rooftop terraces",
+  "strength": 0.8,
+  "words": [
+   "marble rooftop t3rr4c3"
+  ],
+  "note": null,
+  "name": "marble rooftop terrace",
+  "author": "arrssenne",
+  "url": "https://civitai.com/models/2712208?modelVersionId=3047008",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent, Sell, SellMerge",
+  "file": "marble_rooftop_t3rr4c3.safetensors",
+  "size": 228466660,
+  "sha256": "d4a5a40ea0d6ccb90b2ef649148028ee4a1038141d224d29c626744448cb95e5",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c8e3af40-d8dc-499d-8b7f-802c7cdba8f8/original=true/134161662.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/10a0703b-23b6-4150-9421-ae278fd356bd/original=true/134161663.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1137fcfa-40f7-40b7-955b-b1f98ccd1ba5/original=true/134161670.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c6849c30-c87a-44d2-bff8-887031f339c5/original=true/134161675.jpeg"
+  ],
+  "civitai": {
+   "modelId": 2712208,
+   "versionId": 3047008,
+   "fileId": 2925724
+  }
+ },
+ {
+  "id": "civitai-168870",
+  "slot": "background",
+  "title": "Luxury hotel lobby",
+  "use": "Luxury hotels",
+  "strength": 0.7,
+  "words": [
+   "hotel"
+  ],
+  "note": null,
+  "name": "JJ's Hotel Interior",
+  "author": "jjhuang",
+  "url": "https://civitai.com/models/168870?modelVersionId=2330608",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: RentCivit",
+  "file": "JJsHotel_XL3.safetensors",
+  "size": 456616508,
+  "sha256": "2c4a968c224a1b72a8e04926633161998071feed3780c3fec887d8bfc73d2007",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4b45cc14-eb53-444a-9c06-dec1f944174d/original=true/106821708.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5d4f2260-944b-4781-82f3-3eba88806856/original=true/106821730.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e8ccad29-b6f6-4500-becc-06ffbe0fa9c4/original=true/106821733.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9f42a3f8-9520-4d98-b0bf-8703572bb346/original=true/106821736.jpeg"
+  ],
+  "civitai": {
+   "modelId": 168870,
+   "versionId": 2330608,
+   "fileId": 2220881
+  }
+ },
+ {
+  "id": "civitai-230579",
+  "slot": "background",
+  "title": "Resort with pool",
+  "use": "Swimming pools, hotels",
+  "strength": 0.7,
+  "words": [
+   "Hotel Building"
+  ],
+  "note": null,
+  "name": "JJ's Architecture - Hotel Building",
+  "author": "jjhuang",
+  "url": "https://civitai.com/models/230579?modelVersionId=398584",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: RentCivit",
+  "file": "JJsHotelBuilding_XL.safetensors",
+  "size": 456500444,
+  "sha256": "07df759d08c47ca23efd5250770026e8028bedf8d7c01e362a66db98c851cc18",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c3b6de95-4ce6-4958-b6f1-3706928fa3e0/original=true/8162682.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ad232361-7db7-4454-9a41-152cb8c8d8d0/original=true/8162672.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7eefad18-cad4-4fa6-be9b-3d8fb3b6ff04/original=true/8162757.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2b59f5be-a689-44fb-9a9a-6d7247a27900/original=true/8162797.jpeg"
+  ],
+  "civitai": {
+   "modelId": 230579,
+   "versionId": 398584,
+   "fileId": 321440
+  }
+ },
+ {
+  "id": "civitai-1162084",
+  "slot": "background",
+  "title": "Luxury living room",
+  "use": "Luxury villas",
+  "strength": 0.7,
+  "words": [
+   "Luxury livingroom"
+  ],
+  "note": null,
+  "name": "JJs Luxury livingroom",
+  "author": "jjhuang",
+  "url": "https://civitai.com/models/1162084?modelVersionId=1307175",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: RentCivit",
+  "file": "JJsLuxuryLivingroom_XL.safetensors",
+  "size": 456495908,
+  "sha256": "5cc1aadf513e8ae26d64a1f67eea58471b490cd3720c2fbb0a34923ca2e95474",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d88b87cb-3a02-4b5a-9562-2f636a463b38/original=true/52775030.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/de153b1f-8eee-457b-84dc-d4573518c20f/original=true/52775047.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fc91b2f9-a643-4a45-bd2c-f91f27adcea4/original=true/52775078.jpeg"
+  ],
+  "civitai": {
+   "modelId": 1162084,
+   "versionId": 1307175,
+   "fileId": 1211360
+  }
+ },
+ {
+  "id": "civitai-1593773",
+  "slot": "background",
+  "title": "Modern office",
+  "use": "Modern offices",
+  "strength": 0.7,
+  "words": [
+   "Office"
+  ],
+  "note": null,
+  "name": "JJ's Interior Office",
+  "author": "jjhuang",
+  "url": "https://civitai.com/models/1593773?modelVersionId=2450714",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: RentCivit",
+  "file": "JJsOffice_Interior_XL2.safetensors",
+  "size": 456536820,
+  "sha256": "07dbab589dee0a87726093c28afbc5cab33ee2926fd21a9077ea102f5a9975a0",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2a18a6f5-6fab-478d-ad22-921374d6f866/original=true/111997152.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0192a6ea-2b8f-4596-a6bd-ba43fe5341f6/original=true/111997157.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0875c8e0-483b-42b4-b047-31dc0744f162/original=true/111997163.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/aab52378-692f-45f5-9a2c-c77b5680f119/original=true/111997175.jpeg"
+  ],
+  "civitai": {
+   "modelId": 1593773,
+   "versionId": 2450714,
+   "fileId": 2341856
+  }
+ },
+ {
+  "id": "civitai-130231",
+  "slot": "background",
+  "title": "Photo studio",
+  "use": "Photography studios",
+  "strength": 0.7,
+  "words": [
+   "photostudio",
+   "shooting light"
+  ],
+  "note": "Its examples show studio equipment.",
+  "name": "撮影スタジオSDXL / photo studio SDXL",
+  "author": "swingwings",
+  "url": "https://civitai.com/models/130231?modelVersionId=142832",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: RentCivit",
+  "file": "PhotoStudio_SDXL_V1.safetensors",
+  "size": 85425428,
+  "sha256": "1d34a57459d1786b85d883bf8cd5498f74fa443ff94335c562f9cec6e93a7777",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5237d4dd-868f-4afb-af16-c9a18f7cc5a9/original=true/2115029.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/820d1dd5-3648-452d-a0b1-21931e6303e0/original=true/2115024.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/61cc1056-26a6-4a32-b52d-5c9a95e5f73b/original=true/2115025.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/be07da7c-79d4-41d2-8ea6-b2df6d726ef0/original=true/2115030.jpeg"
+  ],
+  "civitai": {
+   "modelId": 130231,
+   "versionId": 142832,
+   "fileId": 105155
+  }
+ },
+ {
+  "id": "civitai-2359663",
+  "slot": "background",
+  "title": "Alpine lakeside marina",
+  "use": "Mountain landscapes",
+  "strength": 0.8,
+  "words": [
+   "Alpine lakeside m4r1n4"
+  ],
+  "note": null,
+  "name": "Alpine lakeside marina",
+  "author": "arrssenne",
+  "url": "https://civitai.com/models/2359663?modelVersionId=2653893",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent, Sell, SellMerge",
+  "file": "Alpine_lakeside_m4r1n4.safetensors",
+  "size": 228453916,
+  "sha256": "b9f4a0c18526f34ad0c3216c7d4ee3904c46ebd80f5c453ea1b4057abca607e1",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d32857e5-1407-42d4-bf24-8341d6c646ae/original=true/119719178.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/780ebe09-d09b-4f01-a826-e7f1cb62a376/original=true/119719190.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/71048e3d-6b4d-4c65-be19-ea87603c9764/original=true/119719177.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ff2e7667-6e6d-4e40-8577-d3194b734f28/original=true/119719179.jpeg"
+  ],
+  "civitai": {
+   "modelId": 2359663,
+   "versionId": 2653893,
+   "fileId": 2541759
+  }
+ },
+ {
+  "id": "civitai-2715020",
+  "slot": "background",
+  "title": "Mountain lake at dawn",
+  "use": "Mountain landscapes",
+  "strength": 0.8,
+  "words": [
+   "wooden dock on calm mountain l4k3"
+  ],
+  "note": null,
+  "name": "wooden dock on calm mountain lake",
+  "author": "arrssenne",
+  "url": "https://civitai.com/models/2715020?modelVersionId=3050408",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent, Sell, SellMerge",
+  "file": "wooden_dock_on_calm_mountain_l4k3.safetensors",
+  "size": 228466692,
+  "sha256": "5e9e75e8ff684bd7e578b9d978da8ce0d4abf4357b8337e9ba8dccfd3ad0c937",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4fdeb9fe-d4c8-4514-9c80-fa4bbdaf2b1d/original=true/134261246.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6238ecfe-1821-4384-b68f-861375797e91/original=true/134261244.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/90370fd2-aae2-4c1d-b1af-36b43c95c579/original=true/134261247.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/a85f971d-d74e-448c-8412-3def67c6cbfc/original=true/134261249.jpeg"
+  ],
+  "civitai": {
+   "modelId": 2715020,
+   "versionId": 3050408,
+   "fileId": 2929225
+  }
+ },
+ {
+  "id": "civitai-324435",
+  "slot": "background",
+  "title": "Misty forest",
+  "use": "Forests",
+  "strength": 0.7,
+  "words": [
+   "moody forest"
+  ],
+  "note": null,
+  "name": "Moody Forest 0.1",
+  "author": "wildphilip",
+  "url": "https://civitai.com/models/324435?modelVersionId=363711",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Sell, SellMerge",
+  "file": "Moody_Forest_3.safetensors",
+  "size": 228455076,
+  "sha256": "a6f4d367922bc49ece01e8bb519f584a0b2cb5b887ec7b75e1cc24bdac646ff2",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/cf776869-c1c3-4a39-9cb5-d079b3e2b326/original=true/7247268.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6902f6cd-550b-42cf-a3f2-39284b3e2d2b/original=true/7255228.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2fc53333-8b55-472b-bde3-695a96ed2435/original=true/7255757.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/a4252198-a350-457a-a4f1-60edd23c169d/original=true/7254471.jpeg"
+  ],
+  "civitai": {
+   "modelId": 324435,
+   "versionId": 363711,
+   "fileId": 291857
+  }
+ },
+ {
+  "id": "civitai-231860",
+  "slot": "lighting",
+  "title": "Golden glow",
+  "use": "Golden hour",
+  "strength": 0.6,
+  "words": [
+   "gldnglry"
+  ],
+  "note": null,
+  "name": "Golden Glory - SDXL LoRa",
+  "author": "FrenzyX",
+  "url": "https://civitai.com/models/231860?modelVersionId=261700",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: Image, RentCivit",
+  "file": "gldnglry.safetensors",
+  "size": 170555492,
+  "sha256": "4d091da147a4d32eddb0428319e2b2c3f41e2048386d5dbaf1f94c0e6c9ef026",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c857b70f-c8f6-49d0-90e9-4e5d1a19dcf4/original=true/4562461.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ac1e3ba2-8896-4a35-904d-864574a0435f/original=true/4562463.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b4348323-c9c3-485f-b478-c470a8843caf/original=true/4562462.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/200cec0a-f852-448c-a023-1284e410c00f/original=true/4562465.jpeg"
+  ],
+  "civitai": {
+   "modelId": 231860,
+   "versionId": 261700,
+   "fileId": 203448
+  }
+ },
+ {
+  "id": "civitai-290860",
+  "slot": "lighting",
+  "title": "Warm light",
+  "use": "Sunset, warm indoor light",
+  "strength": 0.6,
+  "words": [
+   "warm light style"
+  ],
+  "note": null,
+  "name": "Cinematic \"Warm Light\" 3200k Lighting Style XL + F1D + Illu + Pony",
+  "author": "EauDeNoire",
+  "url": "https://civitai.com/models/290860?modelVersionId=592197",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "warm light style v2.safetensors",
+  "size": 456488924,
+  "sha256": "cd17e2e9bf5da2969e423c32506f9aa9ad9ce7d4547c1b755ad4afa0de4ef52b",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b6525915-e463-4134-a261-50600140f102/original=true/16840483.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4c03dfbe-3467-4795-9090-75b6bc21a43a/original=true/16840464.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/267e547d-5d28-4020-8654-26e01593a897/original=true/16840466.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/14e2d500-e558-4ba4-b349-fe6b80788756/original=true/16840497.jpeg"
+  ],
+  "civitai": {
+   "modelId": 290860,
+   "versionId": 592197,
+   "fileId": 507398
+  }
+ },
+ {
+  "id": "civitai-269804",
+  "slot": "lighting",
+  "title": "Sun through blinds",
+  "use": "Window light",
+  "strength": 0.8,
+  "words": [
+   "sunlight_str1"
+  ],
+  "note": null,
+  "name": "Sunlight XL LoRA",
+  "author": "terrariyum",
+  "url": "https://civitai.com/models/269804?modelVersionId=307871",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: Image, RentCivit",
+  "file": "sunlight_str1-SDXL_v1-dim64-steps1691.safetensors",
+  "size": 168745308,
+  "sha256": "7bd0174fafc8e75595e7d7e80417819366390321df5387988ef3824535f43e94",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/495fd1ff-5a29-402d-bdc4-e3f1332eec44/original=true/5745812.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6641068d-e334-4afa-8b59-c96c23d534c2/original=true/5745847.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/29093e92-b9a2-450f-bc62-e3e119f64abc/original=true/5643665.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/87f0976f-a0ad-4e15-a960-47b6b59c880c/original=true/5643661.jpeg"
+  ],
+  "civitai": {
+   "modelId": 269804,
+   "versionId": 307871,
+   "fileId": 243342
+  }
+ },
+ {
+  "id": "civitai-280387",
+  "slot": "lighting",
+  "title": "High-key light",
+  "use": "Bright, soft daylight",
+  "strength": 0.6,
+  "words": [
+   "High-key lighting Style"
+  ],
+  "note": null,
+  "name": "High-key lighting Style XL + F1D + Pony + Illu",
+  "author": "EauDeNoire",
+  "url": "https://civitai.com/models/280387?modelVersionId=315742",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "High-key lighting Style.safetensors",
+  "size": 456488692,
+  "sha256": "2cb0ee3f5b09a3cdeb07d3cd4941787e727f4f936a6c26f3f822d43c73a07e4e",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e93359c8-8655-41ef-89ef-27b44431c476/original=true/5940221.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/29e2b0d1-f9e0-4822-8fa5-31ac47e90a17/original=true/5940227.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/69da6d8f-88fc-4aea-addd-99d4a604a4c6/original=true/5940188.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fd570f12-22f4-41b2-af06-f95f83c6973b/original=true/5940182.jpeg"
+  ],
+  "civitai": {
+   "modelId": 280387,
+   "versionId": 315742,
+   "fileId": 250267
+  }
+ },
+ {
+  "id": "civitai-376930",
+  "slot": "lighting",
+  "title": "Diffused light",
+  "use": "Soft portrait lighting",
+  "strength": 0.6,
+  "words": [
+   "diffused light style"
+  ],
+  "note": null,
+  "name": "Diffused Light (Glowing) \"Black Pro Mist\" filter style XL + F1D + ZIB",
+  "author": "EauDeNoire",
+  "url": "https://civitai.com/models/376930?modelVersionId=420915",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "diffused light style.safetensors",
+  "size": 456489060,
+  "sha256": "8251c7dd46885fb1a88571bfec54fd585f3af830581e2342c8d0606d65f9009c",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/727915de-3828-464d-8e2f-f5238d807315/original=true/8934776.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e2e649a4-436c-46fc-ba93-15b0071b0f38/original=true/8934691.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/cf214fdc-8706-452b-9c85-81af64d1d011/original=true/8934547.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6e6e09aa-cc25-4f85-b74a-ab82d494788c/original=true/8934506.jpeg"
+  ],
+  "civitai": {
+   "modelId": 376930,
+   "versionId": 420915,
+   "fileId": 343203
+  }
+ },
+ {
+  "id": "civitai-280454",
+  "slot": "lighting",
+  "title": "Rembrandt light",
+  "use": "Rembrandt lighting",
+  "strength": 0.6,
+  "words": [
+   "Rembrandt Lighting style"
+  ],
+  "note": null,
+  "name": "Rembrandt (Low-Key) Lighting Style XL + SD1.5 + F1D + Illu + Pony + zit",
+  "author": "EauDeNoire",
+  "url": "https://civitai.com/models/280454?modelVersionId=592157",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "Rembrandt Lighting style v2.safetensors",
+  "size": 456489332,
+  "sha256": "b5dcce8668cb6d081ebaf6993c6839f5f93264a559e1b2d09c042c67e4c79109",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/03609a2d-da95-4816-8b24-dde9524e21b0/original=true/16837679.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/be7f232a-6b77-4d6c-8842-59e3a7ddb9d4/original=true/16837676.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/230b2035-31ab-4497-871d-3819ed9de77a/original=true/16837678.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7edf5543-8df3-478e-b08d-9872f4329e1e/original=true/16837685.jpeg"
+  ],
+  "civitai": {
+   "modelId": 280454,
+   "versionId": 592157,
+   "fileId": 507355
+  }
+ },
+ {
+  "id": "civitai-381960",
+  "slot": "lighting",
+  "title": "Butterfly light",
+  "use": "Portrait lighting from above",
+  "strength": 0.6,
+  "words": [
+   "Butterfly Lighting style"
+  ],
+  "note": null,
+  "name": "Butterfly Lighting style (from above) XL + F1D",
+  "author": "EauDeNoire",
+  "url": "https://civitai.com/models/381960?modelVersionId=426357",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "Butterfly Lighting style v2.safetensors",
+  "size": 456488164,
+  "sha256": "e0d54b2411b2685c4929d382ceac1c1c92604bd4dea81922cec10f231f53158f",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/f7d47939-c6f5-4c44-9692-eb7139bc1b94/original=true/9317949.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/07824a9c-411b-448f-aa07-e5a1ae060f6a/original=true/9317958.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b7f44072-6c7f-4df7-9d7e-890bfadf63fb/original=true/9318267.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5749f8f5-2a69-4c91-a172-bff00612921b/original=true/9318317.jpeg"
+  ],
+  "civitai": {
+   "modelId": 381960,
+   "versionId": 426357,
+   "fileId": 353197
+  }
+ },
+ {
+  "id": "civitai-2250412",
+  "slot": "lighting",
+  "title": "Dramatic light",
+  "use": "Dramatic shadows",
+  "strength": 0.7,
+  "words": [],
+  "note": null,
+  "name": "Dramatic Lighting & Realism Enhancer",
+  "author": "maxxxx_civitai",
+  "url": "https://civitai.com/models/2250412?modelVersionId=2533341",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: Image, RentCivit",
+  "file": "Dramatic_Lighting_Fitness_Photography.safetensors",
+  "size": 228454068,
+  "sha256": "95cc72790b22c2820bfac75e9e387fce126505f86fc5763abe03ebc16f7118d2",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/cd299426-f5ca-428d-b496-70f9af9287cf/original=true/115067493.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/771d4510-e778-443d-af7e-0c66073f303d/original=true/115068260.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fa20c036-6abf-4588-90b4-88163e4229e6/original=true/115067564.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/38f4e372-35bd-4b30-9388-4232d569bb52/original=true/115122504.jpeg"
+  ],
+  "civitai": {
+   "modelId": 2250412,
+   "versionId": 2533341,
+   "fileId": 2421522
+  }
+ },
+ {
+  "id": "civitai-380852",
+  "slot": "lighting",
+  "title": "Backlight",
+  "use": "Backlighting",
+  "strength": 0.6,
+  "words": [
+   "backlight style"
+  ],
+  "note": "It can turn faces dark.",
+  "name": "Backlight (Hair light) cinematic lighting style XL + F1D",
+  "author": "EauDeNoire",
+  "url": "https://civitai.com/models/380852?modelVersionId=425158",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "backlight style.safetensors",
+  "size": 456488220,
+  "sha256": "71ecac1bc59e30ab4c440348721748a5b09430dd2c1c9089ec0a60e956b53fb9",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ec1258ac-f3e5-41ce-9210-457ff3d46736/original=true/9042776.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1b475ee0-9795-4b77-aa66-b0a7ff1eb4bf/original=true/9043045.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4595690e-2ceb-4719-99f4-db80f4f5cb7c/original=true/9043067.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0b32a657-fe41-4fa4-9f6c-d570d7e8934b/original=true/9042957.jpeg"
+  ],
+  "civitai": {
+   "modelId": 380852,
+   "versionId": 425158,
+   "fileId": 346549
+  }
+ },
+ {
+  "id": "civitai-380539",
+  "slot": "lighting",
+  "title": "Rim light",
+  "use": "Rim lighting",
+  "strength": 0.45,
+  "words": [
+   "zavy-rmlght"
+  ],
+  "note": "Its creator advises no more than 0.7.",
+  "name": "Zavy's Rimlight - SDXL",
+  "author": "Zavy",
+  "url": "https://civitai.com/models/380539?modelVersionId=424827",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit",
+  "file": "zavy-rmlght-sdxl.safetensors",
+  "size": 228439036,
+  "sha256": "e800487d046ef89ed1bbd341124ac1d44ca247d3a6963f8c9fd1876be635a648",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6d40c939-2a1c-4a4b-adb5-0bc12c610fab/original=true/9030206.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7924736a-07f4-4f42-b3a3-8f518d22cbd4/original=true/9030202.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/55483836-c57a-41ae-ba5e-8c7802afcb14/original=true/9030201.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/eb00bb75-8698-41ba-aa0d-8902c55153d9/original=true/9030171.jpeg"
+  ],
+  "civitai": {
+   "modelId": 380539,
+   "versionId": 424827,
+   "fileId": 346244
+  }
+ },
+ {
+  "id": "civitai-109613",
+  "slot": "lighting",
+  "title": "Neon",
+  "use": "Neon lighting",
+  "strength": 0.7,
+  "words": [
+   "neon"
+  ],
+  "note": null,
+  "name": "Neon Environments",
+  "author": "CN_Signal",
+  "url": "https://civitai.com/models/109613?modelVersionId=150496",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: RentCivit",
+  "file": "Neon_Environments-SDXL.safetensors",
+  "size": 170544300,
+  "sha256": "61f7b0662cda82c37d5e19b2fc7fbe3e3391b4c45cbf63cff88cf1eaf9ddc503",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e40d6d33-2888-4693-8ba1-5a4c8ca1d2c5/original=true/2248270.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6caea6c1-f3c6-4304-9fba-4cbb31b40130/original=true/2248268.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b5f22a3e-2594-4bfe-b436-c5227d6ee59c/original=true/2248267.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d87dfb41-4607-40b2-8a2e-a777ac69a594/original=true/2248269.jpeg"
+  ],
+  "civitai": {
+   "modelId": 109613,
+   "versionId": 150496,
+   "fileId": 243165
+  }
+ },
+ {
+  "id": "civitai-613783",
+  "slot": "lighting",
+  "title": "Rays of light",
+  "use": "Volumetric lighting",
+  "strength": 0.7,
+  "words": [
+   "godrays"
+  ],
+  "note": null,
+  "name": "Godrays-GMR",
+  "author": "Artikuz_Ai",
+  "url": "https://civitai.com/models/613783?modelVersionId=686141",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: Image, RentCivit",
+  "file": "realistic godrays-GMR.safetensors",
+  "size": 185968776,
+  "sha256": "d3e3a7ffcdff59e231b86eac4db57980b50aaa2821e27545983ff1daccab0c29",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/85c8c52c-e75c-4aa7-8724-2c9288e64888/original=true/22186833.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/bae3f36f-4d98-4ff8-b062-be02597da628/original=true/22187248.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ab2d7715-c2ef-4842-a03f-ffca36002490/original=true/22187290.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/48daad2b-788f-4070-81db-fa620484e29e/original=true/22187288.jpeg"
+  ],
+  "civitai": {
+   "modelId": 613783,
+   "versionId": 686141,
+   "fileId": 601115
+  }
+ },
+ {
+  "id": "civitai-295530",
+  "slot": "lighting",
+  "title": "Night contrast",
+  "use": "Night photography",
+  "strength": 0.7,
+  "words": [
+   "low-key"
+  ],
+  "note": null,
+  "name": "Zavy's Dark Atmospheric Contrast - SDXL",
+  "author": "Zavy",
+  "url": "https://civitai.com/models/295530?modelVersionId=332071",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit",
+  "file": "zavy-cntrst-sdxl.safetensors",
+  "size": 227590972,
+  "sha256": "490e897006227a8561195ee02de4fa1f7247d0159ec68de47a0a53b10eb65701",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/a4deede0-d365-4b9e-b572-2a1ef2abd312/original=true/6341888.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/3cdd58ac-3fa8-484f-962b-2fa3e9ac7086/original=true/6341889.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d7897e5c-4ad1-410e-86ca-7a4fdf0af6a0/original=true/6341921.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/877a6ca4-67cd-4f6f-bf5e-5db365ac97f1/original=true/6341913.jpeg"
+  ],
+  "civitai": {
+   "modelId": 295530,
+   "versionId": 332071,
+   "fileId": 263260
+  }
+ },
+ {
+  "id": "hf-studio-lighting",
+  "slot": "lighting",
+  "title": "Studio light",
+  "use": "Professional studio lighting",
+  "strength": 1.5,
+  "words": [
+   "studio lighting"
+  ],
+  "note": null,
+  "name": "SDXL LoRA slider: studio lighting",
+  "author": "ntc-ai",
+  "url": "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.studio-lighting",
+  "base": "SDXL 1.0",
+  "license": "MIT",
+  "file": "studio lighting.safetensors",
+  "size": 8789076,
+  "sha256": "570308fdf96ea596e7a12947bd512514a0867fce894edbe9ab013ec8e0f1c62e",
+  "pictures": [
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.studio-lighting/resolve/003599762288acac6ef5cf081cca7c7dc02a1aef/images/studio%20lighting_17_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.studio-lighting/resolve/003599762288acac6ef5cf081cca7c7dc02a1aef/images/studio%20lighting_19_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.studio-lighting/resolve/003599762288acac6ef5cf081cca7c7dc02a1aef/images/studio%20lighting_20_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.studio-lighting/resolve/003599762288acac6ef5cf081cca7c7dc02a1aef/images/studio%20lighting_21_3.0.png"
+  ],
+  "hub": {
+   "repo": "ntc-ai/SDXL-LoRA-slider.studio-lighting",
+   "revision": "003599762288acac6ef5cf081cca7c7dc02a1aef"
+  }
+ },
+ {
+  "id": "hf-cinematic-lighting",
+  "slot": "lighting",
+  "title": "Cinematic light",
+  "use": "Cinematic lighting",
+  "strength": 1.5,
+  "words": [
+   "cinematic lighting"
+  ],
+  "note": null,
+  "name": "SDXL LoRA slider: cinematic lighting",
+  "author": "ntc-ai",
+  "url": "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.cinematic-lighting",
+  "base": "SDXL 1.0",
+  "license": "MIT",
+  "file": "cinematic lighting.safetensors",
+  "size": 8789076,
+  "sha256": "529daf6ffd2d73bf54a1a923cac66b6c2a3e4e80998d05498d48208266bfda6c",
+  "pictures": [
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.cinematic-lighting/resolve/53161a1fef0bd14bf3dfd696a3455bcb611b9802/images/cinematic%20lighting_17_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.cinematic-lighting/resolve/53161a1fef0bd14bf3dfd696a3455bcb611b9802/images/cinematic%20lighting_19_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.cinematic-lighting/resolve/53161a1fef0bd14bf3dfd696a3455bcb611b9802/images/cinematic%20lighting_20_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.cinematic-lighting/resolve/53161a1fef0bd14bf3dfd696a3455bcb611b9802/images/cinematic%20lighting_21_3.0.png"
+  ],
+  "hub": {
+   "repo": "ntc-ai/SDXL-LoRA-slider.cinematic-lighting",
+   "revision": "53161a1fef0bd14bf3dfd696a3455bcb611b9802"
+  }
+ },
+ {
+  "id": "civitai-122359",
+  "slot": "other",
+  "title": "Detail tweaker",
+  "use": "Fine detail",
+  "strength": 0.8,
+  "words": [],
+  "note": null,
+  "name": "Detail Tweaker XL",
+  "author": "w4r10ck",
+  "url": "https://civitai.com/models/122359?modelVersionId=135867",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: Image, RentCivit, Rent",
+  "file": "add-detail-xl.safetensors",
+  "size": 228452344,
+  "sha256": "0d9bd1b873a7863e128b4672e3e245838858f71469a3cec58123c16c06f83bd7",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/217179cb-87a0-4e96-8d77-e410f757aba0/original=true/1917130.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1132c8aa-053e-468b-9f80-32a071f73f57/original=true/1917133.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/270b159f-d91b-424b-8ac6-14857726f1f1/original=true/1917136.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/f7cef77a-eabb-4d89-9faa-399bef495e32/original=true/1917137.jpeg"
+  ],
+  "civitai": {
+   "modelId": 122359,
+   "versionId": 135867,
+   "fileId": 99264
+  }
+ },
+ {
+  "id": "civitai-972925",
+  "slot": "other",
+  "title": "Natural skin",
+  "use": "Skin texture",
+  "strength": 0.5,
+  "words": [
+   "natural skin texture"
+  ],
+  "note": null,
+  "name": "Super Skin Detailer By Stable Yogi",
+  "author": "Stable_Yogi",
+  "url": "https://civitai.com/models/972925?modelVersionId=1089462",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; commercial use: Image, RentCivit",
+  "file": "Super_Skin_Detailer_By_Stable_Yogi_SD0_V1.safetensors",
+  "size": 114429108,
+  "sha256": "9a2367f5d260c9371ce16804f6ed0d18ce2fa3c09556be7c622596a9c7448e67",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/519a707b-18ba-4f45-9ab5-4dfb303579e0/original=true/41535004.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/793e8e03-d4d8-4d52-a9bc-2c643bd59695/original=true/41535006.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9eed4bdd-27ec-4008-b784-affbfc94428c/original=true/41535013.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/beaf2ee4-7a98-408b-8603-b61b12cf2cef/original=true/41535017.jpeg"
+  ],
+  "civitai": {
+   "modelId": 972925,
+   "versionId": 1089462,
+   "fileId": 994485
+  }
+ },
+ {
+  "id": "civitai-285909",
+  "slot": "other",
+  "title": "Freckles",
+  "use": "Freckles, skin",
+  "strength": 0.8,
+  "words": [
+   "Freckles"
+  ],
+  "note": "It adds freckles to everybody in the picture.",
+  "name": "Freckles & Skin XL",
+  "author": "MakeThemComeAliveAIArt",
+  "url": "https://civitai.com/models/285909?modelVersionId=321609",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent",
+  "file": "Cosine_freck.safetensors",
+  "size": 228476988,
+  "sha256": "174f7922325c09b84980c979bd56d9075451e251d8f3013a3b6167d606ec7e07",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/87fdee8b-d71d-4f6a-8484-7aa03b465ddc/original=true/6083804.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b7cde278-d591-4587-b7c4-f34702aea7b0/original=true/6083800.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1dacdae5-1481-4a45-9f9f-18c676524dc0/original=true/6083904.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fafc8ed9-e54e-454d-860c-2683dab6f8af/original=true/6083903.jpeg"
+  ],
+  "civitai": {
+   "modelId": 285909,
+   "versionId": 321609,
+   "fileId": 254461
+  }
+ },
+ {
+  "id": "civitai-118427",
+  "slot": "other",
+  "title": "Realistic eyes",
+  "use": "Eyes",
+  "strength": 0.6,
+  "words": [],
+  "note": "It can change the color of the eyes.",
+  "name": "Perfect Eyes XL",
+  "author": "Deizor",
+  "url": "https://civitai.com/models/118427?modelVersionId=128461",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit, Rent, Sell, SellMerge",
+  "file": "PerfectEyesXL.safetensors",
+  "size": 228453996,
+  "sha256": "f248364cf0acc7a00bc4b5145b44c0dfbf10e71e9b0efb6b77f0956aeaf2411c",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/cb6d5e7f-ab3b-4e63-9e49-cacabd99dcb9/original=true/1772388.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e6414ebf-fe5b-4eaa-9dcd-39459bfc22f2/original=true/1772443.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/95089c2a-cf2c-499e-80c6-ce39bee6fc8b/original=true/1772394.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/62f45669-bd0e-403d-a868-2fbb1987f06e/original=true/1772406.jpeg"
+  ],
+  "civitai": {
+   "modelId": 118427,
+   "versionId": 128461,
+   "fileId": 92996
+  }
+ },
+ {
+  "id": "civitai-1705430",
+  "slot": "other",
+  "title": "Touch of realism",
+  "use": "Realism, camera look",
+  "strength": 0.5,
+  "words": [
+   "touch-of-realismV2"
+  ],
+  "note": null,
+  "name": "Touch of Realism [SDXL]",
+  "author": "Huslyo123",
+  "url": "https://civitai.com/models/1705430?modelVersionId=1934796",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Rent, RentCivit, Image",
+  "file": "Touch_of_Realism_SDXL_V2.safetensors",
+  "size": 456487380,
+  "sha256": "38f36eec93fe60b0bbfbe2ebbd28eef411e38e50b3fafc1c096ddcfca435a2ea",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fcbee9d2-3c80-46ce-8c7d-57e2278dc6d0/original=true/84054105.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7d601064-deec-4042-8f16-46902738d082/original=true/84054114.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9201e632-fbc9-4dbd-a161-84fffd022cea/original=true/84054110.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1991bc9b-47c5-476d-8a9a-66c9707e8683/original=true/84054116.jpeg"
+  ],
+  "civitai": {
+   "modelId": 1705430,
+   "versionId": 1934796,
+   "fileId": 1832501
+  }
+ },
+ {
+  "id": "civitai-324815",
+  "slot": "other",
+  "title": "Sharp background",
+  "use": "Less background blur",
+  "strength": 1,
+  "words": [
+   "sharp background"
+  ],
+  "note": null,
+  "name": "Better Blur Control / Less Depth of Field XL LoRA",
+  "author": "Cybernella",
+  "url": "https://civitai.com/models/324815?modelVersionId=364137",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Rent, RentCivit, Image",
+  "file": "blur_control_xl_v1.safetensors",
+  "size": 340768396,
+  "sha256": "72c7ee925f08880a63790134ff809a4cf6a46e42462b1c33ec1199f393cd37ea",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/bf86159a-5562-4523-ba42-752a06994667/original=true/7188221.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6da7c4b2-ea24-4f4c-9fee-e40da5bca604/original=true/7188222.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0ea1f04f-dd2e-4d97-9522-a2ca682c4df7/original=true/7188251.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5a1aee8a-cace-49aa-83d6-78ab71428c57/original=true/7188224.jpeg"
+  ],
+  "civitai": {
+   "modelId": 324815,
+   "versionId": 364137,
+   "fileId": 291043
+  }
+ },
+ {
+  "id": "civitai-179959",
+  "slot": "other",
+  "title": "Vivid color",
+  "use": "Color enhancement",
+  "strength": 1.5,
+  "words": [],
+  "note": null,
+  "name": "HDR color adjusting slider",
+  "author": "RoyD",
+  "url": "https://civitai.com/models/179959?modelVersionId=201969",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Image, RentCivit",
+  "file": "HDR_100steps.safetensors",
+  "size": 23475720,
+  "sha256": "067f58291776f50b82249825e4d96cffb1faa3144dcdafeef16d96a1a6d5fae7",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/60222f1a-90d1-4c69-b639-03b54a354530/original=true/3215378.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ee415a52-876c-4c38-9752-41ffb58bbd1d/original=true/3215379.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9a64ee79-4d70-4538-9cc5-9f4a5cc01de7/original=true/3215372.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e0f11fc8-31dd-40dd-b7cd-b3cb4455b4a1/original=true/3215375.jpeg"
+  ],
+  "civitai": {
+   "modelId": 179959,
+   "versionId": 201969,
+   "fileId": 154722
+  }
+ },
+ {
+  "id": "civitai-717061",
+  "slot": "other",
+  "title": "Long wavy hair",
+  "use": "Hairstyles, hair detail",
+  "strength": 0.7,
+  "words": [
+   "l0ngha1r"
+  ],
+  "note": "It can hide a character’s own hair.",
+  "name": "Long hair SDXL",
+  "author": "watermelonsoup",
+  "url": "https://civitai.com/models/717061?modelVersionId=1012323",
+  "base": "SDXL 1.0",
+  "license": "credit not required; commercial use: Sell, Image, RentCivit, Rent, SellMerge",
+  "file": "Long_hair_LoRA_for_SDXL_v2.safetensors",
+  "size": 228462908,
+  "sha256": "30696383a93f776efefbd3f8ee1cad9012d2aea0cc78633deeef4f88ad721554",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/aa7eba46-b262-4f1c-8445-e7f9c6b37842/original=true/37519758.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e55c33f4-8531-4700-831e-8176c02d04b8/original=true/37519759.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/f8d8c24e-2b8e-444e-b2c9-9f5f617bae8a/original=true/37519760.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fe345ed5-4eb6-4e09-a3ff-7e1a35a7d21e/original=true/28414202.jpeg"
+  ],
+  "civitai": {
+   "modelId": 717061,
+   "versionId": 1012323,
+   "fileId": 917889
+  }
+ },
+ {
+  "id": "civitai-117950",
+  "slot": "other",
+  "title": "Statement jewelry",
+  "use": "Jewelry and accessories",
+  "strength": 0.7,
+  "words": [
+   "Haute_Couture"
+  ],
+  "note": null,
+  "name": "Haute Couture XL - by EDG",
+  "author": "EDG",
+  "url": "https://civitai.com/models/117950?modelVersionId=127894",
+  "base": "SDXL 1.0",
+  "license": "credit the creator; no commercial use",
+  "file": "Haute_CoutureXL.safetensors",
+  "size": 228455876,
+  "sha256": "e9feb1126081114cb0eecca3399d53a792d7e1567e820a4498d3b852e932a82b",
+  "pictures": [
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2095f715-2539-41e4-8a98-1525e2a34879/original=true/1760651.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/f9f02c32-ff7a-416d-8777-374773d1b054/original=true/1760733.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/cfb21ee0-f5c1-4568-bb0a-2d05f3030bac/original=true/1760731.jpeg",
+   "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/be6c365d-fd10-43de-9c68-4f828970eae3/original=true/1760652.jpeg"
+  ],
+  "civitai": {
+   "modelId": 117950,
+   "versionId": 127894,
+   "fileId": 92537
+  }
+ },
+ {
+  "id": "hf-friendly-smile",
+  "slot": "other",
+  "title": "Friendly smile",
+  "use": "Natural smiles",
+  "strength": 1.5,
+  "words": [
+   "friendly smile"
+  ],
+  "note": null,
+  "name": "SDXL LoRA slider: friendly smile",
+  "author": "ntc-ai",
+  "url": "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.friendly-smile",
+  "base": "SDXL 1.0",
+  "license": "MIT",
+  "file": "friendly smile.safetensors",
+  "size": 8789076,
+  "sha256": "188bc958150897a7ee5ee9de6d33693d05d71993e98e9e0c439fef1023f96b85",
+  "pictures": [
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.friendly-smile/resolve/3f9eaa706f37b30db4103473a346b59aba256374/images/friendly%20smile_17_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.friendly-smile/resolve/3f9eaa706f37b30db4103473a346b59aba256374/images/friendly%20smile_19_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.friendly-smile/resolve/3f9eaa706f37b30db4103473a346b59aba256374/images/friendly%20smile_20_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.friendly-smile/resolve/3f9eaa706f37b30db4103473a346b59aba256374/images/friendly%20smile_21_3.0.png"
+  ],
+  "hub": {
+   "repo": "ntc-ai/SDXL-LoRA-slider.friendly-smile",
+   "revision": "3f9eaa706f37b30db4103473a346b59aba256374"
+  }
+ },
+ {
+  "id": "hf-laughing",
+  "slot": "other",
+  "title": "Laughing",
+  "use": "Facial expressions",
+  "strength": 1.5,
+  "words": [
+   "laughing"
+  ],
+  "note": null,
+  "name": "SDXL LoRA slider: laughing",
+  "author": "ntc-ai",
+  "url": "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.laughing",
+  "base": "SDXL 1.0",
+  "license": "MIT",
+  "file": "laughing.safetensors",
+  "size": 8789076,
+  "sha256": "3c7cb17eeba8a93b3e1a2e089ba3db237125f3f7f4b9804cf72937f81663f458",
+  "pictures": [
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.laughing/resolve/206be21d85748584ea6a87e7737a678d15dfcd58/images/laughing_17_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.laughing/resolve/206be21d85748584ea6a87e7737a678d15dfcd58/images/laughing_19_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.laughing/resolve/206be21d85748584ea6a87e7737a678d15dfcd58/images/laughing_20_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.laughing/resolve/206be21d85748584ea6a87e7737a678d15dfcd58/images/laughing_21_3.0.png"
+  ],
+  "hub": {
+   "repo": "ntc-ai/SDXL-LoRA-slider.laughing",
+   "revision": "206be21d85748584ea6a87e7737a678d15dfcd58"
+  }
+ },
+ {
+  "id": "hf-makeup",
+  "slot": "other",
+  "title": "Makeup",
+  "use": "Makeup",
+  "strength": 1.5,
+  "words": [
+   "makeup"
+  ],
+  "note": null,
+  "name": "SDXL LoRA slider: makeup",
+  "author": "ntc-ai",
+  "url": "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.makeup",
+  "base": "SDXL 1.0",
+  "license": "MIT",
+  "file": "makeup.safetensors",
+  "size": 8789076,
+  "sha256": "58e5f9a1f9c2a56d2f90417c9360944dd9fe17ff2144231c33365e76e76366b1",
+  "pictures": [
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.makeup/resolve/82dd7310e3573e0bb1289a76d926138717451aee/images/makeup_17_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.makeup/resolve/82dd7310e3573e0bb1289a76d926138717451aee/images/makeup_19_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.makeup/resolve/82dd7310e3573e0bb1289a76d926138717451aee/images/makeup_20_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.makeup/resolve/82dd7310e3573e0bb1289a76d926138717451aee/images/makeup_21_3.0.png"
+  ],
+  "hub": {
+   "repo": "ntc-ai/SDXL-LoRA-slider.makeup",
+   "revision": "82dd7310e3573e0bb1289a76d926138717451aee"
+  }
+ },
+ {
+  "id": "hf-curly-hair",
+  "slot": "other",
+  "title": "Curly hair",
+  "use": "Hairstyles",
+  "strength": 1.5,
+  "words": [
+   "curly hair"
+  ],
+  "note": "It can hide a character’s own hair.",
+  "name": "SDXL LoRA slider: curly hair",
+  "author": "ntc-ai",
+  "url": "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.curly-hair",
+  "base": "SDXL 1.0",
+  "license": "MIT",
+  "file": "curly hair.safetensors",
+  "size": 8789076,
+  "sha256": "5b986d187ee334bd702c9a56e34ada2c8c6770d742b40b6ea98a2c22827d8e19",
+  "pictures": [
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.curly-hair/resolve/dfd6d14455b8f0a4c67feaa7c70a92989b0d8f86/images/curly%20hair_17_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.curly-hair/resolve/dfd6d14455b8f0a4c67feaa7c70a92989b0d8f86/images/curly%20hair_19_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.curly-hair/resolve/dfd6d14455b8f0a4c67feaa7c70a92989b0d8f86/images/curly%20hair_20_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.curly-hair/resolve/dfd6d14455b8f0a4c67feaa7c70a92989b0d8f86/images/curly%20hair_21_3.0.png"
+  ],
+  "hub": {
+   "repo": "ntc-ai/SDXL-LoRA-slider.curly-hair",
+   "revision": "dfd6d14455b8f0a4c67feaa7c70a92989b0d8f86"
+  }
+ },
+ {
+  "id": "hf-nice-hands",
+  "slot": "other",
+  "title": "Better hands",
+  "use": "Hands",
+  "strength": 1.5,
+  "words": [
+   "nice hands"
+  ],
+  "note": null,
+  "name": "SDXL LoRA slider: nice hands",
+  "author": "ntc-ai",
+  "url": "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.nice-hands",
+  "base": "SDXL 1.0",
+  "license": "MIT",
+  "file": "nice hands.safetensors",
+  "size": 8789076,
+  "sha256": "4e45c799a131e5798b85573bbd0f180e03f8970c2392364ba0436fc9adf1fd51",
+  "pictures": [
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.nice-hands/resolve/89f6f790f8e4946a384b66281ac76aef91c3323a/images/nice%20hands_17_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.nice-hands/resolve/89f6f790f8e4946a384b66281ac76aef91c3323a/images/nice%20hands_19_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.nice-hands/resolve/89f6f790f8e4946a384b66281ac76aef91c3323a/images/nice%20hands_20_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.nice-hands/resolve/89f6f790f8e4946a384b66281ac76aef91c3323a/images/nice%20hands_21_3.0.png"
+  ],
+  "hub": {
+   "repo": "ntc-ai/SDXL-LoRA-slider.nice-hands",
+   "revision": "89f6f790f8e4946a384b66281ac76aef91c3323a"
+  }
+ },
+ {
+  "id": "hf-sharp-focus",
+  "slot": "other",
+  "title": "Sharp focus",
+  "use": "Sharpness",
+  "strength": 1.5,
+  "words": [
+   "sharp focus"
+  ],
+  "note": null,
+  "name": "SDXL LoRA slider: sharp focus",
+  "author": "ntc-ai",
+  "url": "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.sharp-focus",
+  "base": "SDXL 1.0",
+  "license": "MIT",
+  "file": "sharp focus.safetensors",
+  "size": 8789076,
+  "sha256": "59ac81f6e61a16ea3875f680b78943cfdcf17e43bd25e7e0ec571ed78b6caf5c",
+  "pictures": [
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.sharp-focus/resolve/5f4d1339010cfd32f7c7a87b514d8ae745d2650d/images/sharp%20focus_17_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.sharp-focus/resolve/5f4d1339010cfd32f7c7a87b514d8ae745d2650d/images/sharp%20focus_19_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.sharp-focus/resolve/5f4d1339010cfd32f7c7a87b514d8ae745d2650d/images/sharp%20focus_20_3.0.png",
+   "https://huggingface.co/ntc-ai/SDXL-LoRA-slider.sharp-focus/resolve/5f4d1339010cfd32f7c7a87b514d8ae745d2650d/images/sharp%20focus_21_3.0.png"
+  ],
+  "hub": {
+   "repo": "ntc-ai/SDXL-LoRA-slider.sharp-focus",
+   "revision": "5f4d1339010cfd32f7c7a87b514d8ae745d2650d"
+  }
+ }
+]

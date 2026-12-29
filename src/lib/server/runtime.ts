@@ -6,6 +6,7 @@ import { openDb } from "./db";
 import { JobService } from "./jobService";
 import { SdxlWorker } from "./hub/sdxl";
 import { LocalAi } from "./local/localAi";
+import { Offers } from "./mixer/offers";
 import { createDemoProvider } from "./providers/demo";
 import { createMuapiProvider, readBalance } from "./providers/muapi";
 import { Presets } from "./presets";
@@ -46,6 +47,8 @@ interface Runtime {
   prompts: Prompts | null;
   /** What was saved in the LoRA Mixer. */
   combinations: Combinations;
+  /** LoRAs that the LoRA Mixer proposes. */
+  offers: Offers | null;
   /** Lets submissions in progress get their answer, then closes the database. */
   close: () => Promise<void>;
 }
@@ -127,7 +130,18 @@ function start(): Runtime {
   };
   const photosTimer = setInterval(() => void photos.tick(), 1000);
   photosTimer.unref();
-  const previewTimer = setInterval(() => previews.tick(), 60_000);
+  const offers = local && new Offers(dataDir, { downloads: local.downloads, loras: local.loras, loraFolder: () => local.newLoras(), civitaiState: () => local.civitaiState() });
+  /** Approved files that waited for the Civitai key or for the drive. */
+  const beginOffers = () => {
+    try {
+      offers?.begin();
+    } catch (error) {
+      console.error("[azulejo] approved LoRAs didn't start:", error instanceof Error ? error.message : "unknown error");
+    }
+  };
+  if (local && offers) local.accompany = (sha256, target) => offers.accompany(sha256, target);
+  beginOffers();
+  const previewTimer = setInterval(() => (previews.tick(), beginOffers()), 60_000);
   previewTimer.unref();
   const qualityTimer = setInterval(() => qualities.tick(), 5000);
   qualityTimer.unref();
@@ -169,6 +183,7 @@ function start(): Runtime {
     photos,
     women,
     prompts,
+    offers,
     combinations: new Combinations({ db, picture: (id) => jobs.image(id) !== null }),
     close: async () => {
       clearInterval(trainingTimer);
