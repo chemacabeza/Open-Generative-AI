@@ -1,307 +1,966 @@
 #!/usr/bin/env bash
-# Run Open Generative AI on Ubuntu.
-#
-# Usage: ./run.sh <command> [options]
-# Run `./run.sh help` for the list of commands.
-#
-# The script can be run from any directory; it always works from the repo root.
+# Azulejo Studio in Docker: ./run.sh starts everything. ./run.sh help lists the rest.
+set -Eeuo pipefail
 
-set -euo pipefail
+ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+readonly ROOT SERVICE=studio CONTAINER=azulejo-studio-app TRAINER=azulejo-studio-trainer IMAGE=azulejo-studio:local PREVIEW=azulejo-studio-preview PREVIEW_PORT=4312
+readonly MIN_BUILD_GB=8 MIN_DATA_GB=5 HEALTH_SECONDS=180
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$REPO_ROOT"
+STORAGE=/media/Shared/Azulejo-Studio
+PORT=4311
+EXTRA=auto
+OPEN=1
+GUI=0
+MODE=
+GPU_NAME=
+GPU_PROBLEM=
+TRAINING=0
 
-MIN_NODE_MAJOR=18
-# Port for `web` and `prod`. If it's taken, the next free port is used.
-# Override with: PORT=4000 ./run.sh web
-PORT="${PORT:-3000}"
-DOCKER_PORT=3001   # fixed by docker-compose.yml
-SUBMODULE_PACKAGES=(
-  packages/Vibe-Workflow/packages/workflow-builder
-  packages/Open-Poe-AI/packages/agents
-  packages/Open-AI-Design-Agent/packages/design-agent
+# ---------- Output ----------
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then G=$'\e[32m' R=$'\e[31m' Y=$'\e[33m' B=$'\e[1m' N=$'\e[0m'; else G='' R='' Y='' B='' N=''; fi
+ok()   { printf '%s[OK]%s %s\n' "$G" "$N" "$*"; }
+warn() { printf '%s[!!]%s %s\n' "$Y" "$N" "$*" >&2; }
+bad()  { printf '%s[NO]%s %s\n' "$R" "$N" "$*" >&2; }
+info() { printf '     %s\n' "$*"; }
+
+# Says what went wrong and what to do about it. Without a terminal, in a window.
+die() {
+  local message="$1"; shift || true
+  bad "$message"
+  local line text="$message"
+  for line in "$@"; do info "$line" >&2; text+=$'\n\n'"$line"; done
+  if (( GUI )); then
+    if command -v zenity >/dev/null; then zenity --error --no-markup --width=520 --title="Azulejo Studio Docker" --text="$text" 2>/dev/null || true
+    elif command -v notify-send >/dev/null; then notify-send -u critical "Azulejo Studio Docker" "$text" || true
+    fi
+  fi
+  trap - ERR
+  exit 1
+}
+unexpected() { die "Something unexpected failed (line $1: ${2%%$'\n'*})." "Check the setup with: $ROOT/run.sh doctor"; }
+trap 'unexpected "$LINENO" "$BASH_COMMAND"' ERR
+
+# ---------- Settings ----------
+# Read as text and never run, so the file can't execute anything.
+load_settings() {
+  local file="$ROOT/.env.docker" line name value
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*([A-Z_]+)=(.*)$ ]] || continue
+    name="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+    value="${value%"${value##*[![:space:]]}"}"
+    [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]] && value="${BASH_REMATCH[1]}"
+    case "$name" in
+      AZULEJO_STORAGE) STORAGE="${value%/}" ;;
+      AZULEJO_PORT) PORT="$value" ;;
+      AZULEJO_EXTRA_FOLDERS) EXTRA="$value" ;;
+      AZULEJO_OPEN_BROWSER) OPEN="$value" ;;
+      *KEY*|*TOKEN*|*SECRET*) warn "$name in .env.docker is ignored. Keys belong in $STORAGE/Docker/config/keys.env." ;;
+    esac
+  done < "$file"
+  [[ "$STORAGE" == /?* ]] || die "AZULEJO_STORAGE must be a full path." "Change it in $file."
+  if ! [[ "$PORT" =~ ^[0-9]{4,5}$ ]] || (( PORT < 1024 || PORT > 65535 )); then die "AZULEJO_PORT must be a number from 1024 to 65535." "Change it in $file."; fi
+}
+
+compose() {
+  local files=(-f "$ROOT/compose.yaml")
+  [[ "$MODE" == gpu ]] && files+=(-f "$ROOT/compose.gpu.yaml")
+  [[ -f "$STORAGE/Docker/config/folders.json" ]] && files+=(-f "$STORAGE/Docker/config/folders.json")
+  (( TRAINING )) && files+=(--profile training)
+  AZULEJO_STORAGE="$STORAGE" AZULEJO_PORT="$PORT" AZULEJO_UID="$(id -u)" AZULEJO_GID="$(id -g)" \
+    AZULEJO_FINGERPRINT="${FINGERPRINT:-unknown}" TZ="${TZ:-$(cat /etc/timezone 2>/dev/null || echo UTC)}" \
+    docker compose --project-directory "$ROOT" --env-file /dev/null "${files[@]}" "$@"
+}
+
+# The mode of the last start, so that every command talks about the same setup.
+remember_mode() { printf '%s\n' "$MODE" > "$STORAGE/Docker/config/mode"; }
+recall_mode() { MODE="$(cat "$STORAGE/Docker/config/mode" 2>/dev/null || true)"; [[ "$MODE" == gpu || "$MODE" == cpu ]] || MODE=cpu; }
+
+# ---------- Checks ----------
+check_docker() {
+  command -v docker >/dev/null || die "Docker isn't installed." "Install Docker Engine: https://docs.docker.com/engine/install/ubuntu/"
+  local answer
+  if ! answer="$(docker info --format '{{.ServerVersion}}' 2>&1)"; then
+    if [[ "$answer" == *"permission denied"* ]]; then die "Your account may not use Docker." "Ask an administrator to run: sudo usermod -aG docker $(id -un)" "Then sign out and in again."; fi
+    die "Docker isn't running." "Start it with: sudo systemctl start docker" "Docker said: ${answer##*$'\n'}"
+  fi
+  ok "Docker available ($answer)"
+  answer="$(docker compose version --short 2>/dev/null)" || die "Docker Compose isn't installed." "Install it with: sudo apt install docker-compose-plugin"
+  local major="${answer#v}"; major="${major%%.*}"
+  (( major >= 2 )) || die "Docker Compose $answer is too old." "Version 2.30 or newer is needed."
+  ok "Docker Compose available ($answer)"
+}
+
+free_gb() { df --output=avail -B1000000000 -- "$1" | tail -n 1 | tr -d ' '; }
+
+check_storage() {
+  # The part of the path that has to be a connected drive: /media/<drive>, or /media/<user>/<drive>.
+  local probe="$STORAGE" mount=/
+  while [[ ! -e "$probe" && "$probe" != / ]]; do probe="$(dirname -- "$probe")"; done
+  mount="$(findmnt -no TARGET --target "$probe" 2>/dev/null || echo /)"
+  case "$STORAGE/" in
+    /media/*|/mnt/*|/run/media/*)
+      [[ "$mount" != / && ( "$mount" == /media/* || "$mount" == /mnt/* || "$mount" == /run/media/* ) ]] ||
+        die "The shared drive isn't connected: $STORAGE" "Open the drive in Files, or connect it, and try again." "Nothing was created on the system disk." ;;
+  esac
+  local folder
+  for folder in Models LoRAs; do
+    [[ -d "$STORAGE/$folder" ]] || die "$STORAGE/$folder doesn't exist." "Create it, or set AZULEJO_STORAGE in $ROOT/.env.docker." "It isn't created for you, because it may mean that this is the wrong drive."
+    [[ -r "$STORAGE/$folder" && -w "$STORAGE/$folder" ]] || die "You may not write to $STORAGE/$folder." "Check who owns it: ls -ld '$STORAGE/$folder'"
+  done
+  [[ -w "$STORAGE" || -w "$STORAGE/Docker" ]] || die "You may not write to $STORAGE." "Check who owns it: ls -ld '$STORAGE'"
+  local options; options="$(findmnt -no OPTIONS --target "$STORAGE" || true)"
+  [[ ",$options," != *,ro,* ]] || die "The shared drive is read-only." "Connect it again, or check it for errors in Disks."
+  ok "Shared storage mounted ($mount)"
+  local free; free="$(free_gb "$STORAGE")"
+  (( free >= MIN_DATA_GB )) || die "Only $free GB is free on $mount." "Free some space first. The studio needs at least $MIN_DATA_GB GB."
+}
+
+make_folders() {
+  local name
+  for name in data images config cache downloads backups run vision; do mkdir -p -- "$STORAGE/Docker/$name"; done
+  mkdir -p -- "$STORAGE/LoRA-Training"
+  # Private pictures and links: nobody else on this computer may look.
+  mkdir -p -m 700 -- "$STORAGE/Google-Photos"
+  chmod 700 -- "$STORAGE/Docker/config" "$STORAGE/Docker/data" "$STORAGE/Docker/backups" "$STORAGE/Docker/run" "$STORAGE/Docker/vision"
+  local keys="$STORAGE/Docker/config/keys.env"
+  if [[ ! -e "$keys" ]]; then
+    ( umask 077; cat > "$keys" <<'KEYS'
+# Optional keys for Azulejo Studio in Docker. Only you can read this file.
+# Fill in what you use, save, and run: ./run.sh restart
+HF_TOKEN=
+CIVITAI_API_KEY=
+MUAPI_API_KEY=
+KEYS
+    )
+  fi
+  [[ -O "$keys" ]] && chmod 600 -- "$keys"
+  # File checksums the desktop app already worked out. They are tied to the exact
+  # file and its time, so a changed file is read again. Nothing else is shared.
+  local known="${XDG_DATA_HOME:-$HOME/.local/share}/azulejo-studio/models/hashes.json"
+  if [[ ! -e "$STORAGE/Docker/downloads/hashes.json" && -r "$known" ]]; then cp -- "$known" "$STORAGE/Docker/downloads/hashes.json"; fi
+}
+
+# Writes the read-only mounts for other model folders. Compose reads JSON too.
+write_folders() {
+  python3 -I - "$EXTRA" "$STORAGE" "${XDG_DATA_HOME:-$HOME/.local/share}/azulejo-studio/models/models.json" "$HOME" <<'PY' || die "The list of model folders couldn't be made." "Set AZULEJO_EXTRA_FOLDERS=none in .env.docker to go without."
+import json, os, sys
+choice, storage, desktop, home = sys.argv[1:]
+wanted = []
+if choice == "auto":
+    try:
+        with open(desktop) as file:
+            saved = json.load(file)
+        wanted = list(saved.get("folders", [])) + [os.path.dirname(model["path"]) for model in saved.get("models", [])]
+    except FileNotFoundError:
+        pass
+    except (ValueError, KeyError, TypeError, OSError) as error:
+        print(f"     The desktop app's list of folders can't be read ({type(error).__name__}).", file=sys.stderr)
+elif choice != "none":
+    wanted = [part for part in choice.split(":") if part]
+folders = []
+for folder in wanted:
+    real = os.path.realpath(folder)
+    if not os.path.isdir(real) or not os.access(real, os.R_OK | os.X_OK):
+        print(f"     Skipped, because it isn't there: {folder}", file=sys.stderr)
+        continue
+    too_wide = real == "/" or os.path.realpath(home) == real or os.path.realpath(home).startswith(real + "/")
+    if too_wide:
+        print(f"     Skipped, because it holds much more than models: {folder}", file=sys.stderr)
+        continue
+    if (real + "/").startswith(os.path.realpath(storage) + "/"):
+        continue  # mounted already
+    if real not in folders:
+        folders.append(real)
+folders = [each for each in folders if not any(each != other and each.startswith(other + "/") for other in folders)]
+safe = lambda text: text.replace("$", "$$")
+service = {"environment": {"AZULEJO_FOLDERS": safe(json.dumps(folders))}}
+if folders:
+    service["volumes"] = [{"type": "bind", "source": safe(each), "target": safe(each), "read_only": True, "bind": {"create_host_path": False}} for each in folders]
+target = os.path.join(storage, "Docker/config/folders.json")
+text = json.dumps({"services": {"studio": service}}, indent=2) + "\n"
+try:
+    with open(target) as file:
+        same = file.read() == text
+except FileNotFoundError:
+    same = False
+if not same:
+    with open(target + ".new", "w") as file:
+        file.write(text)
+    os.replace(target + ".new", target)
+PY
+}
+
+# ---------- Vision model ----------
+# The Prompt Gallery asks a model in Ollama. Ollama stays closed to the network: a small program passes on what
+# the container asks through a socket file. Without Ollama the gallery works too, only without suggested prompts.
+vision_pid() { local pid; pid="$(cat "$STORAGE/Docker/vision/bridge.pid" 2>/dev/null)" || return 1; [[ "$pid" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -qF "docker/vision-bridge.py $STORAGE/Docker/vision/ollama.sock" && echo "$pid"; }
+vision() {
+  if vision_pid >/dev/null; then return 0; fi
+  curl --silent --fail --max-time 3 http://127.0.0.1:11434/api/version >/dev/null || { info "Ollama isn't running, so the Prompt Gallery can't suggest prompts. Everything else works."; return 0; }
+  setsid python3 -I "$ROOT/docker/vision-bridge.py" "$STORAGE/Docker/vision/ollama.sock" </dev/null >/dev/null 2>&1 9>&- &
+  echo $! > "$STORAGE/Docker/vision/bridge.pid"
+  for _ in $(seq 20); do [[ -S "$STORAGE/Docker/vision/ollama.sock" ]] && break; sleep 0.1; done
+  if vision_pid >/dev/null; then ok "Vision models of this computer connected"; else warn "The vision model couldn't be connected. Everything else works."; fi
+}
+vision_stop() { local pid; if pid="$(vision_pid)"; then kill "$pid" 2>/dev/null || true; fi; rm -f -- "$STORAGE/Docker/vision/bridge.pid"; }
+
+# Sets GPU_NAME, or GPU_PROBLEM with the exact reason.
+detect_gpu() {
+  GPU_NAME='' GPU_PROBLEM=''
+  local answer
+  if ! command -v nvidia-smi >/dev/null; then GPU_PROBLEM="NVIDIA's driver isn't installed (nvidia-smi is missing)."; return 1; fi
+  if ! answer="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>&1)"; then GPU_PROBLEM="NVIDIA's driver doesn't answer: ${answer%%$'\n'*}"; return 1; fi
+  GPU_NAME="$(grep -m1 'RTX 4090' <<<"$answer" || head -n1 <<<"$answer")"
+  [[ -n "$GPU_NAME" ]] || { GPU_PROBLEM="No NVIDIA card was found."; return 1; }
+  if ! docker info --format '{{json .}}' 2>/dev/null | python3 -I -c '
+import glob, json, sys
+folders = json.load(sys.stdin).get("CDISpecDirs") or ["/etc/cdi", "/var/run/cdi"]
+sys.exit(0 if any("nvidia.com/gpu" in open(file).read() for folder in folders for file in glob.glob(folder + "/*")) else 1)' 2>/dev/null; then
+    GPU_PROBLEM="Docker has no description of the NVIDIA card (CDI)."; return 1
+  fi
+}
+
+gpu_help=(
+  "Install NVIDIA Container Toolkit if it is missing: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/"
+  "Describe the card to Docker again: sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml"
+  "This is also needed after a driver update without a restart."
+  "To go without the card for now: $ROOT/run.sh cpu"
 )
 
-if [[ -t 1 ]]; then
-  BOLD=$'\e[1m'; GREEN=$'\e[32m'; YELLOW=$'\e[33m'; RED=$'\e[31m'; RESET=$'\e[0m'
-else
-  BOLD=''; GREEN=''; YELLOW=''; RED=''; RESET=''
-fi
-
-info() { printf '%s==>%s %s\n' "$BOLD" "$RESET" "$*"; }
-ok()   { printf '  %s✓%s %s\n' "$GREEN" "$RESET" "$*"; }
-warn() { printf '  %s!%s %s\n' "$YELLOW" "$RESET" "$*" >&2; }
-fail() { printf '%sError:%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
-
-usage() {
-  cat <<EOF
-${BOLD}Open Generative AI on Ubuntu${RESET}
-
-Usage: ./run.sh <command> [options]
-
-First time:
-  check                 Check that this machine has what the app needs
-  setup                 Fetch submodules, install dependencies, build packages
-
-Run the app:
-  desktop               Desktop app (Electron) — recommended
-  web                   Web version in development mode (port 3000, or the next free one)
-  prod                  Web version in production mode  (port 3000, or the next free one)
-                        Choose the starting port with: PORT=4000 ./run.sh web
-
-Docker:
-  docker [--host-network]   Build and start the container → http://localhost:3001
-                            --host-network: build with the host's network, for
-                            machines where containers can't reach npm (some VPNs)
-  docker-logs           Follow the container logs
-  docker-stop           Stop and remove the container
-
-Maintenance:
-  update                Pull the latest code, then run setup again
-  test                  Run the test suite and the linter
-  deb                   Build the Linux installers (AppImage + .deb) into release/
-  install-deb           Install the .deb from release/ (uses sudo)
-  help                  Show this help
-EOF
-}
-
-# --- checks -----------------------------------------------------------------
-
-node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
-
-require_node() {
-  command -v node >/dev/null 2>&1 || fail "Node.js is not installed. Install Node.js ${MIN_NODE_MAJOR}+ (for example from https://nodejs.org or with nvm), then run this again."
-  command -v npm >/dev/null 2>&1 || fail "npm is not installed. It normally comes with Node.js."
-  local major; major="$(node_major)"
-  (( major >= MIN_NODE_MAJOR )) || fail "Node.js $(node -v) is too old. Install Node.js ${MIN_NODE_MAJOR} or newer."
-}
-
-submodules_ready() {
-  local dir
-  for dir in "${SUBMODULE_PACKAGES[@]}"; do
-    [[ -f "$dir/package.json" ]] || return 1
-  done
-}
-
-packages_built() {
-  [[ -f packages/studio/dist/index.js && -d node_modules ]]
-}
-
-require_setup() {
-  require_node
-  if ! submodules_ready || ! packages_built; then
-    fail "The project isn't set up yet. Run: ./run.sh setup"
-  fi
-}
-
-require_docker() {
-  command -v docker >/dev/null 2>&1 || fail "Docker is not installed. See https://docs.docker.com/engine/install/ubuntu/"
-  docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is missing. Install it with: sudo apt install docker-compose-plugin"
-  docker info >/dev/null 2>&1 || fail "Can't talk to the Docker daemon. Start it (sudo systemctl start docker) or add yourself to the docker group (sudo usermod -aG docker \$USER, then log out and back in)."
-}
-
-# True if something is listening on TCP port $1.
-port_in_use() {
-  if command -v ss >/dev/null 2>&1; then
-    [[ -n "$(ss -ltnH "sport = :$1" 2>/dev/null)" ]]
-  else
-    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
-  fi
-}
-
-# Prints the first free port starting at $1 (tries 20 ports).
-free_port_from() {
-  local port=$1 last=$(( $1 + 19 ))
-  while (( port <= last )); do
-    if ! port_in_use "$port"; then echo "$port"; return 0; fi
-    port=$(( port + 1 ))
-  done
-  fail "Ports $1-$last are all in use. Free one, or pick another range with: PORT=<port> ./run.sh ..."
-}
-
-pick_port() {
-  if ! [[ "$PORT" =~ ^[0-9]+$ ]] || (( 10#$PORT < 1 || 10#$PORT > 65535 )); then
-    fail "PORT must be a number between 1 and 65535 (got: $PORT)"
-  fi
-  PORT=$(( 10#$PORT ))
-  if (( PORT < 1024 && EUID != 0 )); then
-    fail "Ports below 1024 need root. Pick a higher one, e.g. PORT=3000."
-  fi
-  local port; port="$(free_port_from "$PORT")"
-  if [[ "$port" != "$PORT" ]]; then
-    warn "Port $PORT is already in use by another program; using port $port instead."
-  fi
-  echo "$port"
-}
-
-# Ubuntu 24.04+ blocks the user-namespace sandbox that Electron (Chromium) uses.
-userns_restricted() {
-  [[ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" == "1" ]]
-}
-
-warn_userns() {
-  warn "Ubuntu is blocking the sandbox Electron needs (kernel.apparmor_restrict_unprivileged_userns=1)."
-  warn "If the desktop app exits straight away, either install the .deb (./run.sh deb, then install-deb),"
-  warn "which ships an AppArmor profile, or lift the restriction until the next reboot with:"
-  warn "  sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"
-}
-
-cmd_check() {
-  local problems=0
-  info "Checking this machine"
-
-  if [[ -r /etc/os-release ]]; then
-    # shellcheck disable=SC1091
-    . /etc/os-release
-    if [[ "${ID:-}" == "ubuntu" || "${ID_LIKE:-}" == *ubuntu* ]]; then ok "${PRETTY_NAME:-Ubuntu}"
-    else warn "${PRETTY_NAME:-This system} is not Ubuntu; the script may still work."; fi
-  fi
-
-  if command -v node >/dev/null 2>&1 && (( $(node_major) >= MIN_NODE_MAJOR )); then ok "Node.js $(node -v), npm $(npm -v)"
-  else warn "Node.js ${MIN_NODE_MAJOR}+ not found (have: $(node -v 2>/dev/null || echo none))"; problems=1; fi
-
-  if command -v git >/dev/null 2>&1; then ok "git $(git --version | awk '{print $3}')"
-  else warn "git not found: sudo apt install git"; problems=1; fi
-
-  if submodules_ready; then ok "Submodules checked out"
-  else warn "Submodules missing: run ./run.sh setup"; problems=1; fi
-
-  if packages_built; then ok "Dependencies installed and packages built"
-  else warn "Dependencies or packages not built yet: run ./run.sh setup"; problems=1; fi
-
-  if userns_restricted; then warn_userns
-  else ok "Electron sandbox allowed by AppArmor"; fi
-
-  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then ok "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null) (optional)"
-  else warn "Docker not available (optional: only needed for the docker commands)"; fi
-
-  if (( problems )); then
-    printf '\nSome required pieces are missing; see the warnings above.\n'
+# Asks the real engine, in a container that is gone afterwards.
+gpu_in_container() {
+  local answer
+  if ! answer="$(docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp \
+      --user "$(id -u):$(id -g)" --device nvidia.com/gpu=all --entrypoint /app/engine/sd-cli "$IMAGE" --list-devices 2>&1)" ||
+     ! grep -qi '^Vulkan[0-9]*.*nvidia' <<<"$answer"; then
+    GPU_PROBLEM="A container can't use the card. The exact answer was: $(tail -n 3 <<<"$answer" | tr '\n' ' ')"
     return 1
   fi
-  printf '\nAll set. Start the app with: ./run.sh desktop\n'
 }
 
-# --- commands ---------------------------------------------------------------
-
-cmd_setup() {
-  require_node
-  command -v git >/dev/null 2>&1 || fail "git is not installed: sudo apt install git"
-  info "Fetching submodules"
-  git submodule update --init --recursive
-  info "Installing dependencies"
-  npm install
-  info "Building workspace packages"
-  npm run build:packages
-  printf '\n%sSetup complete.%s Start the app with: ./run.sh desktop\n' "$GREEN" "$RESET"
-}
-
-cmd_update() {
-  if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
-    fail "You have uncommitted changes. Commit or stash them first, so the update can't overwrite them."
+choose_mode() {
+  local wanted="$1"
+  if [[ "$wanted" == cpu ]]; then MODE=cpu; info "CPU mode was chosen. Images take much longer."; return; fi
+  if detect_gpu; then
+    ok "NVIDIA ${GPU_NAME#NVIDIA } detected"
+    MODE=gpu
+  elif [[ "$wanted" == gpu ]]; then
+    die "GPU mode isn't possible. $GPU_PROBLEM" "${gpu_help[@]}"
+  else
+    MODE=cpu
+    warn "Starting on the CPU, which is much slower. $GPU_PROBLEM"
   fi
-  info "Pulling the latest code"
-  git pull --ff-only || fail "git pull couldn't fast-forward (your branch has diverged). Merge or rebase it yourself, then run setup."
-  cmd_setup
 }
 
-cmd_desktop() {
-  require_setup
-  if userns_restricted; then warn_userns; fi
-  info "Starting the desktop app (builds the UI first)"
-  npm run electron:dev
+confirm_gpu() {
+  local wanted="$1"
+  [[ "$MODE" == gpu ]] || return 0
+  if gpu_in_container; then ok "GPU inference available"; return; fi
+  [[ "$wanted" != gpu ]] || die "GPU mode isn't possible. $GPU_PROBLEM" "${gpu_help[@]}"
+  warn "Starting on the CPU, which is much slower. $GPU_PROBLEM"
+  MODE=cpu
 }
 
-cmd_web() {
-  require_setup
-  local port; port="$(pick_port)"
-  info "Starting the web version → http://localhost:$port (Ctrl+C to stop)"
-  npm run dev -- --port "$port"
+# ---------- Image ----------
+# Changes whenever a file that goes into the image does.
+fingerprint() {
+  ( cd "$ROOT" && { find src public resources scripts desktop docker training -type f -not -path 'desktop/.*' -not -name '*.env*' -print0
+      printf '%s\0' Dockerfile .dockerignore package.json package-lock.json next.config.ts postcss.config.mjs tsconfig.json; } |
+      LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16 )
+}
+image_fingerprint() { docker image inspect --format '{{index .Config.Labels "studio.azulejo.source"}}' "$IMAGE" 2>/dev/null || true; }
+
+build() {
+  local docker_root free
+  docker_root="$(docker info --format '{{.DockerRootDir}}')"
+  free="$(df --output=avail -B1000000000 -- "$(dirname -- "$docker_root")" | tail -n 1 | tr -d ' ')"
+  (( free >= MIN_BUILD_GB )) || die "Only $free GB is free for Docker images in $docker_root." "At least $MIN_BUILD_GB GB is needed."
+  FINGERPRINT="$(fingerprint)"
+  info "Building the image. The first time takes several minutes."
+  compose build "$@" "$SERVICE" || die "The image couldn't be built." "The reason is in the output above. Your data and models weren't touched."
+  ok "Image built"
+}
+build_if_needed() {
+  FINGERPRINT="$(fingerprint)"
+  local have; have="$(image_fingerprint)"
+  if [[ -z "$have" ]]; then build; elif [[ "$have" != "$FINGERPRINT" ]]; then
+    if is_running && [[ "$(training_job active)" ]]; then die "The source changed, but a LoRA is being trained, and a new version would interrupt it." "Wait for it, or save and stop it with: $ROOT/run.sh training-stop"; fi
+    info "The source changed since the last build."; build; else ok "Image up to date"; fi
 }
 
-cmd_prod() {
-  require_setup
-  info "Building the web version for production"
-  npm run build
-  local port; port="$(pick_port)"
-  info "Serving → http://localhost:$port (Ctrl+C to stop)"
-  npm run start -- --port "$port"
+# ---------- Running ----------
+state() {
+  local now
+  local which="${1:-$CONTAINER}"
+  if now="$(docker inspect --type container --format '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' "$which" 2>/dev/null)"; then echo "$now"; else echo missing; fi
+}
+is_running() { [[ "$(state)" == running* ]]; }
+
+show_logs() { info "The last lines of the log:" >&2; docker logs --tail 25 "$CONTAINER" 2>&1 | sed 's/^/     | /' >&2 || true; }
+
+port_is_free() {
+  is_running && return 0
+  local holder; holder="$(ss -Hltn "sport = :$PORT" 2>/dev/null || true)"
+  [[ -z "$holder" ]] || die "Port $PORT is already used by another program." "See which one: ss -ltnp 'sport = :$PORT'" "Or choose another AZULEJO_PORT in $ROOT/.env.docker."
 }
 
-cmd_docker() {
-  local network=default
-  case "${1:-}" in
-    --host-network) network=host ;;
-    "") ;;
-    *) fail "Unknown option for docker: $1 (did you mean --host-network?)" ;;
-  esac
-  require_docker
-  submodules_ready || fail "Submodules are missing and the image needs them. Run: git submodule update --init --recursive"
-  if port_in_use "$DOCKER_PORT" && [[ -z "$(docker compose ps --quiet 2>/dev/null)" ]]; then
-    fail "Port $DOCKER_PORT is in use by another program, and docker-compose.yml always publishes the app there. Stop that program first."
-  fi
-  info "Building and starting the container (build network: $network)"
-  if [[ "$network" == default ]]; then
-    printf '  If the build hangs at "npm install", stop it (Ctrl+C) and run: ./run.sh docker --host-network\n'
-  fi
-  DOCKER_NETWORK="$network" docker compose up --build -d
-  printf '\n%sRunning%s → http://localhost:3001\n' "$GREEN" "$RESET"
-  printf 'Logs: ./run.sh docker-logs    Stop: ./run.sh docker-stop\n'
-}
-
-cmd_docker_logs() { require_docker; docker compose logs -f; }
-cmd_docker_stop() { require_docker; docker compose down; }
-
-cmd_test() {
-  require_setup
-  info "Running tests"
-  npm test
-  info "Running the linter"
-  npm run lint
-}
-
-cmd_deb() {
-  require_setup
-  info "Building the Linux installers"
-  npm run electron:build:linux
-  printf '\n%sDone.%s Installers in release/:\n' "$GREEN" "$RESET"
-  local file
-  for file in release/*.deb release/*.AppImage; do
-    [[ -e "$file" ]] && printf '  %s\n' "$file"
+wait_healthy() {
+  local waited=0 now
+  while :; do
+    now="$(state)"
+    case "$now" in
+      running/healthy) return 0 ;;
+      running/starting|running/unhealthy|created*) ;;
+      *) show_logs; die "The studio stopped while starting ($now)." "The reason is usually in the log above." "Check the setup with: $ROOT/run.sh doctor" ;;
+    esac
+    if (( waited >= HEALTH_SECONDS )); then show_logs; die "The studio didn't become healthy within $HEALTH_SECONDS seconds." "Check the setup with: $ROOT/run.sh doctor"; fi
+    sleep 1; waited=$((waited + 1))
   done
-  printf 'Install the .deb with: ./run.sh install-deb\n'
 }
 
-cmd_install_deb() {
-  local debs=()
-  shopt -s nullglob
-  debs=(release/*.deb)
-  shopt -u nullglob
-  (( ${#debs[@]} )) || fail "No .deb found in release/. Build one first: ./run.sh deb"
-  (( ${#debs[@]} == 1 )) || fail "Several .deb files in release/; install the one you want with: sudo apt install ./release/<file>.deb"
-  info "Installing ${debs[0]} (sudo will ask for your password)"
-  sudo apt install -y "./${debs[0]}"
-  printf '\n%sInstalled.%s Open "Open Generative AI" from your applications menu.\n' "$GREEN" "$RESET"
+fetch() { curl --silent --show-error --fail --max-time 15 "http://localhost:$PORT$1"; }
+json() { python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1], {"d": d, "len": len, "sum": sum, "min": min}))' "$1"; }
+
+open_browser() {
+  local place="${1:-}"
+  [[ "$OPEN" == 1 && ( -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ) ]] && command -v xdg-open >/dev/null || return 0
+  echo "Opening browser automatically..."
+  # Without the lock, or a browser that stays open would keep other commands waiting.
+  ( setsid xdg-open "http://localhost:$PORT$place" >/dev/null 2>&1 9>&- & )
 }
 
-# --- main -------------------------------------------------------------------
+summary() {
+  local local_ai found
+  local_ai="$(fetch /api/local)"
+  if (( $# )); then found="$1"; else found=''; fi
+  echo
+  echo "Installed models:  $(json 'sum(1 for m in d["models"] if m["available"])' <<<"$local_ai")"
+  echo "Available LoRAs:   $(json 'len(d["loras"])' <<<"$local_ai")"
+  echo "Available storage: $(free_gb "$STORAGE") GB"
+  if [[ "$MODE" == gpu ]]; then
+    echo "GPU memory:        $(docker exec "$CONTAINER" nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits | awk -F', ' 'NR==1{printf "%d MiB free of %d MiB", $1, $2}')"
+  else echo "GPU memory:        not used (CPU mode)"; fi
+  if [[ -n "$found" ]]; then json '"\n".join("Note: " + p for p in d["problems"])' <<<"$found" | grep . || true; fi
+}
 
-command="${1:-help}"
-shift || true
+start() {
+  local wanted="$1" answer
+  printf '%sAzulejo Studio — Docker Launcher%s\n\n' "$B" "$N"
+  check_docker
+  check_storage
+  make_folders
+  lock
+  choose_mode "$wanted"
+  write_folders
+  port_is_free
+  build_if_needed
+  confirm_gpu "$wanted"
+  # The training service was asked for now, or was there before.
+  if [[ "$(state "$TRAINER")" != missing ]]; then TRAINING=1; fi
+  if (( TRAINING )) && [[ "$MODE" != gpu ]]; then warn "The training service needs the NVIDIA card, so it stays off."; quiet docker stop "$TRAINER" 2>/dev/null || true; TRAINING=0; fi
+  local services=("$SERVICE"); if (( TRAINING )); then services+=(trainer); fi
+  retire_preview
+  vision
+  # One fixed project and container name: starting again changes nothing, or replaces it.
+  compose up -d --no-build --remove-orphans "${services[@]}" || { show_logs; die "The container couldn't start." "The reason is in the output above." "Check the setup with: $ROOT/run.sh doctor"; }
+  remember_mode
+  info "Waiting for the studio..."
+  wait_healthy
+  if [[ "$MODE" == gpu ]]; then
+    answer="$(fetch /api/local | json 'd["automatic"]')"
+    [[ "$answer" == *NVIDIA* ]] || { show_logs; die "GPU mode is on, but the studio would use: $answer." "${gpu_help[@]}"; }
+  fi
+  answer="$(docker exec "$CONTAINER" node -e 'const D=require("/app/server/node_modules/better-sqlite3");const d=new D("/data/azulejo.db",{readonly:true});console.log(d.pragma("quick_check",{simple:true}))')" || answer=failed
+  [[ "$answer" == ok ]] || die "The database has a problem: $answer." "Your latest backups are in $STORAGE/Docker/backups."
+  ok "Database ready"
+  local found
+  found="$(docker exec "$CONTAINER" node /app/docker/discover.cjs)" || { show_logs; die "The model folders couldn't be searched." "Check the setup with: $ROOT/run.sh doctor"; }
+  ok "Model library ready ($(json 'd["models"]' <<<"$found") models)"
+  ok "LoRA library ready ($(json 'd["loras"]' <<<"$found") LoRAs)"
+  [[ "$(fetch '/api/jobs?limit=1' | json '"total" in d')" == True ]] || die "The backend's answer isn't what was expected." "See the log: $ROOT/run.sh logs"
+  ok "Backend healthy"
+  [[ "$(fetch /)" == *"Azulejo Studio"* ]] || die "The page isn't what was expected." "See the log: $ROOT/run.sh logs"
+  ok "Frontend healthy"
+  if (( TRAINING )); then
+    for _ in $(seq 30); do [[ "$(state "$TRAINER")" != running/healthy ]] || break; sleep 1; done
+    [[ "$(state "$TRAINER")" == running/healthy ]] || { docker logs --tail 15 "$TRAINER" >&2 || true; die "The training service didn't start." "The studio itself works. Check the setup with: $ROOT/run.sh doctor"; }
+    ok "Training service ready. It trains only what you start in the studio"
+  fi
+  printf '\n%sAzulejo Studio is ready.%s\n\nApplication URL:\nhttp://localhost:%s\n\n' "$B" "$N" "$PORT"
+  open_browser "${OPEN_AT:-}"
+  summary "$found"
+}
 
-case "$command" in
-  check)        cmd_check ;;
-  setup)        cmd_setup ;;
-  update)       cmd_update ;;
-  desktop)      cmd_desktop ;;
-  web)          cmd_web ;;
-  prod)         cmd_prod ;;
-  docker)       cmd_docker "$@" ;;
-  docker-logs)  cmd_docker_logs ;;
-  docker-stop)  cmd_docker_stop ;;
-  test)         cmd_test ;;
-  deb)          cmd_deb ;;
-  install-deb)  cmd_install_deb ;;
-  help|-h|--help) usage ;;
-  *) printf 'Unknown command: %s\n\n' "$command" >&2; usage >&2; exit 2 ;;
-esac
+lock() {
+  # One start, stop or build at a time, also from the desktop launcher.
+  exec 9> "$STORAGE/Docker/config/.lock"
+  flock -n 9 && return 0
+  info "Another run.sh is busy. Waiting for it..."
+  flock -w 900 9 || die "Another run.sh has been busy for 15 minutes." "Look for it with: pgrep -af run.sh"
+}
+
+quiet() { "$@" >/dev/null; }
+need_running() { is_running || die "The studio isn't running." "Start it with: $ROOT/run.sh"; }
+# For commands on a setup that exists already.
+prepare() { quiet check_docker; quiet check_storage; make_folders; recall_mode; [[ -f "$STORAGE/Docker/config/folders.json" ]] || write_folders; }
+
+stop() {
+  prepare; lock
+  [[ "$(state)" != missing ]] || { ok "The studio isn't running"; return; }
+  info "Stopping. Unfinished downloads and trainings are kept. Resume them in the studio."
+  compose stop "$SERVICE" # first, because it has a running training saved
+  if [[ "$(state "$TRAINER")" == running* ]]; then quiet docker stop --time 100 "$TRAINER"; fi
+  [[ "$(state "$PREVIEW")" == running* ]] || vision_stop
+  ok "Stopped. Your images, history and models are kept."
+}
+
+status() {
+  quiet check_docker
+  recall_mode
+  local now; now="$(state)"
+  echo "Container: $now"
+  [[ "$now" == running* ]] || { echo "Start it with: $ROOT/run.sh"; return 1; }
+  echo "Training:  $(state "$TRAINER" | sed "s/^missing$/not added (optional: .\/run.sh training)/")"
+  echo "Mode:      $MODE"
+  echo "URL:       http://localhost:$PORT"
+  docker stats --no-stream --format 'CPU:       {{.CPUPerc}}'$'\n''Memory:    {{.MemUsage}}' "$CONTAINER"
+  local local_ai; local_ai="$(fetch /api/local)" || { show_logs; return 1; }
+  echo "Engine:    $(json 'd["automatic"]' <<<"$local_ai")"
+  echo "Downloads: $(json 'str(sum(1 for x in d["downloads"] if x["status"] in ("queued","downloading"))) + " active, " + str(sum(1 for x in d["downloads"] if x["status"] in ("paused","failed"))) + " paused or failed"' <<<"$local_ai" 2>/dev/null || echo unknown)"
+  summary
+}
+
+backup() {
+  prepare; lock
+  local result
+  if is_running; then result="$(docker exec "$CONTAINER" node /app/docker/backup.cjs)" || die "The backup failed." "The studio's data wasn't changed."
+  else result="$(compose run --rm --no-deps -T --entrypoint node "$SERVICE" /app/docker/backup.cjs)" || die "The backup failed." "The studio's data wasn't changed."; fi
+  ok "Backup checked: $(json 'str(d["jobs"]) + " history entries, " + str(d["images"]) + " images"' <<<"$result")"
+  info "$STORAGE/Docker/backups/$(json 'd["name"]' <<<"$result")"
+  info "Models, LoRAs and keys aren't in it."
+}
+
+FAILED=0
+check() { local what="$1"; shift; local answer; if answer="$("$@" 2>&1)"; then ok "$what"; else bad "$what"; [[ -z "$answer" ]] || tail -n 6 <<<"$answer" | sed 's/^/     | /' >&2; FAILED=$((FAILED + 1)); fi; }
+
+t_config()    { docker compose --project-directory "$ROOT" -f "$ROOT/compose.yaml" config -q && docker compose --project-directory "$ROOT" -f "$ROOT/compose.yaml" -f "$ROOT/compose.gpu.yaml" config -q && compose config -q; }
+t_single()    { [[ "$(docker ps -aq --filter label=com.docker.compose.project=azulejo-studio --filter label=com.docker.compose.service="$SERVICE" --filter label=com.docker.compose.oneoff=False | wc -l)" == 1 ]]; }
+t_user()      { local id; id="$(docker exec "$CONTAINER" id -u)"; [[ "$id" != 0 && "$id" == "$(id -u)" ]]; }
+t_locked()    { [[ "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}}' "$CONTAINER")" == "false true [ALL] [no-new-privileges:true]" ]]; }
+t_socket()    { ! docker inspect --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' "$CONTAINER" | grep -q docker.sock; }
+t_localhost() { [[ "$(docker port "$CONTAINER" 4311/tcp)" == "127.0.0.1:$PORT" ]]; }
+t_foreign()   { [[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: example.com' "http://127.0.0.1:$PORT/api/jobs")" == 403 && "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://example.com' "http://localhost:$PORT/api/jobs")" == 403 ]]; }
+t_health()    { docker exec "$CONTAINER" /app/docker/healthcheck.sh; }
+t_page()      { [[ "$(fetch /)" == *"Azulejo Studio"* ]]; }
+t_database()  { [[ "$(docker exec "$CONTAINER" node -e 'const D=require("/app/server/node_modules/better-sqlite3");console.log(new D("/data/azulejo.db",{readonly:true}).pragma("integrity_check",{simple:true}))')" == ok ]]; }
+t_trainer()   { [[ "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} {{.HostConfig.NetworkMode}}' "$TRAINER")" == "false true [ALL] [no-new-privileges:true] none" && "$(docker exec "$TRAINER" id -u)" == "$(id -u)" ]] && ! docker inspect "$TRAINER" | grep -Eq 'docker.sock|azulejo_keys'; }
+t_cuda()      { docker exec -e HF_HUB_OFFLINE=1 "$TRAINER" "$STORAGE/LoRA-Training/.engine/venv/bin/python" -c 'import torch; assert torch.cuda.is_available(); x = torch.rand(2048, 2048, device="cuda"); assert (x @ x).isfinite().all(); print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0))' > "$STORAGE/Docker/run/cuda" && [[ "$(fetch /api/training | json 'd["engine"]["state"]')" == ready ]]; }
+t_separate()  { ! docker inspect --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' "$CONTAINER" | grep -q '\.local/share/azulejo-studio'; }
+t_secrets()   { ! docker inspect "$CONTAINER" "$IMAGE" | grep -Eq '"(HF_TOKEN|CIVITAI_API_KEY|MUAPI_API_KEY)='; }
+t_weights()   { [[ -z "$(docker run --rm --network none --entrypoint find "$IMAGE" /app -name '*.safetensors' -o -name '*.ckpt' -o -name '*.gguf' -o -name '.env*' -o -name '*.db')" ]]; }
+t_models()    { [[ "$(fetch /api/local | json 'sum(1 for m in d["models"] if m["available"]) > 0')" == True ]]; }
+t_loras()     { [[ "$(fetch /api/local | json 'len(d["loras"]) > 0')" == True ]]; }
+t_gpu()       { [[ "$(fetch /api/local | json '"NVIDIA" in d["automatic"] and not any("Intel(R) UHD" in x["name"] or "Graphics (" in x["name"] for x in d["devices"])')" == True ]]; }
+t_unit()      { docker build --quiet --target test -t azulejo-studio:test "$ROOT" >/dev/null && docker run --rm --network none azulejo-studio:test; }
+
+t_image() {
+  # A temporary container with an empty library in memory. Models are read-only, and there is no network.
+  local name="azulejo-selftest-$$" args=() folder result
+  [[ "$MODE" == gpu ]] && args+=(--device nvidia.com/gpu=all -e AZULEJO_REQUIRE_GPU=1)
+  # A LoRA of yours, if there is one for SDXL that isn't large. It is only read.
+  local lora; lora="$(fetch /api/local | json 'min(((x["size"], x["path"]) for x in d["loras"] if x["family"] == "sdxl" and x["size"] > 1e8), default=(0, ""))[1]' 2>/dev/null || true)"
+  [[ -f "$lora" && "$MODE" == gpu ]] && args+=(--mount "type=bind,source=$lora,target=/extra/$(basename -- "$lora"),readonly")
+  docker run -d --rm --name "$name" --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user "$(id -u):$(id -g)" \
+    --tmpfs "/tmp:mode=1777" --tmpfs "/data:mode=1777" --tmpfs "/data/images:mode=1777" --tmpfs "/data/models:mode=1777" --tmpfs "/cache:mode=1777" --tmpfs "/loras:mode=1777" \
+    -v "$STORAGE/Models:$STORAGE/Models:ro" -e "AZULEJO_MODEL_FOLDER=/data/models" -e AZULEJO_LORA_FOLDER=/loras "${args[@]}" "$IMAGE" >/dev/null || return 1
+  result="$(docker exec "$name" sh -c "curl -V >/dev/null 2>&1; node -e 'fetch(\"http://127.0.0.1:4311/\")' 2>/dev/null; for i in \$(seq 60); do /app/docker/healthcheck.sh 2>/dev/null && break; sleep 1; done; node -e '
+    fetch(\"http://127.0.0.1:4311/api/local/folders\",{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify({path:process.argv[1]})}).then((r)=>process.exit(r.ok?0:1))' '$STORAGE/Models' && node /app/docker/selftest.cjs" 2>&1)" || { echo "$result"; docker logs --tail 5 "$name" 2>&1; docker stop -t 5 "$name" >/dev/null; return 1; }
+  docker stop -t 10 "$name" >/dev/null
+  grep '^{' <<<"$result" > "$STORAGE/Docker/config/selftest.json"
+}
+
+tests() {
+  prepare; need_running
+  echo "Docker"
+  check "Compose files are valid" t_config
+  check "There is exactly one studio container" t_single
+  check "It runs as you, not as root" t_user
+  check "It is unprivileged, with a read-only system" t_locked
+  check "It has no access to Docker itself" t_socket
+  check "Only this computer can reach it" t_localhost
+  check "Requests from other sites are refused" t_foreign
+  check "No keys in its configuration or image" t_secrets
+  check "No model weights, databases or .env files in the image" t_weights
+  echo "Application"
+  check "Health check passes" t_health
+  check "The page loads" t_page
+  check "The database is intact" t_database
+  check "The desktop app's library isn't shared" t_separate
+  check "Local models are listed" t_models
+  check "LoRAs are listed" t_loras
+  [[ "$MODE" != gpu ]] || check "The engine uses the NVIDIA card" t_gpu
+  if [[ "$(state "$TRAINER")" == running* ]]; then
+    check "The training service has no network, keys or privileges" t_trainer
+    check "PyTorch uses the NVIDIA card (CUDA) in it, and the studio reaches it" t_cuda
+    info "PyTorch, CUDA, card: $(cat "$STORAGE/Docker/run/cuda" 2>/dev/null)"
+  fi
+  check "A real image, made offline in a temporary library" t_image
+  [[ -f "$STORAGE/Docker/config/selftest.json" ]] && { while read -r line; do info "$(json '"{model}{with_lora} on {device}: {size} in {seconds} s, card up to {busy}% busy, {memoryMb} MiB used".format(with_lora=" with the LoRA " + d["lora"] if d["lora"] else "", **d)' <<<"$line")"; done < "$STORAGE/Docker/config/selftest.json"; rm -f -- "$STORAGE/Docker/config/selftest.json"; }
+  check "Unit tests" t_unit
+  echo
+  if (( FAILED )); then die "$FAILED checks failed."; fi
+  ok "All checks passed. No download was started and no credits were spent."
+}
+
+doctor() {
+  echo "Docker"; check_docker
+  info "Images are kept in $(docker info --format '{{.DockerRootDir}}'), with $(free_gb "$(dirname -- "$(docker info --format '{{.DockerRootDir}}')")") GB free"
+  echo "Storage"; check_storage
+  info "$(free_gb "$STORAGE") GB free. Files belong to $(stat -c %U -- "$STORAGE"), and you are $(id -un)"
+  local name
+  for name in data images config cache downloads backups; do
+    if [[ ! -d "$STORAGE/Docker/$name" ]]; then info "Docker/$name will be made at the first start"
+    elif [[ -w "$STORAGE/Docker/$name" ]]; then ok "Docker/$name is writable"
+    else bad "Docker/$name can't be written to"; FAILED=$((FAILED + 1)); fi
+  done
+  local keys="$STORAGE/Docker/config/keys.env"
+  if [[ -f "$keys" ]]; then
+    if [[ "$(stat -c %a -- "$keys")" == 600 ]]; then ok "Only you can read the key file"; else bad "Others can read the key file. Fix it with: chmod 600 '$keys'"; FAILED=$((FAILED + 1)); fi
+    for name in HF_TOKEN CIVITAI_API_KEY MUAPI_API_KEY; do if grep -Eq "^$name=.+" "$keys"; then info "$name is set"; else info "$name isn't set (optional)"; fi; done
+  fi
+  echo "GPU"
+  if detect_gpu; then
+    ok "NVIDIA ${GPU_NAME#NVIDIA } detected, driver $(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n1)"
+    if [[ -z "$(image_fingerprint)" ]]; then info "The image isn't built yet, so the engine can't be tried in a container"
+    elif gpu_in_container; then ok "The AI engine can use it in a container (Vulkan)"
+    else bad "$GPU_PROBLEM"; printf '     %s\n' "${gpu_help[@]}" >&2; FAILED=$((FAILED + 1)); fi
+  else bad "$GPU_PROBLEM"; printf '     %s\n' "${gpu_help[@]}" >&2; FAILED=$((FAILED + 1)); fi
+  echo "Network"
+  if is_running; then
+    if fetch / >/dev/null; then ok "http://localhost:$PORT answers"; else bad "http://localhost:$PORT doesn't answer"; FAILED=$((FAILED + 1)); fi
+  elif [[ -z "$(ss -Hltn "sport = :$PORT")" ]]; then ok "Port $PORT is free"
+  else bad "Port $PORT is used by another program"; FAILED=$((FAILED + 1)); fi
+  echo "Studio"; info "Container: $(state)"
+  if [[ "$(image_fingerprint)" == "$(fingerprint)" ]]; then ok "The image matches the source"; else info "The image will be built at the next start"; fi
+  echo
+  if (( FAILED )); then die "$FAILED problems found."; fi
+  ok "No problems found"
+}
+
+# Asks a running studio, and changes nothing.
+models() {
+  need_running
+  fetch /api/local | python3 -I -c '
+import json, sys
+state = json.load(sys.stdin)
+size = lambda each: "{:6.1f} GB".format(each["size"] / 1e9)
+print("Models")
+for each in sorted(state["models"], key=lambda each: each["name"].lower()):
+    print(" ", size(each), " {:<7}{}{}".format(each["family"], each["name"], "" if each["available"] else "  (the file is gone)"))
+print("LoRAs:", len(state["loras"]), "files,", size({"size": sum(each["size"] for each in state["loras"])}).strip())
+active = [each for each in state["downloads"] if each["status"] not in ("done", "completed", "canceled")]
+print("Downloads:", len(active) or "none")
+for each in active: print("  {}  {}".format(each["status"], each.get("name") or each.get("file") or ""))'
+  info "Add more in the studio, under Hugging Face or Civitai. This command downloads nothing."
+}
+
+# Puts a backup back. What is there now is backed up first, so this can be undone too.
+restore() {
+  local name="$1" was=0
+  prepare
+  if [[ -z "$name" ]]; then
+    echo "Backups in $STORAGE/Docker/backups:"
+    find "$STORAGE/Docker/backups" -mindepth 1 -maxdepth 1 -name 'azulejo-*' -printf '  %f\n' | sort
+    echo "Put one back with: ./run.sh restore NAME"
+    return
+  fi
+  [[ "$name" =~ ^azulejo-[0-9]{8}-[0-9]{6}$ && -f "$STORAGE/Docker/backups/$name/azulejo.db" ]] || die "There is no backup called $name." "See which there are: $ROOT/run.sh restore"
+  if is_running; then
+    was=1
+    [[ -z "$(training_job active)" ]] || die "A LoRA is being trained." "Save and stop it first with: $ROOT/run.sh training-stop"
+  fi
+  info "Saving the present state first."
+  backup
+  if (( was )); then compose stop "$SERVICE"; fi
+  local result
+  result="$(compose run --rm --no-deps -T --entrypoint node "$SERVICE" /app/docker/restore.cjs "$name")" || { if (( was )); then compose start "$SERVICE"; fi; die "The backup wasn't restored." "The reason is above."; }
+  ok "Restored $name: $(json 'str(d["jobs"]) + " history entries, " + str(d["images"]) + " missing files put back"' <<<"$result")"
+  if (( was )); then compose start "$SERVICE"; wait_healthy; ok "The studio is running again"; else info "Start it with: $ROOT/run.sh"; fi
+}
+
+# Only for this account, and only when asked. Without it, Docker itself brings back a studio that was running.
+autostart() {
+  local file="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/azulejo-studio-docker.desktop"
+  case "$1" in
+    on) launcher "$file" "Azulejo Studio opens after you sign in. Undo it with: $ROOT/run.sh autostart off" ;;
+    off) rm -f -- "$file"; ok "Azulejo Studio no longer opens after you sign in" ;;
+    *) if [[ -f "$file" ]]; then echo "On: it opens after you sign in."; else echo "Off. Turn it on with: ./run.sh autostart on"; fi ;;
+  esac
+}
+
+launcher() {
+  local file="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/applications/azulejo-studio-docker.desktop}" icon="$ROOT/desktop/icon.svg" run="$ROOT/run.sh"
+  [[ "$run" != *[\"\`\$\\%]* ]] || die "The project's path has characters that a launcher can't use."
+  mkdir -p -- "$(dirname -- "$file")"
+  cat > "$file" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Azulejo Studio Docker
+Comment=Start Azulejo Studio in Docker and open it in the browser
+Exec="$run" --gui start
+Icon=$icon
+Terminal=false
+Categories=Graphics;
+Keywords=image;art;AI;docker;
+StartupNotify=false
+DESKTOP
+  if (( $# > 1 )); then ok "$2"; return; fi
+  ok "Launcher added: Azulejo Studio Docker"
+  info "Remove it with: rm '$file'"
+}
+
+usage() {
+  cat <<TEXT
+Azulejo Studio in Docker
+
+  ./run.sh            find the GPU, start everything and open the browser
+  ./run.sh start      the same
+  ./run.sh gpu        start with the NVIDIA card, or stop with an error
+  ./run.sh cpu        start without a graphics card
+  ./run.sh stop       stop safely; everything is kept
+  ./run.sh restart    stop and start again in the same mode
+  ./run.sh status     what is running, and with what
+  ./run.sh logs       follow the log (Ctrl+C to leave)
+  ./run.sh build      build the image if the source changed
+  ./run.sh rebuild    build it again from nothing; no data is deleted
+  ./run.sh update     build from the source here, and restart
+  ./run.sh models     list the installed models, LoRAs and downloads
+  ./run.sh backup     save the history, images and settings
+  ./run.sh restore    list the backups; with a name, put that one back
+  ./run.sh test       test the application and its container
+  ./run.sh doctor     look for problems
+
+  ./run.sh training         add the training service (it is installed once), and open the LoRA Training Studio
+  ./run.sh training-off     remove that service; datasets and LoRAs are kept
+  ./run.sh training-status  what is being trained, and how far it is
+  ./run.sh training-logs    follow the log of the current training
+  ./run.sh training-stop    save and stop the current training; it can go on later
+
+  ./run.sh images           download what is new in your Civitai profile, once it was imported
+  ./run.sh images NAME      import the LoRA images of this Civitai profile, such as your own
+
+  ./run.sh photos           open your Google Photos library
+  ./run.sh photos FILE      add the Google Photos links in a text file, and open it
+  ./run.sh photos-status    what is in that library, without showing the links
+
+  ./run.sh vision           connect the vision models of Ollama, for the Prompt Gallery
+
+  ./run.sh preview          run this version separately on port 4312, without touching the main studio
+  ./run.sh preview-stop     stop that copy; the next update of the main studio takes over its library
+
+  ./run.sh launcher   add "Azulejo Studio Docker" to the applications menu
+  ./run.sh autostart on|off open the studio after you sign in, or not
+  ./run.sh help       this text
+
+Settings: copy .env.docker.example to .env.docker
+Keys:     $STORAGE/Docker/config/keys.env
+TEXT
+}
+
+# ---------- LoRA training ----------
+training() {
+  check_docker
+  check_storage
+  make_folders
+  detect_gpu || die "LoRA training needs the NVIDIA card. $GPU_PROBLEM" "It never runs on the processor."
+  ok "$GPU_NAME detected"
+  if [[ "$(cat "$STORAGE/LoRA-Training/.engine/version" 2>/dev/null)" != "$(sed -n 's/^readonly VERSION=//p' "$ROOT/training/setup.sh")" ]]; then
+    info "Installing the trainer on the shared drive. This happens once and downloads about 6 GB."
+    "$ROOT/training/setup.sh" "$STORAGE/LoRA-Training" || die "The trainer couldn't be installed." "The reason is above. Run this again to continue where it stopped."
+  fi
+  ok "LoRA trainer ready"
+  TRAINING=1 OPEN_AT="/#/training" start gpu
+}
+
+training_off() {
+  prepare; lock
+  if [[ "$(state "$TRAINER")" == missing ]]; then ok "The training service isn't there"; return; fi
+  if is_running && [[ "$(training_job active)" ]]; then die "A LoRA is being trained." "Save and stop it first with: $ROOT/run.sh training-stop"; fi
+  quiet docker stop --time 100 "$TRAINER" # so that it says goodbye to the studio
+  quiet docker rm "$TRAINER"
+  ok "Training service removed. Your datasets, checkpoints and LoRAs are kept."
+}
+
+need_studio() { is_running || die "The studio isn't running." "Start it with: $ROOT/run.sh training"; }
+
+training_status() {
+  if ! is_running; then echo "The studio isn't running. Start it with: $ROOT/run.sh training"; return 1; fi
+  fetch /api/training | python3 -I -c '
+import json, sys
+state = json.load(sys.stdin)
+if state["problem"]: print("Problem:", state["problem"])
+print("Trainer:", state["engine"]["state"])
+gpu = state["gpu"]
+print("GPU:    ", "{name}, {busy}% busy, {usedMb} of {totalMb} MiB, {temperature} C".format(**gpu) if gpu else "not found")
+print("Datasets:", len(state["datasets"]), "of which approved:", sum(each["approved"] for each in state["datasets"]))
+if state["task"]: print("Working: ", state["task"]["label"], state["task"]["done"], "of", state["task"]["total"])
+for job in state["jobs"]:
+    line = "  {status:<12}{name}  step {step} of {steps}".format(**job)
+    if job["status"] == "training" and job["secondsLeft"] is not None: line += ", about {} min left".format(round(job["secondsLeft"] / 60))
+    if job["status"] == "training" and job["loss"] is not None: line += ", loss {:.4f}".format(job["loss"])
+    print(line)
+    if job["message"]: print("             ", job["message"])
+if not state["jobs"]: print("Nothing has been queued yet.")'
+}
+
+# The job that is running, or else the last one that did.
+training_job() {
+  fetch /api/training | python3 -I -c '
+import json, sys
+jobs = json.load(sys.stdin)["jobs"]
+over = {"done", "failed", "canceled", "interrupted", "waiting"}
+active = [job for job in jobs if job["status"] not in over]
+if sys.argv[1] == "active": jobs = active
+chosen = (active or [job for job in jobs if job["startedAt"]])[-1:]
+print(*(job["dataset"] + " " + job["id"] for job in chosen))' "$1"
+}
+
+training_logs() {
+  need_studio
+  local found dataset job; found="$(training_job any)" || die "The studio didn't answer." "See: $ROOT/run.sh logs"
+  read -r dataset job <<<"$found" || true
+  [[ -n "$job" ]] || die "Nothing has been trained yet."
+  exec tail -n 60 -F "$STORAGE/LoRA-Training/$dataset/logs/$job.log"
+}
+
+training_stop() {
+  need_studio
+  local found dataset job; found="$(training_job active)" || die "The studio didn't answer." "See: $ROOT/run.sh logs"
+  read -r dataset job <<<"$found" || true
+  if [[ -z "$job" ]]; then ok "Nothing is being trained."; return; fi
+  curl --silent --show-error --fail --max-time 15 -H 'Content-Type: application/json' -d "{\"action\":\"cancel\",\"job\":\"$job\"}" "http://localhost:$PORT/api/training" >/dev/null || die "The training couldn't be stopped." "See: $ROOT/run.sh training-logs"
+  ok "Saving and stopping $dataset. Resume it later under Training Queue."
+}
+
+# ---------- Civitai images ----------
+# Shows how far the import is until it ends, and what it brought.
+images() {
+  is_running || die "The studio isn't running." "Start it with: $ROOT/run.sh"
+  python3 -I - "http://localhost:$PORT/api/previews" "$1" <<'PY' || die "Not every picture was downloaded." "The reasons are above. Run this again to try once more."
+import json, sys, time, urllib.error, urllib.request
+
+def ask(body=None):
+    request = urllib.request.Request(sys.argv[1], json.dumps(body).encode() if body else None, {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer: return json.load(answer)
+    except urllib.error.HTTPError as problem:
+        sys.exit(json.load(problem).get("error", str(problem)))
+    except OSError as problem:
+        sys.exit(f"The studio didn't answer: {problem}")
+
+state = ask()
+name = sys.argv[2] or state["creator"]
+if not name: sys.exit("Say whose images: ./run.sh images YOUR_CIVITAI_NAME")
+state = ask({"action": "import", "creator": name})
+last = ""
+while state["task"] or state["waiting"]:
+    task = state["task"]
+    if task:
+        line = "  {label}: {done}".format(**task) + (" of {}".format(task["total"]) if task["total"] else "")
+        if line != last: print(line, flush=True)
+        last = line
+    time.sleep(2)
+    state = ask()
+models = state["models"]
+print("Models:  ", len(models))
+print("Images:  ", sum(each["here"] for each in models), "of", sum(each["images"] for each in models))
+print("Storage: ", round(sum(each["bytes"] for each in models) / 1e6), "MB in", state["folder"])
+print("Matched: ", len({each["model"] for each in state["matches"].values()}), "models with", len(state["matches"]), "LoRA files here")
+for problem in state["problems"]: print("Problem: ", problem)
+sys.exit(1 if state["problems"] else 0)
+PY
+}
+
+# ---------- A separate copy, for a new version while the main studio is busy ----------
+preview_compose() {
+  local files=(-f "$ROOT/compose.preview.yaml")
+  [[ -f "$STORAGE/Docker/preview/folders.json" ]] && files+=(-f "$STORAGE/Docker/preview/folders.json")
+  AZULEJO_STORAGE="$STORAGE" AZULEJO_PREVIEW_PORT="$PREVIEW_PORT" AZULEJO_UID="$(id -u)" AZULEJO_GID="$(id -g)" TZ="${TZ:-$(cat /etc/timezone 2>/dev/null || echo UTC)}" \
+    docker compose --project-directory "$ROOT" --env-file /dev/null "${files[@]}" "$@"
+}
+
+preview() {
+  prepare; lock
+  local home="$STORAGE/Docker/preview" waited=0
+  mkdir -p -m 700 -- "$home"
+  mkdir -p -- "$home/data/images" "$home/data/models" "$home/data/training" "$home/cache"
+  # Second names of the same files, so this takes no space. New pictures get files of their own.
+  if [[ ! -d "$home/Previews" ]]; then
+    if [[ -d "$STORAGE/LoRAs/Previews" ]]; then cp -al -- "$STORAGE/LoRAs/Previews" "$home/Previews"; else mkdir -- "$home/Previews"; fi
+  fi
+  [[ -d "$STORAGE/LoRAs/Previews" ]] || mkdir -- "$STORAGE/LoRAs/Previews"
+  [[ -e "$home/data/models/hashes.json" || ! -r "$STORAGE/Docker/downloads/hashes.json" ]] || cp -- "$STORAGE/Docker/downloads/hashes.json" "$home/data/models/hashes.json"
+  python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); json.dump({"services": {"preview": d["services"]["studio"]}}, open(sys.argv[2], "w"))' "$STORAGE/Docker/config/folders.json" "$home/folders.json"
+  if [[ "$(state "$PREVIEW")" != running* ]]; then
+    [[ -z "$(ss -Hltn "sport = :$PREVIEW_PORT")" ]] || die "Port $PREVIEW_PORT is already used by another program." "See which one: ss -ltnp 'sport = :$PREVIEW_PORT'"
+  fi
+  vision
+  info "Building the separate copy. The main studio keeps running."
+  preview_compose build --quiet || die "The copy couldn't be built." "The reason is in the output above. The main studio wasn't touched."
+  preview_compose up -d --no-build || die "The copy couldn't start." "The main studio wasn't touched."
+  until [[ "$(state "$PREVIEW")" == running/healthy ]]; do
+    if (( waited++ >= HEALTH_SECONDS )); then docker logs --tail 25 "$PREVIEW" >&2 || true; die "The copy didn't become healthy." "The main studio wasn't touched."; fi
+    sleep 1
+  done
+  quiet docker exec "$PREVIEW" node /app/docker/discover.cjs
+  ok "The separate copy is ready: http://localhost:$PREVIEW_PORT"
+  info "It can't make images or train. Stop it with: $ROOT/run.sh preview-stop"
+}
+
+preview_stop() {
+  quiet check_docker
+  if [[ "$(state "$PREVIEW")" == missing ]]; then ok "There is no separate copy"; return; fi
+  preview_compose down
+  ok "Separate copy stopped. Your Google Photos library is kept."
+}
+
+# The main studio has the new version now. It gets what was made in the copy, and nothing is overwritten.
+retire_preview() {
+  local home="$STORAGE/Docker/preview" folder
+  [[ "$(state "$PREVIEW")" != missing ]] || return 0
+  quiet docker stop --time 20 "$PREVIEW"; quiet docker rm "$PREVIEW"
+  if [[ -f "$home/data/google-photos.json" && ! -e "$STORAGE/Docker/data/google-photos.json" ]]; then cp -p -- "$home/data/google-photos.json" "$STORAGE/Docker/data/google-photos.json"; fi
+  # Favorites, names and settings from Women Studio. The main studio reads them once, and keeps its own where it has some.
+  if [[ -f "$home/data/azulejo.db" && ! -e "$STORAGE/Docker/data/women.json" ]]; then
+    python3 -I - "$home/data/azulejo.db" "$STORAGE/Docker/data/women.json" <<'PY' || info "The settings made in the copy's Women Studio couldn't be read. They stay in $home/data"
+import json, os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1]); db.row_factory = sqlite3.Row
+rows = [dict(row) for row in db.execute("SELECT * FROM women")] if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'women'").fetchone() else []
+if rows:
+    with open(os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file: json.dump(rows, file)
+PY
+  fi
+  # Its Prompt Gallery: what the vision model saw, and the user's own prompts, hearts and templates.
+  if [[ -f "$home/data/azulejo.db" && ! -e "$STORAGE/Docker/data/prompts.json" ]]; then
+    python3 -I - "$home/data/azulejo.db" "$STORAGE/Docker/data/prompts.json" <<'PY' || info "The prompts made in the copy couldn't be read. They stay in $home/data"
+import json, os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1]); db.row_factory = sqlite3.Row
+if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'image_prompts'").fetchone():
+    found = {table: [dict(row) for row in db.execute(f"SELECT * FROM {table}")] for table in ("image_prompts", "prompt_notes", "prompt_templates", "prompt_presets") if db.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone()}
+    found["running"] = db.execute("SELECT 1 FROM prompt_settings WHERE key = 'running' AND value = '1'").fetchone() is not None
+    if any(found.values()):
+        with open(os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file: json.dump(found, file)
+PY
+  fi
+  if [[ -d "$home/Previews/_covers" ]]; then mkdir -p -- "$STORAGE/LoRAs/Previews/_covers"; cp -rn -- "$home/Previews/_covers/." "$STORAGE/LoRAs/Previews/_covers/"; fi
+  for folder in "$home/data/training"/*/; do
+    [[ -f "$folder/dataset.json" && ! -e "$STORAGE/LoRA-Training/$(basename -- "$folder")" ]] || continue
+    cp -r -- "$folder" "$STORAGE/LoRA-Training/$(basename -- "$folder")"
+  done
+  ok "The separate copy is gone, and the main studio has its Google Photos library"
+}
+
+# ---------- Google Photos ----------
+# The main studio's port, or the separate copy's while the main one still runs a version without the library.
+photos_port() {
+  local port
+  for port in "$PORT" "$PREVIEW_PORT"; do
+    if curl --silent --fail --max-time 15 -o /dev/null "http://localhost:$port/api/photos"; then echo "$port"; return; fi
+  done
+}
+
+# Links go from the file to the studio on this computer. They are never printed.
+photos() {
+  local port
+  quiet check_docker
+  port="$(photos_port)"
+  if [[ -z "$port" ]]; then
+    if is_running; then
+      info "The running version has no Google Photos library yet, and updating it now could interrupt a training or a download."
+      preview; port="$PREVIEW_PORT"
+    else OPEN=0 start auto; port="$PORT"; fi
+  fi
+  PORT="$port"
+  if [[ -n "$1" ]]; then
+    [[ -f "$1" && -r "$1" ]] || die "The file can't be read: $1"
+  python3 -I - "http://localhost:$PORT/api/photos" "$1" <<'PY' || die "The links weren't added." "The reason is above."
+import json, sys, urllib.error, urllib.request
+with open(sys.argv[2], encoding="utf-8", errors="replace") as file: text = file.read(1_000_000)
+request = urllib.request.Request(sys.argv[1], json.dumps({"action": "add-links", "text": text}).encode(), {"Content-Type": "application/json"})
+try:
+    with urllib.request.urlopen(request, timeout=30) as answer: said = json.load(answer)["said"]
+except urllib.error.HTTPError as problem:
+    sys.exit(json.load(problem).get("error", str(problem)))
+except OSError as problem:
+    sys.exit(f"The studio didn't answer: {problem}")
+print("Links added:", said["added"], "  already there:", said["known"])
+PY
+  fi
+  photos_status || exit 1
+  echo; echo "Google Photos: http://localhost:$PORT/#/photos"
+  open_browser "/#/photos"
+}
+
+photos_status() {
+  local answer port; port="$(photos_port)"
+  if [[ -z "$port" ]]; then echo "No studio with a Google Photos library is running. Start it with: $ROOT/run.sh photos"; return 1; fi
+  answer="$(curl --silent --fail --max-time 15 "http://localhost:$port/api/photos")" || return 1
+  echo "Page:      http://localhost:$port/#/photos$([[ "$port" == "$PREVIEW_PORT" ]] && echo "  (separate copy)")"
+  python3 -I -c '
+import collections, json, sys
+state = json.load(sys.stdin)
+albums, images = state["albums"], state["images"]
+words = {"open": "open for anyone with the link", "sign-in": "ask for a Google sign-in", "gone": "expired or no longer shared", "unreachable": "could not be reached", "waiting": "not checked yet"}
+print("Links:    ", len(albums))
+for name, count in collections.Counter(each["state"] for each in albums).most_common(): print("           ", count, words[name])
+print("With imported pictures:", sum(bool(each["images"]) for each in albums), " linked to a LoRA:", sum(bool(each["lora"]) for each in albums))
+print("Pictures: ", len(images), "favorites:", sum(each["favorite"] for each in images), " reference:", sum(each["reference"] for each in images))
+print("Storage:  ", round(state["bytes"] / 1e6, 1), "MB in", state["folder"])
+print("Datasets: ", len(state["datasets"]), "of which approved:", sum(each["approved"] for each in state["datasets"]))
+google = state["google"]
+print("Google:   ", {"connected": "connected", "reconnect": "needs you to connect again", "off": "not connected"}[google["state"]] + ("" if google["configured"] else " (no Google client entered yet; it is optional)"))
+if state["task"]: print("Working:  ", state["task"]["label"], state["task"]["done"], "of", state["task"]["total"])
+if state["problem"]: print("Problem:  ", state["problem"])
+for problem in state["problems"]: print("Problem:  ", problem)' <<<"$answer"
+}
+
+main() {
+  if [[ "${1:-}" == --gui ]]; then GUI=1; shift; fi
+  local command="${1:-start}"
+  (( $# <= 1 )) || [[ "$command" =~ ^(images|photos|restore|autostart)$ && $# == 2 ]] || die "One command at a time." "See: $ROOT/run.sh help"
+  (( EUID != 0 )) || die "Don't run this as root." "Your own account is enough, and keeps your files yours."
+  load_settings
+  case "$command" in
+    start|auto) start auto ;;
+    gpu|cpu) start "$command" ;;
+    stop) stop ;;
+    restart) prepare; local mode="$MODE"; [[ "$(state)" == missing ]] && mode=auto; if is_running; then stop; fi; start "$mode" ;;
+    status) status || exit 1 ;;
+    logs) quiet check_docker; [[ "$(state)" != missing ]] || die "There is no container yet." "Start it with: $ROOT/run.sh"; exec docker logs --follow --tail 100 "$CONTAINER" ;;
+    build) prepare; lock; build_if_needed ;;
+    rebuild) prepare; lock; build --no-cache ;;
+    update) prepare; local mode="$MODE"; [[ "$(state)" == missing ]] && mode=auto; start "$mode" ;;
+    backup) backup ;;
+    test) tests ;;
+    doctor) doctor ;;
+    training) training ;;
+    training-status) training_status || exit 1 ;;
+    training-logs) training_logs ;;
+    training-stop) training_stop ;;
+    training-off) training_off ;;
+    models) models ;;
+    restore) restore "${2:-}" ;;
+    autostart) autostart "${2:-}" ;;
+    images) images "${2:-}" ;;
+    photos) photos "${2:-}" ;;
+    photos-status) photos_status || exit 1 ;;
+    vision) prepare; vision; if vision_pid >/dev/null; then ok "The Prompt Gallery can use the vision models in Ollama"; else exit 1; fi ;;
+    preview) preview ;;
+    preview-stop) preview_stop ;;
+    launcher) launcher ;;
+    help|-h|--help) usage ;;
+    *) die "Unknown command: $command" "See: $ROOT/run.sh help" ;;
+  esac
+}
+main "$@"

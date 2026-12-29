@@ -1,0 +1,555 @@
+import type { JobInput } from "./jobs";
+import { PRESETS, settingsFor, sizesFor, type Family, type LocalModel, type LocalSettings } from "./models";
+
+/** Women Studio: everything between "this woman" and a complete request for the local engine. Shared by the page and the server. */
+
+// ---------- What can be chosen ----------
+
+interface Option {
+  label: string;
+  /** What it adds to the prompt. */
+  text: string;
+}
+const options = <K extends string>(all: Record<K, [label: string, text: string]>) =>
+  Object.fromEntries((Object.entries(all) as [K, [string, string]][]).map(([key, [label, text]]) => [key, { label, text }])) as Record<K, Option>;
+
+export const CLOTHING = options({
+  "elegant-dress": ["Elegant dress", "elegant fitted dress"],
+  casual: ["Casual clothing", "casual everyday clothing"],
+  jeans: ["Jeans and shirt", "blue jeans and a light shirt"],
+  suit: ["Business suit", "tailored business suit"],
+  "summer-dress": ["Summer dress", "light summer dress"],
+  sportswear: ["Sportswear", "modern sportswear"],
+  "evening-dress": ["Evening dress", "long evening dress"],
+});
+export type Clothing = keyof typeof CLOTHING;
+
+export const LOCATION = options({
+  seville: ["Seville", "in an old street of Seville, Spain"],
+  "plaza-espana": ["Plaza de España", "at the Plaza de España in Seville, with its tiled alcoves and curved arcade"],
+  berlin: ["Berlin", "in the streets of Berlin, Germany"],
+  madrid: ["Madrid", "on the Gran Vía in Madrid, Spain"],
+  paris: ["Paris", "on a Paris boulevard with Haussmann facades"],
+  barcelona: ["Barcelona", "in the Gothic Quarter of Barcelona, Spain"],
+  beach: ["Beach", "on a sandy beach by the sea"],
+  hotel: ["Luxury hotel", "in the lobby of a luxury hotel"],
+  apartment: ["Modern apartment", "in a bright modern apartment"],
+  restaurant: ["Restaurant", "at a table in a stylish restaurant"],
+  pool: ["Swimming pool", "beside a swimming pool"],
+  garden: ["Garden", "in a blooming garden"],
+  streets: ["City streets", "on a lively city street"],
+  studio: ["Photography studio", "in a photography studio with a seamless backdrop"],
+});
+export type Location = keyof typeof LOCATION;
+
+/** What is seen behind her, apart from the place itself. */
+export const BACKGROUND = options({
+  blurred: ["Softly blurred", "softly blurred background"],
+  plain: ["Plain wall", "plain neutral background"],
+  dark: ["Dark", "dark, uncluttered background"],
+  "city-lights": ["City lights", "background of blurred city lights"],
+  skyline: ["Skyline", "background of a city skyline"],
+  architecture: ["Historic architecture", "background of historic architecture"],
+  sea: ["Sea", "background of the open sea"],
+  greenery: ["Greenery", "background of lush greenery"],
+  mountains: ["Mountains", "background of distant mountains"],
+});
+
+export const EXPRESSION = options({
+  natural: ["Natural", "natural facial expression"],
+  smiling: ["Smiling", "warm gentle smile"],
+  happy: ["Happy", "happy, laughing expression"],
+  confident: ["Confident", "confident expression"],
+  serious: ["Serious", "serious, composed expression"],
+  relaxed: ["Relaxed", "relaxed expression"],
+});
+export const POSE = options({
+  standing: ["Standing", "standing"],
+  sitting: ["Sitting", "sitting"],
+  walking: ["Walking", "walking towards the camera"],
+  "at-camera": ["Looking at camera", "looking at the camera"],
+  away: ["Looking away", "looking away from the camera"],
+  fashion: ["Fashion pose", "poised fashion pose"],
+});
+export const LIGHTING = options({
+  daylight: ["Natural daylight", "natural daylight"],
+  "golden-hour": ["Golden hour", "warm golden hour sunlight"],
+  sunset: ["Sunset", "colorful sunset light"],
+  cinematic: ["Cinematic lighting", "soft cinematic lighting"],
+  studio: ["Studio lighting", "professional studio softbox lighting"],
+  night: ["Night photography", "night photography with city lights"],
+});
+export type Lighting = keyof typeof LIGHTING;
+
+const SHALLOW = "shallow depth of field";
+/** A camera choice decides the kind of picture and the lens. */
+export const CAMERA: Record<string, Option & { shot: string; negative?: string }> = {
+  "close-up": { label: "Close-up", shot: "close-up portrait", text: `professional 85mm close-up photography, ${SHALLOW}` },
+  "half-body": { label: "Half body", shot: "half-body portrait", text: `professional 50mm half-body photography, ${SHALLOW}` },
+  "full-body": { label: "Full body", shot: "full-body photograph, head to toe,", text: "professional 35mm full-body photography, whole figure in frame", negative: "cropped head, cropped feet" },
+  selfie: { label: "Selfie", shot: "selfie", text: "smartphone selfie at arm's length" },
+  professional: { label: "Professional portrait", shot: "professional portrait", text: `professional 85mm portrait photography, ${SHALLOW}` },
+};
+
+interface Style {
+  label: string;
+  /** What it stands for wherever nothing else is chosen. */
+  clothing?: Clothing;
+  location?: Location;
+  lighting?: Lighting;
+  camera?: string;
+  color?: string;
+  finish?: string;
+  negative?: string;
+  ratio?: string;
+  /** Clothes and places it goes with, for the random buttons. Anything, if missing. */
+  outfits?: readonly Clothing[];
+  places?: readonly Location[];
+  lights?: readonly Lighting[];
+}
+
+const OUTDOORS: readonly Location[] = ["seville", "plaza-espana", "berlin", "madrid", "paris", "barcelona", "beach", "pool", "garden", "streets"];
+const CITIES: readonly Location[] = ["seville", "plaza-espana", "berlin", "madrid", "paris", "barcelona", "streets"];
+
+export const STYLES = {
+  auto: { label: "Automatic" },
+  hyperrealistic: { label: "Hyperrealistic", color: "true-to-life colors", finish: "hyperrealistic RAW photograph, extremely fine detail, visible skin pores" },
+  professional: { label: "Professional portrait", camera: "professional", lighting: "studio", finish: "polished professional headshot, highly detailed editorial photography", outfits: ["suit", "elegant-dress", "jeans"], places: ["studio", "apartment", "hotel"] },
+  instagram: { label: "Instagram lifestyle", clothing: "casual", lighting: "daylight", camera: "half-body", color: "bright, fresh colors", finish: "candid lifestyle photograph for social media", ratio: "3:4", outfits: ["casual", "jeans", "summer-dress"], places: [...CITIES, "beach", "restaurant", "apartment", "pool"] },
+  fashion: { label: "Fashion photography", clothing: "elegant-dress", camera: "full-body", finish: "high-end fashion magazine editorial", outfits: ["elegant-dress", "evening-dress", "suit", "summer-dress"] },
+  evening: { label: "Elegant evening", clothing: "evening-dress", location: "hotel", lighting: "cinematic", finish: "glamorous evening atmosphere, highly detailed editorial photography", outfits: ["evening-dress", "elegant-dress"], places: ["hotel", "restaurant", "paris", "madrid", "streets"], lights: ["cinematic", "night"] },
+  casual: { label: "Casual photography", clothing: "casual", lighting: "daylight", camera: "half-body", finish: "relaxed, candid photograph", outfits: ["casual", "jeans", "summer-dress"] },
+  business: { label: "Business professional", clothing: "suit", location: "apartment", lighting: "daylight", camera: "half-body", finish: "corporate portrait, highly detailed editorial photography", outfits: ["suit"], places: ["apartment", "hotel", "berlin", "madrid", "streets", "studio"] },
+  cinematic: { label: "Cinematic portrait", lighting: "cinematic", color: "cinematic color grading", finish: "film still, dramatic composition, subtle film grain", lights: ["cinematic", "sunset", "night"] },
+  luxury: { label: "Luxury lifestyle", clothing: "elegant-dress", location: "hotel", finish: "refined luxury lifestyle editorial", outfits: ["elegant-dress", "evening-dress"], places: ["hotel", "restaurant", "pool", "paris"] },
+  beach: { label: "Beach photography", clothing: "summer-dress", location: "beach", lighting: "daylight", camera: "half-body", finish: "sea breeze, bright holiday photograph", outfits: ["summer-dress", "casual"], places: ["beach"] },
+  travel: { label: "Travel photography", clothing: "casual", location: "plaza-espana", lighting: "daylight", camera: "half-body", finish: "travel magazine photograph with the landmark in view", outfits: ["casual", "jeans", "summer-dress"], places: ["seville", "plaza-espana", "berlin", "madrid", "paris", "barcelona"] },
+  fitness: { label: "Fitness photography", clothing: "sportswear", location: "streets", lighting: "daylight", camera: "half-body", finish: "energetic fitness campaign photograph", outfits: ["sportswear"], places: ["streets", "beach", "garden", "studio"] },
+  natural: { label: "Natural beauty", clothing: "casual", location: "garden", lighting: "daylight", camera: "close-up", finish: "minimal makeup, natural beauty photograph", outfits: ["casual", "summer-dress"], places: ["garden", "beach", "apartment"] },
+  "black-white": { label: "Black and white", color: "black and white photograph, rich tonal contrast", finish: "timeless monochrome editorial photography", negative: "color, sepia" },
+  "full-body": { label: "Full-body portrait", camera: "full-body", finish: "balanced full-length composition, highly detailed editorial photography" },
+  studio: { label: "Studio photography", location: "studio", lighting: "studio", camera: "professional", finish: "clean studio photograph, highly detailed", places: ["studio"], lights: ["studio"] },
+  "golden-hour": { label: "Golden hour", location: "garden", lighting: "golden-hour", color: "warm natural colors", finish: "glowing backlight, highly detailed editorial photography", places: OUTDOORS, lights: ["golden-hour"] },
+} satisfies Record<string, Style>;
+export type StyleId = keyof typeof STYLES;
+const styleOf = (id: StyleId): Style => STYLES[id];
+
+/** What fits where, so that a random choice makes sense. */
+const FITS: Record<Location, { outfits: readonly Clothing[]; lights: readonly Lighting[] }> = (() => {
+  const day = ["daylight", "golden-hour", "sunset"] as const;
+  const city = { outfits: ["elegant-dress", "casual", "jeans", "suit", "summer-dress"], lights: [...day, "night"] } as const;
+  return {
+    seville: city, "plaza-espana": city, berlin: city, madrid: city, paris: { ...city, outfits: [...city.outfits, "evening-dress"] }, barcelona: city,
+    streets: { ...city, outfits: [...city.outfits, "sportswear", "evening-dress"] },
+    beach: { outfits: ["summer-dress", "casual", "sportswear"], lights: day },
+    pool: { outfits: ["summer-dress", "casual", "elegant-dress"], lights: day },
+    garden: { outfits: ["summer-dress", "casual", "jeans", "elegant-dress", "sportswear"], lights: day },
+    hotel: { outfits: ["elegant-dress", "evening-dress", "suit"], lights: ["cinematic", "night"] },
+    restaurant: { outfits: ["elegant-dress", "evening-dress", "suit", "casual"], lights: ["cinematic", "daylight"] },
+    apartment: { outfits: ["casual", "jeans", "suit", "elegant-dress"], lights: ["daylight", "cinematic"] },
+    studio: { outfits: ["elegant-dress", "evening-dress", "suit", "casual", "jeans", "sportswear", "summer-dress"], lights: ["studio", "cinematic"] },
+  };
+})();
+
+/** The choices about a picture. "auto" leaves one to the style, or to the studio. */
+export interface Look {
+  style: StyleId;
+  clothing: string;
+  location: string;
+  background: string;
+  expression: string;
+  pose: string;
+  camera: string;
+  lighting: string;
+}
+export const AUTO_LOOK: Look = { style: "auto", clothing: "auto", location: "auto", background: "auto", expression: "auto", pose: "auto", camera: "auto", lighting: "auto" };
+export const CHOICES = { clothing: CLOTHING, location: LOCATION, background: BACKGROUND, expression: EXPRESSION, pose: POSE, camera: CAMERA, lighting: LIGHTING } as const satisfies Record<string, Record<string, Option>>;
+export type Choice = keyof typeof CHOICES;
+export const CHOICE_LABEL: Record<Choice, string> = { clothing: "Clothing", location: "Location", background: "Background", expression: "Expression", pose: "Pose", camera: "Camera", lighting: "Lighting" };
+/** The usual size that is closest to a shape such as "4:5". */
+export function nearestRatio(ratio: string, all: readonly string[]): string | null {
+  const shape = (each: string) => { const [width, height] = each.split(":").map(Number); return Math.log(width / height); };
+  return Number.isFinite(shape(ratio)) ? (all.toSorted((a, b) => Math.abs(shape(a) - shape(ratio)) - Math.abs(shape(b) - shape(ratio)))[0] ?? null) : null;
+}
+
+const known = (choice: Choice, key: string): Option | undefined => (Object.hasOwn(CHOICES[choice], key) ? (CHOICES[choice] as Record<string, Option>)[key] : undefined);
+
+export function readLook(value: unknown): Look {
+  const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+  const look = { ...AUTO_LOOK };
+  if (typeof raw.style === "string" && Object.hasOwn(STYLES, raw.style)) look.style = raw.style as StyleId;
+  for (const choice of Object.keys(CHOICES) as Choice[]) {
+    const key = raw[choice];
+    if (typeof key === "string" && known(choice, key)) look[choice] = key;
+  }
+  return look;
+}
+
+/** "Elegant evening, Evening dress, Paris", or "Automatic". */
+export const describeLook = (look: Look) =>
+  [...(look.style === "auto" ? [] : [STYLES[look.style].label]), ...(Object.keys(CHOICES) as Choice[]).flatMap((choice) => known(choice, look[choice])?.label ?? [])].join(", ") || "Automatic";
+
+// ---------- The prompt ----------
+
+export const DEFAULT_NEGATIVE = "Blurry, low resolution, distorted anatomy, malformed hands, extra fingers, duplicate person, distorted facial features, plastic skin, unnatural proportions, watermark, text, oversaturated colors, unrealistic shadows, poor composition.";
+const IMPROVEMENTS = "subtle catchlights in the eyes, fine natural skin pores, individual strands of hair in focus, balanced exposure, crisp focus on the face";
+
+/** The parts of a prompt under fixed names, so that one choice can be exchanged in a text that was edited by hand. */
+type Parts = [name: string, text: string][];
+
+/** What a photograph or a preset decides about a prompt, by part. An empty text leaves that part out. Every choice of the user counts more. */
+const SCENE = ["subject", "pose", "expression", "hair", "clothing", "location", "background", "lighting", "camera", "color", "composition", "finish"] as const;
+export type Scene = Partial<Record<(typeof SCENE)[number], string>>;
+export function readScene(value: unknown): Scene | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const scene = Object.fromEntries(SCENE.flatMap((part) => (typeof raw[part] === "string" ? [[part, (raw[part] as string).slice(0, 500)]] : [])));
+  return Object.keys(scene).length > 0 ? scene : null;
+}
+
+export function promptParts(words: readonly string[], look: Look, improved: boolean, scene: Scene | null = null): Parts {
+  const style = styleOf(look.style);
+  const pick = (choice: "clothing" | "location" | "lighting") => (known(choice, look[choice]) ?? known(choice, style[choice] ?? ""))?.text ?? scene?.[choice];
+  const wanted = CAMERA[look.camera] ?? CAMERA[style.camera ?? ""];
+  const camera = wanted ?? CAMERA.professional;
+  const seen = look.style === "auto" ? scene : null; // another style brings its own colors and finish
+  return [
+    ["words", words.join(", ")],
+    ["subject", (wanted ? undefined : scene?.subject) ?? `A photorealistic ${camera.shot} of an adult woman`],
+    ["pose", known("pose", look.pose)?.text ?? scene?.pose ?? ""],
+    ["expression", known("expression", look.expression)?.text ?? scene?.expression ?? EXPRESSION.natural.text],
+    ["hair", scene?.hair ?? ""],
+    ["skin", "realistic skin texture, beautifully detailed eyes"],
+    ["clothing", pick("clothing") ?? "elegant casual clothing"],
+    ["body", "natural proportions"],
+    ["location", pick("location") ?? ""],
+    // Another place has another background.
+    ["background", known("background", look.background)?.text ?? ((known("location", look.location) ?? known("location", style.location ?? "")) ? "" : scene?.background) ?? ""],
+    ["lighting", pick("lighting") ?? LIGHTING.cinematic.text],
+    ["camera", (wanted ? undefined : scene?.camera) ?? camera.text],
+    ["shadows", "realistic shadows"],
+    ["color", style.color ?? (seen?.color || "natural colors")],
+    ["composition", scene?.composition ?? ""],
+    ["finish", style.finish ?? (seen?.finish ? `${seen.finish}, highly detailed` : null) ?? "sophisticated composition, highly detailed editorial photography"],
+    ["improved", improved ? IMPROVEMENTS : ""],
+  ];
+}
+
+export const joinParts = (parts: Parts) => `${parts.flatMap(([, text]) => text || []).join(", ")}.`;
+
+/** Takes what changed between two choices into a text that the user wrote. Everything else in it stays. */
+export function revise(text: string, before: Parts, after: Parts): string {
+  let next = text;
+  for (const [at, [, was]] of before.entries()) {
+    let is = after[at][1];
+    if (was === is) continue;
+    // "in a red coat" is part of a sentence, which goes on with "wearing …".
+    if (is && /^(?:wearing|in|with) /.test(was) && before[at][0] === "clothing" && next.includes(was) && !/^(?:wearing|in|with) /.test(is)) is = `wearing ${is}`;
+    else if (was && /^(?:wearing|in|with) /.test(is) && before[at][0] === "clothing" && next.includes(`wearing ${was}`)) {
+      next = next.replace(`wearing ${was}`, () => is);
+      continue;
+    }
+    if (was && next.includes(was)) next = is ? next.replace(was, () => is) : next.replace(`${was}, `, "").replace(`, ${was}`, "").replace(was, "");
+    else if (is && !next.includes(is)) next = at === 0 ? `${is}, ${next}` : `${next.trimEnd().replace(/[.,]$/, "")}, ${is}.`;
+  }
+  return next.trim();
+}
+
+/** Which picture a look was taken from. It is kept with every photograph made from it. */
+export type Reference = { model: number; image: number } | { photo: string } | { preset: string } | { template: string };
+
+export function readReference(value: unknown): Reference | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { model, image, photo, preset, template } = value as Record<string, unknown>;
+  if (Number.isSafeInteger(model) && Number.isSafeInteger(image) && Number(model) > 0 && Number(image) > 0) return { model: Number(model), image: Number(image) };
+  if (typeof photo === "string" && /^[0-9a-f]{64}$/.test(photo)) return { photo };
+  if (typeof preset === "string" && /^(?:[a-z]{1,20}|[a-z][a-z0-9-]{0,40}\/\d{1,12})$/.test(preset)) return { preset };
+  return typeof template === "string" && /^[0-9a-f-]{36}$/.test(template) ? { template } : null;
+}
+
+const automaticNegative = (look: Look) => {
+  const style = styleOf(look.style);
+  const more = [(CAMERA[look.camera] ?? CAMERA[style.camera ?? "professional"]).negative, style.negative].filter(Boolean);
+  return more.length > 0 ? `${DEFAULT_NEGATIVE.slice(0, -1)}, ${more.join(", ")}.` : DEFAULT_NEGATIVE;
+};
+
+// ---------- A woman ----------
+
+/** For every LoRA without a tested or recommended strength of its own. */
+export const DEFAULT_STRENGTH = 0.7;
+
+/** One LoRA file that shows her. */
+export interface WomanLora {
+  sha256: string;
+  name: string;
+  family: Family;
+  /** Who made it: this studio, its page on Civitai, or the user added it. */
+  origin: "trained" | "published" | "added";
+  strength: number;
+  /** Where the strength comes from. */
+  why: string;
+  /** Words from the training, the file or its page, never guessed. Then the color of her hair, if it is known. */
+  words: string[];
+  /** "red hair", as most of her photographs show it. A LoRA alone can lose it in a long prompt. */
+  hair?: string | null;
+}
+
+/** The words that the LoRA itself was made for. */
+export const triggersOf = ({ words, hair }: Pick<WomanLora, "words" | "hair">) => words.filter((word) => word !== hair);
+
+const HAIR: [family: string, pattern: RegExp][] = [["red", /\b(?:red|auburn|copper\w*|ginger|strawberry)\b|reddish/i], ["blonde", /blond|golden|platinum/i], ["dark brown", /dark (?:chocolate )?brown|deep brown|brunette/i], ["black", /black|raven/i], ["brown", /brown|chestnut|caramel/i], ["gray", /gr[ae]y|silver|white/i]];
+const FEWEST = 3;
+/** The color that most of her photographs agree on. Null while there are too few of them, or no agreement. */
+export function hairOf(colors: readonly string[]): string | null {
+  const families = colors.flatMap((color) => HAIR.find(([, pattern]) => pattern.test(color))?.[0] ?? []);
+  const share = (...names: string[]) => families.filter((family) => names.includes(family)).length / families.length;
+  if (families.length < FEWEST) return null;
+  const one = HAIR.map(([family]) => family).find((family) => share(family) >= 0.6);
+  if (one) return `${one} hair`;
+  return share("dark brown", "black") >= 0.6 ? "dark hair" : share("dark brown", "brown") >= 0.6 ? "brown hair" : null;
+}
+
+export interface WomanPrefs {
+  look: Look;
+  improved: boolean;
+  /** What a reference photograph or a preset decides, wherever nothing else is chosen. */
+  scene: Scene | null;
+  /** Which one that is. */
+  reference: Reference | null;
+  /** The user's own text, instead of the automatic one. */
+  prompt: string | null;
+  negative: string | null;
+  /** Null means automatic, for all of these. */
+  lora: string | null;
+  model: string | null;
+  strength: number | null;
+  ratio: string | null;
+  quality: Quality;
+  steps: number | null;
+  guidance: number | null;
+  sampler: string | null;
+  seed: number | null;
+}
+export const QUALITIES = { draft: { label: "Draft", steps: 20 }, high: { label: "High", steps: 30 }, best: { label: "Best", steps: 40 } } as const;
+export type Quality = keyof typeof QUALITIES;
+export const NEW_PREFS: WomanPrefs = { look: AUTO_LOOK, improved: false, scene: null, reference: null, prompt: null, negative: null, lora: null, model: null, strength: null, ratio: null, quality: "high", steps: null, guidance: null, sampler: null, seed: null };
+
+export interface Woman {
+  id: string;
+  name: string;
+  /** "27, from Belarus", as her page describes the character. */
+  about: string | null;
+  cover: string | null;
+  /** Her pictures on Civitai that are on this computer. */
+  gallery: { model: number; pictures: number } | null;
+  /** Her Google Photos album in this studio, with the photographs from it on this computer. */
+  album: { id: string; photos: number } | null;
+  /** The best one first. Empty while its file is missing or still being downloaded. */
+  loras: WomanLora[];
+  /** Why she can't be photographed now. */
+  problem: string | null;
+  favorite: boolean;
+  /** Added by the user, rather than found. */
+  added: boolean;
+  prefs: WomanPrefs;
+  /** Looks saved with "Save favorite". */
+  looks: Look[];
+  /** Finished pictures of her. */
+  images: number;
+}
+
+/** A LoRA that belongs to nobody yet. */
+export interface Candidate {
+  sha256: string;
+  name: string;
+  family: Family;
+  words: string[];
+  /** A training that ended here, so it is offered by itself. */
+  trained: boolean;
+  /** She was removed from the studio, and this brings her back. */
+  removed: string | null;
+}
+
+/** A LoRA on Civitai, as it is shown before anything is downloaded. */
+export interface CivitaiOffer {
+  modelId: number;
+  name: string;
+  creator: string;
+  about: string | null;
+  version: string | null;
+  baseModel: string;
+  words: string[];
+  strength: number | null;
+  pictures: number;
+  license: string;
+  /** Bytes to download, or null when nothing has to be. */
+  size: number | null;
+  folder: string;
+  /** The same file, already on this computer. */
+  here: string | null;
+  /** The woman who already uses it. */
+  already: string | null;
+  problem: string | null;
+}
+
+export interface WomenState {
+  women: Woman[];
+  candidates: Candidate[];
+  /** What the graphics card is busy with. */
+  training: { name: string; step: number; steps: number; secondsLeft: number | null; waiting: number } | null;
+  /** Set in a copy that has no graphics card. */
+  noGpu: string | null;
+  /** Where the pictures are on this computer. */
+  folder: string | null;
+}
+
+// ---------- The request ----------
+
+const RANKING = [/realvis/i, /juggernaut/i, /realistic[ _-]?stock/i, /yamers|realistic|photo/i, /^sd[_-]?xl[_-]?(base|v10)/i];
+const DRAWN = /anime|anima|noob|illustrious|pony|counterfeit|art|ronghua|cartoon|manga|comic/i;
+/** Lower is better: photorealistic models first, drawing models last. */
+const rank = ({ name, variant }: LocalModel) => {
+  const at = RANKING.findIndex((pattern) => pattern.test(name));
+  return (at >= 0 ? at : DRAWN.test(name) ? 50 : 20) + (variant === "standard" ? 0 : 100);
+};
+/** The models that can use a LoRA, the best for photographs first. */
+export const modelsForLora = (models: readonly LocalModel[], { family }: { family: Family }) =>
+  models.filter((model) => model.available && model.family === family).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+
+export interface Setup {
+  lora: WomanLora;
+  model: LocalModel;
+  models: LocalModel[];
+  strength: number;
+  ratio: string;
+  size: readonly [number, number];
+  prompt: string;
+  /** The text without the user's changes. */
+  automatic: string;
+  parts: Parts;
+  settings: LocalSettings;
+  /** The model has no use for things to avoid. */
+  negative: boolean;
+}
+
+/** Fills in everything that wasn't chosen. Null when a LoRA or a model for it is missing. */
+export function configure(woman: Pick<Woman, "loras">, prefs: WomanPrefs, all: readonly LocalModel[]): Setup | null {
+  const lora = woman.loras.find(({ sha256 }) => sha256 === prefs.lora) ?? woman.loras.find((each) => modelsForLora(all, each).length > 0);
+  if (!lora) return null;
+  const models = modelsForLora(all, lora);
+  const model = models.find(({ id }) => id === prefs.model) ?? models[0];
+  if (!model) return null;
+  const preset = PRESETS[model.variant];
+  const standard = model.variant === "standard";
+  const sizes = sizesFor(model.family, model.variant);
+  const wanted = prefs.ratio ?? styleOf(prefs.look.style).ratio ?? "2:3";
+  const ratio = wanted in sizes ? wanted : nearestRatio(wanted, Object.keys(sizes)) ?? Object.keys(sizes)[0];
+  const parts = promptParts(lora.words, prefs.look, prefs.improved, prefs.scene);
+  const strength = prefs.strength ?? lora.strength;
+  const automatic = joinParts(parts);
+  return {
+    lora, model, models, strength, ratio, size: sizes[ratio], automatic, parts, negative: preset.negative,
+    prompt: prefs.prompt?.trim() || automatic,
+    settings: {
+      ...settingsFor(model.variant),
+      negativePrompt: prefs.negative ?? automaticNegative(prefs.look),
+      steps: prefs.steps ?? (standard ? QUALITIES[prefs.quality].steps : preset.steps),
+      guidance: prefs.guidance ?? (standard ? 6.5 : preset.guidance),
+      ...(prefs.sampler && preset.samplers.includes(prefs.sampler) && { sampler: prefs.sampler }),
+      seed: prefs.seed,
+      loras: [{ sha256: lora.sha256, name: lora.name, strength, modelId: null, versionId: null, versionName: null }],
+    },
+  };
+}
+
+export const requestFor = (woman: Pick<Woman, "id">, prefs: WomanPrefs, { model, prompt, ratio, settings }: Setup): JobInput => ({ mode: "local", model: model.id, prompt, aspectRatio: ratio, settings, woman: { id: woman.id, look: prefs.look, ...(prefs.reference && { reference: prefs.reference }) } });
+
+/** One choice changed. A text of the user's own gets the change too. */
+export function change(prefs: WomanPrefs, words: readonly string[], next: Partial<Pick<WomanPrefs, "look" | "improved">>): WomanPrefs {
+  const changed = { ...prefs, ...next };
+  if (!prefs.prompt) return changed;
+  return { ...changed, prompt: revise(prefs.prompt, promptParts(words, prefs.look, prefs.improved, prefs.scene), promptParts(words, changed.look, changed.improved, prefs.scene)) };
+}
+
+/** What was set for herself, such as in "Edit profile". It stays when a look comes or goes. Steps and the like are only hers if no look brought them. */
+export const ownOf = ({ lora, model, strength, quality, reference, steps, guidance, sampler }: WomanPrefs): Partial<WomanPrefs> => ({ lora, model, strength, quality, ...(!reference && { steps, guidance, sampler }) });
+
+/** A text without trigger words and commands for the engine, where they stand between commas. Words inside a sentence stay. */
+export function withoutWords(text: string, words: readonly string[]): string {
+  const gone = new Set(words.flatMap((word) => word.split(",")).map((word) => word.trim().toLowerCase()).filter(Boolean));
+  const plain = text.replace(/\s*<[a-z]+:[^>]*>\s*,?/gi, " ").trim();
+  if (gone.size === 0) return plain;
+  const parts = plain.split(",");
+  const left = parts.filter((part) => !gone.has(part.trim().replace(/\.$/, "").toLowerCase()));
+  return left.length === parts.length ? plain : left.join(",").trim();
+}
+
+/** The same picture of another woman. Her own LoRA, its strength and her trigger words take the place of the last one's. */
+export function forWoman(prefs: WomanPrefs, before: readonly string[], words: readonly string[], own: WomanPrefs = NEW_PREFS): WomanPrefs {
+  const [was, is] = [before.join(", "), words.join(", ")];
+  const rest = prefs.prompt && withoutWords(was && prefs.prompt.startsWith(was) ? prefs.prompt.slice(was.length).replace(/^[\s,]+/, "") : prefs.prompt, before.filter((word) => !words.includes(word)));
+  return { ...prefs, lora: own.lora, model: own.model, strength: own.strength, seed: null, prompt: rest && (is ? `${is}, ${rest}` : rest) };
+}
+
+export function readPrefs(value: unknown): WomanPrefs {
+  const raw = (typeof value === "object" && value !== null ? value : {}) as Partial<Record<keyof WomanPrefs, unknown>>;
+  const text = (each: unknown, limit: number) => (typeof each === "string" && each.trim() ? each.slice(0, limit) : null);
+  const number = (each: unknown, low: number, high: number, whole = false) => (typeof each === "number" && each >= low && each <= high && (!whole || Number.isInteger(each)) ? each : null);
+  return {
+    look: readLook(raw.look),
+    improved: raw.improved === true,
+    scene: readScene(raw.scene),
+    reference: readReference(raw.reference),
+    prompt: text(raw.prompt, 2000),
+    negative: typeof raw.negative === "string" ? raw.negative.slice(0, 2000) : null, // empty means: avoid nothing
+    lora: text(raw.lora, 64),
+    model: text(raw.model, 200),
+    strength: number(raw.strength, 0.05, 2),
+    ratio: text(raw.ratio, 5),
+    quality: typeof raw.quality === "string" && Object.hasOwn(QUALITIES, raw.quality) ? (raw.quality as Quality) : "high",
+    steps: number(raw.steps, 1, 60, true),
+    guidance: number(raw.guidance, 1, 20),
+    sampler: text(raw.sampler, 40),
+    seed: number(raw.seed, 0, 4294967295, true),
+  };
+}
+
+// ---------- Random looks ----------
+
+type Random = () => number;
+const one = <T,>(all: readonly T[], random: Random): T => all[Math.floor(random() * all.length)];
+const both = <T,>(all: readonly T[], some: readonly T[] | undefined) => {
+  const left = some ? all.filter((each) => some.includes(each)) : all;
+  return left.length > 0 ? left : all;
+};
+/** Never the one that is there already, unless there is no other. */
+const other = <T,>(all: readonly T[], now: T, random: Random) => one(all.length > 1 ? all.filter((each) => each !== now) : all, random);
+const places = Object.keys(LOCATION) as Location[];
+const placeOf = (look: Look) => (look.location in LOCATION ? (look.location as Location) : styleOf(look.style).location);
+
+/** Clothes that go with the place and the style. */
+export function randomOutfit(look: Look, random: Random = Math.random): Look {
+  const place = placeOf(look);
+  return { ...look, clothing: other(both(place ? FITS[place].outfits : (Object.keys(CLOTHING) as Clothing[]), styleOf(look.style).outfits), look.clothing as Clothing, random) };
+}
+
+/** A place that goes with the clothes and the style. Light that doesn't exist there goes back to automatic. */
+export function randomLocation(look: Look, random: Random = Math.random): Look {
+  const { outfits, ...style } = styleOf(look.style);
+  void outfits;
+  const clothing = look.clothing === "auto" ? style.clothing : (look.clothing as Clothing);
+  const location = other(both(places.filter((each) => !clothing || FITS[each].outfits.includes(clothing)), style.places), look.location as Location, random);
+  return { ...look, location, lighting: look.lighting === "auto" || FITS[location].lights.includes(look.lighting as Lighting) ? look.lighting : "auto" };
+}
+
+/** Another style, which then decides what the other choices don't. */
+export const randomStyle = (look: Look, random: Random = Math.random): Look => ({ ...look, style: other((Object.keys(STYLES) as StyleId[]).filter((id) => id !== "auto"), look.style, random) });
+
+/** Style, place, clothes and light that go together. */
+export function surprise(look: Look, random: Random = Math.random): Look {
+  const { style } = randomStyle(look, random);
+  const wanted = styleOf(style);
+  const location = other(both(places, wanted.places), look.location as Location, random);
+  return { ...AUTO_LOOK, style, location, clothing: one(both(FITS[location].outfits, wanted.outfits), random), lighting: one(both(FITS[location].lights, wanted.lights), random) };
+}
+

@@ -1,0 +1,9 @@
+{
+  "name": "stable-diffusion.cpp",
+  "release": "master-1307-0a45f1e",
+  "commit": "0a45f1ec4c4dde81ac8fe1b231bed42756498649",
+  "x64": {
+    "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1307-0a45f1e/sd-master-0a45f1e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+    "sha256": "1ad5020b26750e9002e33926f6bcf2f9b94e9c5c3c0e83c04da697ddec0c31e8"
+  }
+}

@@ -1,0 +1,216 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #faf5ea;
+  --color-card: #fffcf5;
+  --color-ink: #1c2030;
+  --color-soft: #595d6c;
+  --color-line: #ddd3bf;
+  --color-edge: #8b8473;
+  --color-cobalt: #1f3f9e;
+  --color-cobalt-deep: #162f7a;
+  --color-wash: #e6eaf6;
+  --color-clay: #9c3d1f;
+  --color-clay-wash: #f8e6dc;
+  --color-on-cobalt: #fff;
+  --color-shade: #1c2030;
+  --color-mat: #f1e9d8;
+  --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Instrument Sans Variable", system-ui, sans-serif;
+  --radius-tile: 3px;
+}
+
+@layer theme {
+  :root {
+    --motif: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%231f3f9e' stroke-width='1.4'%3E%3Cpath d='M17 0A17 17 0 0 1 0 17M31 0a17 17 0 0 0 17 17M48 31a17 17 0 0 0-17 17M0 31a17 17 0 0 1 17 17M24 13l11 11-11 11-11-11z'/%3E%3Cpath d='M24 19.5l4.5 4.5-4.5 4.5-4.5-4.5z' fill='%231f3f9e' stroke='none'/%3E%3C/svg%3E");
+  }
+}
+
+/* The same names with other values, so no component needs to know. */
+@layer theme {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-paper: #12141c;
+    --color-card: #1b1e29;
+    --color-ink: #ece8dd;
+    --color-soft: #aaaebc;
+    --color-line: #343948;
+    --color-edge: #6f7689;
+    --color-cobalt: #93a9f6;
+    --color-cobalt-deep: #b6c5fb;
+    --color-wash: #28315a;
+    --color-clay: #f0a285;
+    --color-clay-wash: #3f271e;
+    --color-on-cobalt: #10131c;
+    --color-shade: #05060a;
+    --color-mat: #242836;
+    --motif: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%237186d6' stroke-width='1.4'%3E%3Cpath d='M17 0A17 17 0 0 1 0 17M31 0a17 17 0 0 0 17 17M48 31a17 17 0 0 0-17 17M0 31a17 17 0 0 1 17 17M24 13l11 11-11 11-11-11z'/%3E%3Cpath d='M24 19.5l4.5 4.5-4.5 4.5-4.5-4.5z' fill='%237186d6' stroke='none'/%3E%3C/svg%3E");
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --color-paper: #12141c;
+      --color-card: #1b1e29;
+      --color-ink: #ece8dd;
+      --color-soft: #aaaebc;
+      --color-line: #343948;
+      --color-edge: #6f7689;
+      --color-cobalt: #93a9f6;
+      --color-cobalt-deep: #b6c5fb;
+      --color-wash: #28315a;
+      --color-clay: #f0a285;
+      --color-clay-wash: #3f271e;
+      --color-on-cobalt: #10131c;
+      --color-shade: #05060a;
+      --color-mat: #242836;
+    --motif: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%237186d6' stroke-width='1.4'%3E%3Cpath d='M17 0A17 17 0 0 1 0 17M31 0a17 17 0 0 0 17 17M48 31a17 17 0 0 0-17 17M0 31a17 17 0 0 1 17 17M24 13l11 11-11 11-11-11z'/%3E%3Cpath d='M24 19.5l4.5 4.5-4.5 4.5-4.5-4.5z' fill='%237186d6' stroke='none'/%3E%3C/svg%3E");
+    }
+  }
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+  button:not(:disabled),
+  label:has(input:not(:disabled)),
+  select {
+    cursor: pointer;
+  }
+  :focus-visible,
+  label:has(input:focus-visible) {
+    outline: 3px solid var(--color-cobalt);
+    outline-offset: 2px;
+  }
+  label input:focus-visible {
+    outline: none;
+  }
+}
+
+@layer components {
+  /* One azulejo tile: four corner arcs around a diamond. */
+  .motif {
+    background-image: var(--motif);
+    background-size: 48px 48px;
+  }
+  .motif-strip {
+    height: 12px;
+    background-size: 12px 12px;
+    opacity: 0.55;
+  }
+  .motif-working {
+    animation: lay-tiles 2.8s ease-in-out infinite alternate;
+  }
+  kbd {
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-tile);
+    padding: 0 0.3rem;
+    font-family: inherit;
+    font-size: 0.85em;
+    white-space: nowrap;
+  }
+  progress {
+    appearance: none;
+    overflow: hidden;
+    border-radius: var(--radius-tile);
+    background: var(--color-line);
+  }
+  progress::-webkit-progress-bar {
+    background: var(--color-line);
+  }
+  progress::-webkit-progress-value {
+    background: var(--color-cobalt);
+  }
+  .btn {
+    display: inline-flex;
+    min-height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-tile);
+    background: var(--color-card);
+    padding: 0.4rem 0.85rem;
+    font-size: 0.9rem;
+    font-weight: 550;
+  }
+  .btn:hover:not(:disabled, [aria-disabled="true"]) {
+    border-color: var(--color-cobalt);
+    color: var(--color-cobalt);
+  }
+  .btn:disabled:not(.btn-main) {
+    border-color: var(--color-line);
+    color: var(--color-soft);
+    cursor: not-allowed;
+  }
+  .btn-main {
+    border-color: var(--color-cobalt);
+    background: var(--color-cobalt);
+    color: var(--color-on-cobalt);
+  }
+  .btn-main:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--color-cobalt-deep);
+    color: var(--color-on-cobalt);
+  }
+  .btn-main:is(:disabled, [aria-disabled="true"]) {
+    border-color: var(--color-soft);
+    background: var(--color-soft);
+    cursor: not-allowed;
+  }
+  .btn-risk {
+    border-color: var(--color-clay);
+    color: var(--color-clay);
+  }
+  .btn-risk:hover:not(:disabled) {
+    border-color: var(--color-clay);
+    background: var(--color-clay);
+    color: var(--color-on-cobalt);
+  }
+  .choice {
+    display: flex;
+    min-height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-tile);
+    background: var(--color-card);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .choice:has(input:checked) {
+    border-color: var(--color-cobalt);
+    background: var(--color-wash);
+    color: var(--color-cobalt-deep);
+    box-shadow: inset 0 0 0 1px var(--color-cobalt);
+  }
+  .choice:has(input:disabled) {
+    border-style: dashed;
+    color: var(--color-soft);
+  }
+}
+
+@keyframes lay-tiles {
+  from {
+    opacity: 0.16;
+  }
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motif-working {
+    animation: none;
+    opacity: 0.3;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}

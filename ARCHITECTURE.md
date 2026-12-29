@@ -1,0 +1,40 @@
+# Architecture
+
+```
+page (React) ── /api ──> Next.js server ──> JobService ──> demo | local | live
+                              │                 │            │       └─ MuAPI over HTTPS
+                              │                 │            └─ sd-cli, one at a time
+                              │                 └─ SQLite, images/, uploads/
+                              └─ Model Library: scans, Hugging Face, Civitai, downloads
+```
+
+The same server runs in the browser version, inside Electron (`desktop/`) and in Docker (`docker/`).
+
+| Path | Contents |
+|---|---|
+| `src/lib/cloud/catalog/` | Model lists and payload builders from Open Generative AI, unchanged, with its licence. `payloads.js` is ours: it turns them into forms and requests |
+| `src/lib/server/cloud.ts` | Accepts only models, settings, values and files that the catalogue allows |
+| `src/lib/server/jobService.ts` | Every job, whatever made it |
+| `src/lib/server/uploads.ts`, `media.ts` | Chosen files, recognized by content and never by name |
+| `src/lib/server/local/` | The local engine, models and LoRAs |
+| `src/lib/server/training/` | LoRA training: import, datasets, the queue, and the lock that keeps two apps from working in one folder |
+| `src/lib/women.ts` | Women Studio's choices, prompt and automatic settings, shared by page and server |
+| `src/lib/server/women/` | Finds the women in the LoRA library, and remembers names, favorites and settings |
+| `src/lib/server/photos/` | Google Photos links, imported pictures stored once by SHA-256, and the official Photos Picker |
+| `src/lib/server/previews/` | Pictures of published LoRAs: synchronization, one folder per model, matching by SHA-256 |
+| `docker/trainer.cjs` | The training service in Docker. The studio runs `tool.py` and `run.py` in it through a socket file, and nothing else |
+| `training/` | What runs in the trainer's own Python: `setup.sh` installs it, `tool.py` prepares and measures pictures, `run.py` starts sd-scripts |
+| `src/components/Studio.tsx` | The one page. `useRoute.ts` keeps the section in the address |
+
+## Rules that hold everywhere
+
+- A job is stored before the provider hears of it, and the database refuses a second submission. After that the server only asks how it is going. An uncertain request is shown as unconfirmed and never sent again by itself.
+- A key stays on the server. It goes to MuAPI only, not to the page, logs or file hosts.
+- A failed job never becomes a job of another kind: no silent change to Demo, cloud or processor.
+- One heavy job at a time on the card: local images wait while a LoRA is being trained, and training waits for them.
+- A finished training file is not a success by itself. The LoRA is installed, used by the local engine at four strengths, and measured against the training pictures.
+- Original training pictures are never changed or deleted, and stay on this computer.
+- A LoRA gets pictures from Civitai only if its SHA-256 is the one that Civitai publishes, or if its weights are the same. Names are never compared. Only pictures that the profile itself posted are stored.
+- Files are named by the server. A request can only name an ID.
+- The server answers `localhost` and `127.0.0.1` only, and refuses other sites.
+- Electron runs with the sandbox, context isolation and no Node.js in the page.

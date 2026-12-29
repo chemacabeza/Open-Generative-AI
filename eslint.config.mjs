@@ -1,25 +1,5 @@
-import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { FlatCompat } from "@eslint/eslintrc";
+import { defineConfig, globalIgnores } from "eslint/config";
+import nextVitals from "eslint-config-next/core-web-vitals";
+import nextTs from "eslint-config-next/typescript";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-
-const compat = new FlatCompat({ baseDirectory: __dirname });
-
-const eslintConfig = [
-  {
-    ignores: [
-      ".next/**",
-      "node_modules/**",
-      "dist/**",
-      "release/**",
-      "build/**",
-      "out/**",
-      // Workspace packages / git submodules are linted in their own repos.
-      "packages/**",
-    ],
-  },
-  ...compat.extends("next/core-web-vitals"),
-];
-
-export default eslintConfig;
+export default defineConfig([...nextVitals, ...nextTs, globalIgnores([".next/**", "docker/**", "src/lib/cloud/catalog/*.js",  "data/**", "next-env.d.ts", "test-results/**", "playwright-report/**", ".next-desktop/**", "desktop/.stage/**", "release/**"])]);
