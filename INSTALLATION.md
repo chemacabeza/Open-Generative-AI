@@ -59,7 +59,9 @@ Save the file, then run `./run.sh restart`.
 
 | | |
 |---|---|
-| Start, stop, start again | `./run.sh`, `./stop.sh`, `./restart.sh` |
+| Start | `./run.sh`, or `./run.sh start` |
+| Stop | `./run.sh stop` |
+| Stop and start again | `./run.sh restart` |
 | What is running | `./run.sh status` |
 | The log | `./run.sh logs` |
 | Update after the source changed | `./update.sh` |
@@ -134,7 +136,9 @@ Guarda el archivo y ejecuta `./run.sh restart`.
 
 | | |
 |---|---|
-| Iniciar, parar, reiniciar | `./run.sh`, `./stop.sh`, `./restart.sh` |
+| Iniciar | `./run.sh` o `./run.sh start` |
+| Parar | `./run.sh stop` |
+| Parar y volver a iniciar | `./run.sh restart` |
 | Ver qué está funcionando | `./run.sh status` |
 | Ver el registro | `./run.sh logs` |
 | Actualizar cuando cambia el código | `./update.sh` |

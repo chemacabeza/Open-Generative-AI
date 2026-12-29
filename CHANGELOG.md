@@ -13,6 +13,7 @@
 - Experimental and off: the engine can keep a model loaded between pictures (`OGA_KEEP_MODEL`). Its server never gives back all of its memory, so it is limited and replaced when it grows.
 - When the graphics memory runs out or stays nearly full, the picture is made in a slower way that needs 4 GB instead of failing or waiting forever.
 - The characters’ cards in the LoRA Mixer no longer cut off buttons and strengths on narrow columns.
+- From the original Open Generative AI: Vidu Q4, Q3 Pro and Q3 Turbo Spicy, Seedance 2.6 Spicy and HappyWan Spicy, the right durations for Seedance 1.0 Lite, and a place for prices on the cloud studios’ buttons.
 - On phones: Layers no longer covers its canvas, and the prompts of Vibe Motion, Marketing, Cinema and AI Clipping no longer cover the text. AI Influencer fits the screen.
 
 ## 3.0.0

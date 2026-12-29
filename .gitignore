@@ -46,3 +46,17 @@ venv/
 # Left over from version 2
 /dist/
 /packages/
+
+# Backups, keys and what tools leave behind
+*.bundle
+*.patch
+*.bak
+*.key
+*.AppImage
+*.pfx
+/Backups/
+/backups/
+/Verification/
+/screenshots/
+/.claude/settings.local.json
+.DS_Store

@@ -26,6 +26,7 @@ import {
   promptControlClassName,
   promptMediaButtonClassName,
 } from "./prompt/PromptComposer.jsx";
+import { GenerationCost } from "../costEstimate.js";
 import en from "../messages/en/clippingStudio.json";
 import zh from "../messages/zh/clippingStudio.json";
 import { resolveCopy } from "../i18nUtils";
@@ -491,6 +492,14 @@ export default function ClippingStudio({
   };
 
   // ── Dispatch Run / Call submitAndPoll ────────────────────────────────────
+  // Shared by Generate and the price shown on its button.
+  const buildClippingParams = () => ({
+    video_url: videoUrl,
+    num_highlights: numHighlights,
+    aspect_ratio: aspectRatio,
+    return_coordinates_only: returnCoordinatesOnly,
+  });
+
   const handleGenerate = async () => {
     if (!videoUrl) {
       alert(copy.alerts.needVideo);
@@ -503,14 +512,7 @@ export default function ClippingStudio({
     setResult(null);
 
     try {
-      const params = {
-        video_url: videoUrl,
-        num_highlights: numHighlights,
-        aspect_ratio: aspectRatio,
-        return_coordinates_only: returnCoordinatesOnly,
-      };
-
-      const res = await runClipping(apiKey, params);
+      const res = await runClipping(apiKey, buildClippingParams());
 
       // Parse the result
       const clips = res.outputs || [];
@@ -1151,6 +1153,7 @@ export default function ClippingStudio({
               ) : (
                 <>
                   <span>{copy.buttons.generate}</span>
+                  <GenerationCost generate={runClipping} params={videoUrl ? buildClippingParams() : null} />
                 </>
               )}
             </PromptAction>

@@ -8,6 +8,15 @@ One studio for pictures, video and sound, made on your own computer where that i
 
 That checks the computer, builds the app the first time, starts it and opens <http://localhost:4321>. It needs Docker, and uses an NVIDIA card if there is one. See [INSTALLATION.md](INSTALLATION.md) ([en español](INSTALLATION.md#instalación-en-español)).
 
+| Command | |
+|---|---|
+| `./run.sh`, `./run.sh start` | Start |
+| `./run.sh stop` | Stop. Everything is kept |
+| `./run.sh restart` | Stop and start again |
+| `./run.sh status` | What is running |
+| `./run.sh logs` | Follow the log |
+| `./run.sh test` | Check the app and its container |
+
 | Guide | About |
 |---|---|
 | [INSTALLATION.md](INSTALLATION.md) | First installation, in English and Spanish |
