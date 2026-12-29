@@ -182,6 +182,16 @@ describe("adapters", () => {
     expect(describeAdapter({ tensors, metadata: { "modelspec.architecture": "stable-diffusion-xl-v1-base/lora" } }).family).toBe("sd1");
   });
 
+  it("knows an SDXL adapter without cross-attention by its ten blocks, and no other", () => {
+    const without = (block: number) => {
+      const name = `lora_unet_down_blocks_2_attentions_0_transformer_blocks_${block}_attn1_to_k`;
+      const weight = (shape: number[]) => ({ dtype: "F16", shape, data_offsets: [0, 0] as [number, number] });
+      return { tensors: { [`${name}.lora_down.weight`]: weight([4, 1280]), [`${name}.lora_up.weight`]: weight([1280, 4]) }, metadata: {} };
+    };
+    expect(describeAdapter(without(9))).toEqual({ family: "sdxl", kind: "LoRA" });
+    for (const block of [0, 3]) expect(() => describeAdapter(without(block))).toThrow("isn't clear");
+  });
+
   it("finds, groups and remembers them in place, also offline and after a restart", async () => {
     const loras = path.join(root, "home/Fooocus/models/loras");
     fakeLora(path.join(loras, "one.safetensors"), "same");

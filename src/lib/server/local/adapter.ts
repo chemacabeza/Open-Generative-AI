@@ -28,6 +28,8 @@ export function describeAdapter(header: Header): Adapter {
   const wide = names.find((name) => /attn2[._].*to_k.*(lora_down|lora_A|[._]down|hada_w1_b)/.test(name));
   const width = wide ? tensors[wide].shape[1] : undefined;
   if (width === 2048 || (width === undefined && some(/^lora_te2_/))) return { family: "sdxl", kind };
+  // Some adapters leave out the cross-attention. Only the SDXL base network has ten transformer blocks in a row: Stable Diffusion 1 and 2 have one, the SDXL refiner has four.
+  if (width === undefined && some(/(input_blocks|down_blocks|middle_block|mid_block|output_blocks|up_blocks)[._].*transformer_blocks[._]9[._]/)) return { family: "sdxl", kind };
   if (width === 768) return { family: "sd1", kind };
   throw new ModelError(width === 1024 ? "This adapter is for Stable Diffusion 2, which isn't supported." : "It isn't clear which models this adapter is for, so it isn't used.");
 }
