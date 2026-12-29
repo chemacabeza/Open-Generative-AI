@@ -36,6 +36,9 @@ export function Drop({ label, className = "", onDrop, children }: { label: strin
   );
 }
 
+/** Marks a card as a favorite. It lies on the card's picture. */
+export const Heart = ({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) => <button type="button" aria-pressed={on} aria-label={`Favorite ${label}`} className={`absolute top-2 right-2 flex size-9 items-center justify-center rounded-full bg-black/55 text-lg leading-none ${on ? "text-white" : "text-white/80 hover:text-white"}`} onClick={onClick}><span aria-hidden>{on ? "♥" : "♡"}</span></button>;
+
 /** Picture cards of which one is chosen. The first is automatic. */
 export function Cards({ name, folder, all, chosen, automatic, onChoose, columns = "grid-cols-2 sm:grid-cols-3" }: { name: string; folder: string; all: Record<string, { label: string }>; chosen: string; automatic: string; onChoose: (id: string) => void; columns?: string }) {
   return (

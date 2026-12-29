@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JobInput, JobView } from "@/lib/jobs";
 import {
-  BACKGROUNDS, buildMix, EMPTY_MIX, EXAMPLES, EXPRESSIONS, freeze, HAIRSTYLES, kindByName, LIGHTS, mixFrom, mixName, mixOf, movePerson, named, OUTFITS, PHOTOGRAPHY, placeOf, POSES, QUICK, randomMix, readMix, SCENE_CARDS,
-  SLOTS, slotOf, withExtra, withoutPerson, withPerson, type Built, type Combination, type Kind, type MixCharacter, type MixState, type SceneId, type Slot,
+  buildMix, EMPTY_MIX, EXAMPLES, EXPRESSIONS, followed, freeze, HAIRSTYLES, kindByName, lookOf, mixFrom, mixName, mixOf, movePerson, named, placeOf, POSES, QUICK, randomMix, readMix, SCENE_CARDS,
+  SLOTS, slotOf, surprise, thaw, withExtra, withLook, withoutPerson, withPerson, type Built, type Combination, type Kind, type MixCharacter, type MixContext, type MixState, type Parts, type Slot,
 } from "@/lib/mixer";
 import { LORA_LIMITS, PRESETS, sizesFor, type CatalogView, type LocalState } from "@/lib/models";
 import { DEFAULT_STRENGTH, type Woman } from "@/lib/women";
@@ -10,15 +10,18 @@ import type { Confirmation } from "../ConfirmDialog";
 import { describe, type Shown } from "../library/describe";
 import { FIELD } from "../library/shared";
 import type { PreviewLibrary } from "../library/usePreviews";
-import { LoraPicture } from "../LoraPicture";
 import { Dialog } from "../photos/dialogs";
 import { addWoman, takeMix, type ToMix } from "../useRoute";
 import { Portrait } from "../women/Portraits";
+import { imageOf } from "../women/Stage";
 import { useWomen } from "../women/useWomen";
+import { Boxes, Looks } from "./Boxes";
+import { Chooser, nameOfLora } from "./Chooser";
 import { Combinations } from "./Combinations";
 import { Library, type Shelf } from "./Library";
 import { Output } from "./Output";
 import { Cards, Choice, Drop, type Dragged } from "./parts";
+import { useShelf } from "./useShelf";
 
 const LAST = "azulejo.mix";
 const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
@@ -35,11 +38,12 @@ interface Props {
   onEdit: (job: JobView) => void;
   onDelete: (job: JobView) => void;
   onConfirm: (request: Confirmation) => void;
+  onLocal: (state: LocalState) => void;
 }
-type Open = { what: "scene" | "photo" } | { what: "clothing"; at: number } | { what: "save"; job: JobView | null } | null;
+type Open = { what: "scene" } | { what: "gallery"; slot: Slot; at: number | null } | { what: "save"; job: JobView | null } | null;
 
 /** Two photographs, a scene, one button. Everything else is filled in, and can be changed. */
-export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGenerate, onCancel, onEdit, onDelete, onConfirm }: Props) {
+export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGenerate, onCancel, onEdit, onDelete, onConfirm, onLocal }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const { state } = useWomen(setNotice);
   const [mix, setMix] = useState<MixState>(() => {
@@ -59,6 +63,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
   const [saved, setSaved] = useState<Combination[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const shelfOf = useShelf(setNotice);
   const top = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
 
@@ -92,18 +97,39 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
   // A published style has a name too, so a name alone doesn't make somebody a character.
   const others = useMemo(() => {
     const theirs = new Set(women.flatMap(({ loras }) => loras.map(({ sha256 }) => sha256)));
-    return all.filter(({ sha256 }) => !theirs.has(sha256)).map((lora) => ({ lora, kind: (pictures.previews?.shelf?.[lora.sha256] || lora.kin ? "characters" : kindByName([lora.name, lora.published].join(" "))) as Kind }));
+    return all.filter(({ sha256 }) => !theirs.has(sha256)).map((lora) => ({ lora, kind: (pictures.previews?.shelf?.[lora.sha256] || lora.kin ? "characters" : kindByName([lora.name, lora.published].join(" "), lora.allWords)) as Kind }));
   }, [all, women, pictures.previews]);
   const kind = useCallback((sha256: string) => others.find(({ lora }) => lora.sha256 === sha256)?.kind ?? "other", [others]);
-  const mixed = useMemo(() => buildMix(mix, { women, models: local.models, extras: others.map(({ lora }) => ({ sha256: lora.sha256, name: lora.person ?? lora.label, family: lora.family, words: lora.allWords, strength: local.loraPrefs.strengths[lora.sha256] ?? lora.advised })) }), [mix, women, local, others]);
+  const context = useMemo<MixContext>(() => ({ women, models: local.models, extras: others.map(({ lora }) => ({ sha256: lora.sha256, name: lora.person ?? lora.label, family: lora.family, words: lora.allWords, strength: local.loraPrefs.strengths[lora.sha256] ?? lora.advised })) }), [women, local, others]);
+  const mixed = useMemo(() => buildMix(mix, context), [mix, context]);
   const built = mixed.built;
   const mine = useMemo(() => jobs.filter(({ settings }) => settings?.mixer), [jobs]);
   const job = mine.find(({ id }) => id === shown) ?? mine[0] ?? null;
-  const change = (part: Partial<MixState>) => setMix((now) => ({ ...now, ...part }));
-  const person = (id: string, part: Partial<MixCharacter>) => setMix((now) => ({ ...now, people: now.people.map((each) => (each.id === id ? { ...each, ...part } : each)) }));
+  /** What the user's own prompt was last in step with, while nobody is selected. */
+  const [basis, setBasis] = useState<Parts | null>(null);
+  /** Changes the mix. The user's own prompt keeps what it says about everything else. */
+  const edit = (next: MixState) => {
+    if (built) setBasis(built.parts);
+    setMix(followed(mix, next, context, basis));
+  };
+  const change = (part: Partial<MixState>) => edit({ ...mix, ...part });
+  const person = (id: string, part: Partial<MixCharacter>) => change({ people: mix.people.map((each) => (each.id === id ? { ...each, ...part } : each)) });
+  const recents = useMemo(() => {
+    const all = mine.flatMap(({ settings }) => settings!.mixer ?? []);
+    const list = (pick: (each: MixState) => readonly string[]) => [...new Set(all.flatMap(pick))].filter((each) => each && each !== "auto").slice(0, 24);
+    return { clothing: list((each) => (each.people ?? []).map(({ clothing }) => clothing)), photography: list((each) => [each.photo]), background: list((each) => [each.background]), lighting: list((each) => [each.lighting]), other: list((each) => (each.extras ?? []).map(({ sha256 }) => sha256)) };
+  }, [mine]);
+  /** The latest photograph that was made at one of the user's own places. */
+  const pictureOf = (place: string) => { const found = mine.find((each) => each.status === "completed" && each.settings?.mixer?.background === place); return found ? imageOf(found) : null; };
+  const love = async (sha256: string, on: boolean) => {
+    const response = await fetch("/api/local/loras", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ favorite: [sha256], on }) }).catch(() => null);
+    if (response?.ok) onLocal((await response.json()) as LocalState);
+    else setNotice("The favorite couldn’t be saved. Try again in a moment.");
+  };
   const nameOf = (id: string) => women.find((each) => each.id === id)?.name ?? "Someone who isn’t here";
   const load = (next: MixState, say: string | null = null, seats = 1) => {
     setMix(next);
+    setBasis(null);
     setSeats(Math.max(seats, next.people.length));
     setTarget(null);
     setEditing(null);
@@ -130,19 +156,19 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
     else if ("loras" in want) loadLoras(want.loras);
     else void fetch(`/api/jobs/${want.job}`, { cache: "no-store" }).then((response) => (response.ok ? (response.json() as Promise<JobView>) : null), () => null).then((found) => {
       const next = found && mixOf(found, women, kind);
-      if (next) load(next, "This is the mix of that picture, with its LoRAs, settings and seed.");
+      if (next) load(thaw(next, { prompt: found.prompt, negative: found.settings!.negativePrompt }, context), "This is the mix of that picture, with its LoRAs, settings and seed.");
       else setNotice("That picture has no LoRA settings that could be opened here.");
     });
   });
 
   const put = (id: string, at: number) => {
     const seat = mix.people.findIndex((each) => each.id === id);
-    if (seat >= 0 && at < mix.people.length) return setMix(movePerson(mix, seat, at));
+    if (seat >= 0 && at < mix.people.length) return edit(movePerson(mix, seat, at));
     if (seat >= 0) return setNotice(`${nameOf(id)} is in the mix already. Choose someone else.`);
     const next = withPerson(mix, id, at);
     if (next === mix) return setNotice(`Up to ${LORA_LIMITS.count} LoRAs work together. Remove one first.`);
     setNotice(null);
-    setMix(next);
+    edit(next);
     setSeats((now) => Math.max(now, next.people.length));
     setTarget(null);
   };
@@ -154,7 +180,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
     const next = withExtra(mix, sha256, slot);
     if (next === mix) return setNotice(`Up to ${LORA_LIMITS.count} LoRAs work together. Remove one first.`);
     setNotice(null);
-    setMix(next);
+    edit(next);
     setTarget(null);
   };
   const drop = (place: number | Slot) => (what: Dragged) => {
@@ -164,7 +190,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
   };
   const clickWoman = (woman: Woman) => {
     if (typeof target === "number") return put(woman.id, target);
-    if (mix.people.some(({ id }) => id === woman.id)) return setMix(withoutPerson(mix, woman.id));
+    if (mix.people.some(({ id }) => id === woman.id)) return edit(withoutPerson(mix, woman.id));
     put(woman.id, mix.people.length);
   };
   const clickLora = (lora: Shown, its: Kind) => {
@@ -178,9 +204,10 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
   };
   const quick = ({ people, show, scene, open }: (typeof QUICK)[number]) => {
     setSeats(people);
-    setMix((now) => ({ ...now, people: now.people.slice(0, people), ...(scene && { scene }) }));
+    const stay = mix.people.slice(0, people);
+    change({ people: stay, extras: mix.extras.filter((extra) => extra.person === null || stay.some(({ id }) => id === extra.person)), ...(scene && { scene, background: "auto" }) });
     setShelf(show === "women" || others.some((each) => each.kind === show) ? show : "all");
-    setOpen(open === "clothing" ? (mix.people.length > 0 ? { what: "clothing", at: 0 } : null) : open ? { what: open } : null);
+    setOpen(open && (open !== "clothing" || mix.people.length > 0) ? { what: "gallery", slot: open, at: 0 } : null);
     setNotice(mix.people.length >= people ? null : people === 2 ? "Click the photographs of two women." : "Click a woman’s photograph.");
   };
   const example = ({ names, scene }: (typeof EXAMPLES)[number]) => {
@@ -199,12 +226,14 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
     setShown(null);
     onGenerate({ mode: each.mode, model: each.model, prompt: each.prompt, aspectRatio: each.aspectRatio, settings: { ...each.settings, seed: null } });
   };
+  /** A photograph that was made with exactly these choices. */
+  const lastOf = (state: MixState) => { const same = JSON.stringify({ ...state, seed: null }); return mine.find((each) => each.status === "completed" && JSON.stringify({ ...readMix(each.settings!.mixer), seed: null }) === same); };
   const store = async (name: string, from: JobView | null) => {
     const source = from ? mixOf(from, women, kind) : mix;
-    const whole = source && buildMix(source, { women, models: local.models, extras: others.map(({ lora }) => ({ sha256: lora.sha256, name: lora.person ?? lora.label, family: lora.family, words: lora.allWords, strength: lora.advised })) }).built;
+    const whole = source && buildMix(source, context).built;
     if (!source || !whole) return false;
     const exact = from?.settings?.loras ? { ...source, people: source.people.map((each, at) => ({ ...each, lora: whole.people[at].lora.sha256, strength: from.settings!.loras!.find(({ sha256 }) => sha256 === whole.people[at].lora.sha256)?.strength ?? each.strength })) } : source;
-    const done = await act("save", { ...(editing && !from && { id: editing }), name, mix: freeze(exact, whole, from?.settings?.seed ?? source.seed), prompt: from?.prompt ?? whole.prompt, negative: whole.settings.negativePrompt, modelName: from?.modelName ?? whole.model.name, people: whole.people.map((each) => each.name), job: from?.id });
+    const done = await act("save", { ...(editing && !from && { id: editing }), name, mix: freeze(exact, whole, from?.settings?.seed ?? source.seed), prompt: from?.prompt ?? whole.prompt, negative: from?.settings?.negativePrompt ?? whole.settings.negativePrompt, modelName: from?.modelName ?? whole.model.name, people: whole.people.map((each) => each.name), job: (from ?? lastOf(mix))?.id });
     if (done) setEditing(null);
     return done !== null;
   };
@@ -214,7 +243,6 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
   const places = Math.max(seats, mix.people.length, 1);
   const names = built?.people.map(({ name }) => name).join(" and ") ?? "";
   const small = "btn min-h-9 rounded-lg px-2.5 text-sm";
-  const scene = mix.scene === "auto" ? null : SCENE_CARDS[mix.scene as SceneId];
   const why = mix.people.length === 0 ? "Select one or two women. Everything else is set by itself." : mixed.problem;
 
   return (
@@ -222,13 +250,14 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
       <div ref={top} className="mb-4 flex flex-wrap items-end justify-between gap-3 scroll-mt-4">
         <div>
           <h2 className="font-display text-3xl font-semibold">LoRA Mixer</h2>
-          <p className="mt-1 text-soft">Click two photographs, choose a scene if you like, then press Generate Image.</p>
+          <p className="mt-1 text-soft">Click one or two photographs, choose the rest by its picture if you like, then press Generate Image.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn rounded-xl" disabled={women.length < 2} onClick={() => load(randomMix(women))}>Random Combination</button>
           <button type="button" className="btn rounded-xl" onClick={() => load(EMPTY_MIX, null, 2)}>Reset Settings</button>
         </div>
       </div>
+      <Looks chosen={lookOf(mix)} onLook={(id) => edit(withLook(mix, id))} onSurprise={() => (mix.people.length === 0 ? load(surprise(randomMix(women)), "Two women and a look that suits them. Nothing is made until you press Generate Image.") : edit(surprise(mix)))} onScenes={() => setOpen({ what: "scene" })} />
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Quick start">
         {EXAMPLES.map((each) => <button key={each.title} type="button" className="btn shrink-0 rounded-full border-cobalt px-4 text-cobalt" onClick={() => example(each)}>{each.names.join(" and ")} — {each.title}</button>)}
         {QUICK.map((each) => <button key={each.label} type="button" className="btn shrink-0 rounded-full px-4" onClick={() => quick(each)}>{each.label}</button>)}
@@ -240,12 +269,13 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
           <Library
             women={women} others={others} favorites={local.loraPrefs.favorites} recent={recent} people={mix.people.map(({ id }) => id)} extras={mix.extras.map(({ sha256 }) => sha256)}
             versions={Object.fromEntries(mix.people.map(({ id, lora }) => [id, lora]))} shelf={shelf} query={query} onShelf={setShelf} onQuery={setQuery} onWoman={clickWoman} onLora={clickLora}
-            onVersion={(woman, lora) => setMix((now) => { const next = now.people.some(({ id }) => id === woman.id) ? now : withPerson(now, woman.id); return { ...next, people: next.people.map((each) => (each.id === woman.id ? { ...each, lora, strength: null } : each)) }; })}
+            onVersion={(woman, lora) => { const next = mix.people.some(({ id }) => id === woman.id) ? mix : withPerson(mix, woman.id); edit({ ...next, people: next.people.map((each) => (each.id === woman.id ? { ...each, lora, strength: null } : each)) }); }}
             hint={typeof target === "number" ? `Click whom you want as Character ${target + 1}.` : target ? `Click a LoRA for “${SLOTS[target]}”.` : null}
           />
         </div>
 
         <section aria-label="Selected combination" className="grid min-w-0 gap-4">
+          <h3 className="font-display text-xl font-semibold">1. Characters</h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {Array.from({ length: places }, (_, at) => {
               const each = mix.people[at];
@@ -271,8 +301,8 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
                   <div className="grid gap-2.5 p-3">
                     <div className="flex flex-wrap gap-1.5">
                       <button type="button" className={small} aria-label={`Replace ${nameOf(each.id)}`} onClick={() => aim(at, "women")}>Replace</button>
-                      <button type="button" className={small} aria-label={`Remove ${nameOf(each.id)}`} onClick={() => setMix(withoutPerson(mix, each.id))}>Remove</button>
-                      <button type="button" className={small} aria-label={`Choose clothing for ${nameOf(each.id)}`} onClick={() => setOpen({ what: "clothing", at })}>Clothing…</button>
+                      <button type="button" className={small} aria-label={`Remove ${nameOf(each.id)}`} onClick={() => edit(withoutPerson(mix, each.id))}>Remove</button>
+                      <button type="button" className={small} aria-label={`Choose clothing for ${nameOf(each.id)}`} onClick={() => setOpen({ what: "gallery", slot: "clothing", at })}>Clothing…</button>
                     </div>
                     <p className="text-sm leading-snug"><span className="text-soft">Wears </span>{its?.clothing ?? "what suits the scene"}</p>
                     <label className="flex items-center gap-2 text-sm">
@@ -284,13 +314,12 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
                     <details>
                       <summary className="flex min-h-9 w-fit cursor-pointer items-center text-sm font-medium text-cobalt">Hair, expression, pose, position</summary>
                       <div className="grid grid-cols-2 gap-2 pt-1">
-                        <Choice label={`Clothing of ${nameOf(each.id)}`} all={OUTFITS} value={each.clothing} automatic="From the scene" onChange={(clothing) => person(each.id, { clothing })} />
                         <Choice label={`Hairstyle of ${nameOf(each.id)}`} all={HAIRSTYLES} value={each.hair} automatic="Her own" onChange={(hair) => person(each.id, { hair })} />
                         <Choice label={`Expression of ${nameOf(each.id)}`} all={EXPRESSIONS} value={each.expression} automatic="Natural" onChange={(expression) => person(each.id, { expression })} />
                         <Choice label={`Pose of ${nameOf(each.id)}`} all={POSES} value={each.pose} automatic="From the scene" onChange={(pose) => person(each.id, { pose })} />
                         {mix.people.length > 1 && (
                           <label className="text-sm"><span className="text-soft">Position</span>
-                            <select aria-label={`Position of ${nameOf(each.id)}`} className={`${FIELD} mt-0.5 rounded-lg px-2`} value={at} onChange={({ target }) => setMix(movePerson(mix, at, Number(target.value)))}>
+                            <select aria-label={`Position of ${nameOf(each.id)}`} className={`${FIELD} mt-0.5 rounded-lg px-2`} value={at} onChange={({ target }) => edit(movePerson(mix, at, Number(target.value)))}>
                               {mix.people.map((_, place) => <option key={place} value={place}>{placeOf(place, mix.people.length).replace(/^(?:on|in) the /, "").replace(/^./, (letter) => letter.toUpperCase())}</option>)}
                             </select>
                           </label>
@@ -304,58 +333,43 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
             })}
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn rounded-xl" disabled={mix.people.length < 2} onClick={() => setMix(movePerson(mix, 0, mix.people.length - 1))}>Swap Positions</button>
+            <button type="button" className="btn rounded-xl" disabled={mix.people.length < 2} onClick={() => edit(movePerson(mix, 0, mix.people.length - 1))}>Swap Positions</button>
             <button type="button" className="btn rounded-xl" disabled={mix.people.length + mix.extras.length >= LORA_LIMITS.count} onClick={() => { const at = Math.max(places, mix.people.length + 1); setSeats(mix.people.length < places ? places : at); aim(mix.people.length, "women"); }}>Add Another Character</button>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-            <button type="button" aria-label="Choose a scene" className="flex flex-col overflow-hidden rounded-2xl border border-line bg-card text-left hover:border-cobalt" onClick={() => setOpen({ what: "scene" })}><Tile folder="scene" id={mix.scene} /><Label title="Scene" value={scene?.label ?? `Automatic${built ? `: ${built.scene.label}` : ""}`} /></button>
-            <button type="button" aria-label="Choose a photography style" className="flex flex-col overflow-hidden rounded-2xl border border-line bg-card text-left hover:border-cobalt" onClick={() => setOpen({ what: "photo" })}><Tile folder="photo" id={mix.photo} /><Label title="Photography" value={mix.photo === "auto" ? "From the scene" : PHOTOGRAPHY[mix.photo as keyof typeof PHOTOGRAPHY].label} /></button>
-            <div className="grid content-start gap-2 rounded-2xl border border-line bg-card p-3 max-md:col-span-2">
-              <Choice label="Background" all={BACKGROUNDS} value={mix.background} automatic="From the scene" onChange={(background) => change({ background })} />
-              <Choice label="Lighting" all={LIGHTS} value={mix.lighting} automatic="From the scene" onChange={(lighting) => change({ lighting })} />
-            </div>
-          </div>
-
-          <div role="group" aria-label="LoRAs for the whole picture" className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-5">
-            {(Object.keys(SLOTS) as Slot[]).map((slot) => {
-              const here = mix.extras.filter((extra) => extra.slot === slot);
-              return (
-                <Drop key={slot} label={SLOTS[slot]} onDrop={drop(slot)} className={`rounded-xl border bg-card p-2.5 text-sm ${target === slot ? "border-cobalt ring-2 ring-cobalt" : "border-line"}`}>
-                  <p className="font-semibold">{SLOTS[slot]}</p>
-                  {here.map((extra) => {
-                    const lora = all.find(({ sha256 }) => sha256 === extra.sha256);
-                    const strength = built?.settings.loras?.find(({ sha256 }) => sha256 === extra.sha256)?.strength ?? extra.strength ?? 0.7;
-                    const name = lora?.published ?? lora?.label ?? "A missing LoRA";
-                    return (
-                      <div key={extra.sha256} className="mt-2 grid gap-1">
-                        {lora && <LoraPicture lora={lora} className="aspect-[4/3] w-full rounded-lg" />}
-                        <span className="truncate" title={name}>{name}</span>
-                        <input type="range" className="w-full accent-cobalt" aria-label={`Strength of ${name}`} min={LORA_LIMITS.strength[0]} max={1.5} step={LORA_LIMITS.step} value={strength} onChange={({ target }) => change({ extras: mix.extras.map((each) => (each === extra ? { ...each, strength: target.valueAsNumber } : each)) })} />
-                        {mix.people.length > 1 && (
-                          <select aria-label={`For whom: ${name}`} className="min-h-8 w-full rounded-lg border border-edge bg-card px-1" value={extra.person ?? ""} onChange={({ target }) => change({ extras: mix.extras.map((each) => (each === extra ? { ...each, person: target.value || null } : each)) })}>
-                            <option value="">Everybody</option>
-                            {mix.people.map(({ id }) => <option key={id} value={id}>Only {nameOf(id)}</option>)}
-                          </select>
-                        )}
-                        <button type="button" className="justify-self-start text-cobalt underline underline-offset-4" aria-label={`Remove ${name}`} onClick={() => change({ extras: mix.extras.filter((each) => each !== extra) })}>Remove</button>
-                      </div>
-                    );
-                  })}
-                  {(here.length === 0 || slot === "other") && <button type="button" className="mt-1.5 min-h-12 w-full rounded-lg border border-dashed border-edge text-soft hover:border-cobalt" aria-label={`Add a LoRA to ${SLOTS[slot]}`} onClick={() => aim(slot, others.some(({ kind }) => slotOf(kind) === slot && kind === (slot as string)) ? (slot as Shelf) : "all")}>+ LoRA</button>}
-                </Drop>
-              );
-            })}
-          </div>
+          <h3 className="mt-2 font-display text-xl font-semibold">2–6. The photograph</h3>
+          <Boxes mix={mix} built={built} loras={others} shelf={shelfOf} target={target} nameOf={nameOf} pictureOf={pictureOf} onOpen={(slot) => (slot === "clothing" && mix.people.length === 0 ? setNotice("Select a woman’s photograph first. Then you can choose what she wears.") : setOpen({ what: "gallery", slot, at: 0 }))} onChange={change} onDrop={drop} />
+          {mix.extras.length > 0 && (
+            <ul aria-label="LoRAs in this picture" className="divide-y divide-line rounded-2xl border border-line bg-card px-4">
+              {mix.extras.map((extra) => {
+                const lora = all.find(({ sha256 }) => sha256 === extra.sha256);
+                const strength = built?.settings.loras?.find(({ sha256 }) => sha256 === extra.sha256)?.strength ?? extra.strength ?? 0.7;
+                const name = lora ? nameOfLora(lora) : "A missing LoRA";
+                return (
+                  <li key={extra.sha256} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
+                    <span className="min-w-40 flex-1"><span className="block font-semibold break-words">{name}</span><span className="text-soft">{SLOTS[extra.slot]}</span></span>
+                    <label className="flex min-w-48 flex-1 items-center gap-2"><input type="range" className="min-w-0 flex-1 accent-cobalt" aria-label={`Strength of ${name}`} min={LORA_LIMITS.strength[0]} max={1.5} step={LORA_LIMITS.step} value={strength} onChange={({ target }) => change({ extras: mix.extras.map((each) => (each === extra ? { ...each, strength: target.valueAsNumber } : each)) })} /><output className="tabular-nums">{strength.toFixed(2)}</output></label>
+                    {mix.people.length > 1 && (
+                      <select aria-label={`For whom: ${name}`} className="min-h-9 rounded-lg border border-edge bg-card px-2" value={extra.person ?? ""} onChange={({ target }) => change({ extras: mix.extras.map((each) => (each === extra ? { ...each, person: target.value || null } : each)) })}>
+                        <option value="">Everybody</option>
+                        {mix.people.map(({ id }) => <option key={id} value={id}>Only {nameOf(id)}</option>)}
+                      </select>
+                    )}
+                    <button type="button" className={small} aria-label={`Remove ${name}`} onClick={() => change({ extras: mix.extras.filter((each) => each !== extra) })}>Remove</button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
           <div className="rounded-2xl border border-line bg-card p-4">
             <label htmlFor="mix-prompt" className="font-semibold">Prompt</label>
-            <span className="ml-2 text-sm text-soft">{mix.prompt === null ? "Written by itself from your choices" : "Your own text. The choices above no longer change it."}</span>
+            <span className="ml-2 text-sm text-soft">{mix.prompt === null ? "Written by itself from your choices" : "Your own text. New choices only replace the words that belong to them."}</span>
             <textarea id="mix-prompt" ref={text} rows={6} maxLength={2000} className={`${FIELD} mt-2 rounded-xl py-2 text-sm leading-relaxed`} placeholder="Select somebody, and the prompt is written here." value={mix.prompt ?? built?.automatic ?? ""} onChange={({ target }) => change({ prompt: target.value || null })} />
             {mix.prompt !== null && built?.settings.people && <p className="mt-1 text-sm text-soft">This text makes the scene. Each woman’s own pass still uses her choices above.</p>}
             <div className="mt-2 flex flex-wrap gap-1.5">
               <button type="button" className={small} disabled={!built} onClick={() => change({ prompt: null })}>Generate Prompt</button>
-              <button type="button" aria-pressed={mix.improved} className={`${small} ${mix.improved ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} disabled={!built} title="Adds words for fine detail and light. Nothing leaves this computer." onClick={() => change({ improved: !mix.improved, prompt: null })}>Improve Prompt Locally</button>
+              <button type="button" aria-pressed={mix.improved} className={`${small} ${mix.improved ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} disabled={!built} title="Adds words for fine detail and light. Nothing leaves this computer." onClick={() => change({ improved: !mix.improved })}>Improve Prompt Locally</button>
               <button type="button" className={small} disabled={!built} onClick={() => text.current?.focus()}>Edit Prompt</button>
               <button type="button" className={small} disabled={!built} onClick={() => void navigator.clipboard.writeText(built!.prompt).then(() => (setCopied(true), setTimeout(() => setCopied(false), 2000)), () => setNotice("The browser blocked copying. Select the text to copy it yourself."))}>{copied ? "Copied" : "Copy Prompt"}</button>
               <button type="button" className={small} onClick={() => change({ prompt: null, negative: null, improved: false })}>Reset Prompt</button>
@@ -371,6 +385,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
                 {([["high", "High Quality"], ["fast", "Fast"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={mix.mode === id} className={`btn rounded-xl px-2 ${mix.mode === id ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => change({ mode: id })}>{label}</button>)}
               </div>
             )}
+            <h3 className="font-display text-xl font-semibold">7. Generate</h3>
             <button type="button" className="btn btn-main min-h-14 rounded-xl text-lg" disabled={!built || busy} aria-describedby="mix-why" onClick={generate}>Generate Image</button>
             <p id="mix-why" className={`text-sm leading-relaxed ${mixed.problem && mix.people.length > 0 ? "font-medium text-clay" : "text-soft"}`}>{why ?? built?.notes.join(" ") ?? ""}{!why && built?.notes.length === 0 && "Made on this computer, with everything set by itself."}</p>
             <button type="button" className="btn rounded-xl max-lg:hidden" disabled={!built} onClick={() => setOpen({ what: "save", job: null })}>{editing ? "Save Changes" : "Save Combination"}</button>
@@ -378,22 +393,21 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
           <Output
             job={job} jobs={mine} busy={busy} model={built?.model.name ?? null} names={names} onShow={setShown} onCancel={onCancel} onAgain={again} onEdit={onEdit} onDelete={onDelete}
             onSave={(each) => setOpen({ what: "save", job: each })}
-            onReuse={(each) => { const next = mixOf(each, women, kind); if (next) load(next, "These are the settings of that picture, with its seed."); }}
+            onReuse={(each) => { const next = mixOf(each, women, kind); if (next) load(thaw(next, { prompt: each.prompt, negative: each.settings!.negativePrompt }, context), "These are the settings of that picture, with its seed."); }}
           />
         </div>
       </div>
 
       <Combinations
         all={saved} older={local.loraPrefs.mixes} women={women} editing={editing} act={act}
-        onUse={(each) => load(each.mix, `“${each.name}” is loaded with every setting.`)}
-        onEdit={(each) => (load(each.mix, `You are editing “${each.name}”. Press Save Changes when you are done.`), setEditing(each.id))}
+        onUse={(each) => load(thaw(each.mix, each, context), `“${each.name}” is loaded with every setting.`)}
+        onEdit={(each) => (load(thaw(each.mix, each, context), `You are editing “${each.name}”. Press Save Changes when you are done.`), setEditing(each.id))}
         onOlder={(old) => loadLoras(old.loras, `“${old.name}” is loaded.`)}
         onRemove={(each) => onConfirm({ title: `Remove “${each.name}”?`, body: "Only the saved combination is removed. Its LoRA files and photographs stay.", action: "Remove", risky: true, onConfirm: () => void act("remove", { id: each.id }) })}
       />
 
-      {open?.what === "scene" && <Dialog wide title="Choose a scene" onClose={() => setOpen(null)}>{(close) => <Sheet close={close}><Cards name="Scenes" folder="scene" all={SCENE_CARDS} chosen={mix.scene} automatic="What suits them" onChoose={(id) => (change({ scene: id }), close())} /></Sheet>}</Dialog>}
-      {open?.what === "photo" && <Dialog wide title="Choose a photography style" onClose={() => setOpen(null)}>{(close) => <Sheet close={close}><Cards name="Photography styles" folder="photo" all={PHOTOGRAPHY} chosen={mix.photo} automatic="From the scene" onChoose={(id) => (change({ photo: id }), close())} /></Sheet>}</Dialog>}
-      {open?.what === "clothing" && mix.people[open.at] && <Dialog wide title={`What ${nameOf(mix.people[open.at].id)} wears`} onClose={() => setOpen(null)}>{(close) => <Sheet close={close}><Cards name="Clothing" folder="outfit" all={OUTFITS} chosen={mix.people[open.at].clothing} automatic="From the scene" onChoose={(clothing) => (person(mix.people[open.at].id, { clothing }), close())} /></Sheet>}</Dialog>}
+      {open?.what === "scene" && <Dialog wide title="Choose a scene" onClose={() => setOpen(null)}>{(close) => <Sheet close={close}><Cards name="Scenes" folder="scene" all={SCENE_CARDS} chosen={mix.background === "auto" ? mix.scene : ""} automatic="What suits them" onChoose={(id) => (change({ scene: id, background: "auto" }), close())} /></Sheet>}</Dialog>}
+      {open?.what === "gallery" && <Chooser slot={open.slot} at={open.at} mix={mix} context={context} loras={others.filter(({ kind }) => kind !== "characters")} loved={local.loraPrefs.favorites} shelf={shelfOf} recent={recents} pictureOf={pictureOf} onLove={(sha256, on) => void love(sha256, on)} onApply={edit} onClose={() => setOpen(null)} />}
       {open?.what === "save" && (
         <Dialog title={editing && !open.job ? "Save changes" : "Save combination"} onClose={() => setOpen(null)}>
           {(close) => (
@@ -414,9 +428,6 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
 }
 
 const Sheet = ({ close, children }: { close: () => void; children: React.ReactNode }) => <div className="mt-4 grid gap-4">{children}<button type="button" className="btn justify-self-end rounded-xl" onClick={close}>Close</button></div>;
-/* eslint-disable-next-line @next/next/no-img-element -- a small picture that comes with the app */
-const Tile = ({ folder, id }: { folder: string; id: string }) => (id === "auto" ? <span className="flex aspect-[16/9] w-full items-center justify-center bg-wash text-sm text-cobalt-deep">Automatic</span> : <img src={`/mixer/${folder}-${id}.webp`} alt="" className="aspect-[16/9] w-full bg-wash object-cover object-top" />);
-const Label = ({ title, value }: { title: string; value: string }) => <span className="block p-3"><span className="block text-sm text-soft">{title}</span><span className="block font-semibold">{value}</span></span>;
 
 function Advanced({ mix, built, onChange }: { mix: MixState; built: Built; onChange: (part: Partial<MixState>) => void }) {
   const { settings, model } = built;

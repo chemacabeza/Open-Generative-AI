@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- the user's own pictures */
 import { useState } from "react";
-import { SCENE_CARDS, PHOTOGRAPHY, type Combination, type PhotoId, type SceneId } from "@/lib/mixer";
+import { PHOTOGRAPHY, PLACES } from "@/lib/looks";
+import { SCENE_CARDS, type Combination, type SceneId } from "@/lib/mixer";
 import type { LoraMix } from "@/lib/models";
 import type { Woman } from "@/lib/women";
 import { FIELD } from "../library/shared";
@@ -24,12 +25,12 @@ export function Combinations({ all, older, women, editing, onUse, onEdit, onOlde
   const button = "btn min-h-9 rounded-lg px-2 text-sm";
   return (
     <section aria-labelledby="combinations" className="mt-8">
-      <h3 id="combinations" className="font-display text-2xl font-semibold">My Combinations</h3>
-      {all.length + older.length === 0 && <p className="mt-1 text-soft">Nothing saved yet. Press “Save Combination” to keep a mix with all of its settings.</p>}
-      <ul aria-label="My Combinations" className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+      <h3 id="combinations" className="font-display text-2xl font-semibold">My Looks</h3>
+      {all.length + older.length === 0 && <p className="mt-1 text-soft">Nothing saved yet. Press “Save Combination” to keep a look with all of its settings.</p>}
+      <ul aria-label="My Looks" className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         {all.map((each) => {
           const faces = each.mix.people.flatMap(({ id }) => women.find((woman) => woman.id === id) ?? []);
-          const scene = SCENE_CARDS[each.mix.scene as SceneId]?.label, photo = PHOTOGRAPHY[each.mix.photo as PhotoId]?.label;
+          const scene = each.mix.background === "auto" ? SCENE_CARDS[each.mix.scene as SceneId]?.label : (PLACES[each.mix.background]?.label ?? each.mix.background), photo = PHOTOGRAPHY[each.mix.photo]?.label;
           return (
             <li key={each.id} aria-label={each.name} className={`flex flex-col overflow-hidden rounded-2xl border bg-card ${editing === each.id ? "border-cobalt ring-2 ring-cobalt" : "border-line"}`}>
               <button type="button" aria-label={`Open ${each.name}`} className="flex aspect-[3/2] overflow-hidden bg-mat" onClick={() => onUse(each)}>

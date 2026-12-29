@@ -474,7 +474,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
         {section === "mixer" && (local ? (
           <LoraMixer
             local={local} catalog={catalog} pictures={pictures} jobs={jobs} busy={busy !== null} recent={recent}
-            onGenerate={(next) => make(next, 1)} onCancel={cancel} onEdit={(job) => editPicture(job, 0)} onDelete={askToDelete} onConfirm={setConfirmation}
+            onGenerate={(next) => make(next, 1)} onCancel={cancel} onEdit={(job) => editPicture(job, 0)} onDelete={askToDelete} onConfirm={setConfirmation} onLocal={changeLocal}
           />
         ) : <p className="rounded-2xl bg-wash p-6 leading-relaxed">The LoRA Mixer makes its pictures with Local AI, which is part of the desktop app and of the Docker version.</p>)}
         {section === "photos" && <PhotosStudio opened={routed} loras={local?.loras ?? []} inBrowser={inBrowser} onReference={(url) => editFrom(url)} onDataset={showDataset} onConfirm={setConfirmation} />}

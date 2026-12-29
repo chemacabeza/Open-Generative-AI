@@ -1,11 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  buildMix, EMPTY_MIX, EXAMPLES, freeze, kindByName, mixFrom, mixOf, movePerson, named, newCharacter, OUTFITS, PHOTOGRAPHY, randomMix, readMix, SCENE_CARDS, SCENES, withExtra, withoutPerson, withPerson, type MixContext, type MixState,
+  buildMix, EMPTY_MIX, EXAMPLES, followed, freeze, kindByName, lookOf, mixFrom, mixOf, movePerson, named, newCharacter, randomMix, readMix, SCENE_CARDS, SCENES, suggested, surprise, thaw, withExtra, withLook, withoutPerson, withPerson, type MixContext, type MixState,
 } from "../../src/lib/mixer";
+import { clothesOf, FOCUS, LENSES, LIGHTS, LOOKS, OUTFITS, PHOTOGRAPHY, PLACES } from "../../src/lib/looks";
 import type { LocalModel } from "../../src/lib/models";
 import { Combinations } from "../../src/lib/server/combinations";
 import { openDb, type Db } from "../../src/lib/server/db";
@@ -22,8 +23,8 @@ const two = (more: Partial<MixState> = {}): MixState => ({ ...EMPTY_MIX, people:
 const built = (state: MixState, all = context()) => { const { built, problem } = buildMix(state, all); expect(problem).toBeNull(); return built!; };
 
 describe("a mix", () => {
-  it("offers sixteen scenes, ten outfits and twelve kinds of photography", () => {
-    expect([SCENE_CARDS, OUTFITS, PHOTOGRAPHY].map((each) => Object.keys(each).length)).toEqual([16, 10, 12]);
+  it("offers sixteen scenes, and only examples that exist", () => {
+    expect(Object.keys(SCENE_CARDS)).toHaveLength(16);
     for (const { scene } of EXAMPLES) expect(SCENES).toHaveProperty(scene);
   });
 
@@ -117,10 +118,10 @@ describe("a mix", () => {
     expect(randomMix([]).people).toEqual([]);
   });
 
-  it.each([["retro_neon", "style"], ["SDXL_FILM_PHOTOGRAPHY_STYLE_V1", "photography"], ["pumpsheel", "clothing"], ["sd_xl_offset_example", "lighting"], ["xyz", "other"]])("offers %s under %s", (name, kind) => expect(kindByName(name)).toBe(kind));
+  it.each([["retro_neon", "style"], ["SDXL_FILM_PHOTOGRAPHY_STYLE_V1", "photography"], ["pumpsheel", "clothing"], ["sd_xl_offset_example", "lighting"], ["xyz", "other"], ["soft_makeup", "makeup"], ["gothic architecture", "architecture"], ["add_detail", "details"], ["standing pose", "poses"]])("offers %s under %s", (name, kind) => expect(kindByName(name)).toBe(kind));
 
   it("ignores nonsense instead of failing", () => {
-    for (const each of [null, 5, "x", [], { people: [{ id: "../x" }, 3], extras: [{ sha256: "short" }], scene: "constructor", steps: 1e9, seed: -1 }]) expect(readMix(each)).toEqual(EMPTY_MIX);
+    for (const each of [null, 5, "x", [], { people: [{ id: "../x" }, 3], extras: [{ sha256: "short" }], scene: "constructor", steps: 1e9, seed: -1, lens: "9", tuning: { warmth: 99 }, direction: "x" }]) expect(readMix(each)).toEqual(EMPTY_MIX);
   });
 
   it("is checked again by the server", () => {
@@ -133,6 +134,113 @@ describe("a mix", () => {
       (settings: Record<string, unknown>) => void ((settings.people as { lora: string }[])[0].lora = sha(2)),
       (settings: Record<string, unknown>) => void ((settings.people as { extras: string[] }[])[0].extras = [sha(66)]),
     ]) expect(() => send(wrong)).toThrow();
+  });
+});
+
+describe("what is chosen by its picture", () => {
+  const one = (more: Partial<MixState> = {}): MixState => ({ ...EMPTY_MIX, people: [newCharacter("civitai-1")], ...more });
+  const requests = (state: MixState) => { const { input, settings } = built(state); return [input.prompt, settings.people?.map(({ prompt }) => prompt).join() ?? "", settings.negativePrompt] as const; };
+
+  it("has a picture for everything in the galleries", () => {
+    for (const [folder, all] of Object.entries({ outfit: OUTFITS, photo: PHOTOGRAPHY, place: PLACES, light: LIGHTS, look: LOOKS, scene: SCENE_CARDS })) for (const id of Object.keys(all)) expect(existsSync(path.join("public/mixer", `${folder}-${id}.webp`)), `${folder}-${id}`).toBe(true);
+  });
+
+  it("reaches the request, for every single choice in every gallery", () => {
+    const say = (state: MixState) => requests(state).join(" ").toLowerCase();
+    for (const [id, { place, details }] of Object.entries(PLACES)) { const text = say(one({ background: id })); expect(text, id).toContain((place ?? details).toLowerCase()); expect(text, id).toContain(details.toLowerCase()); }
+    for (const [id, { text }] of Object.entries(LIGHTS)) { const [scene, own] = requests(one({ lighting: id })); for (const part of [scene, own]) expect(part.toLowerCase(), id).toContain(text.toLowerCase()); }
+    for (const [id, { lead }] of Object.entries(PHOTOGRAPHY)) expect(requests(one({ photo: id }))[0], id).toContain(lead);
+    for (const id of Object.keys(OUTFITS)) { const state = one(); state.people[0].clothing = id; const [scene, own] = requests(state); for (const part of [scene, own]) expect(part, id).toContain(clothesOf(id)); }
+    for (const [id, { text }] of Object.entries(LENSES)) expect(requests(one({ lens: id }))[0], id).toContain(text);
+    for (const [id, { text }] of Object.entries(FOCUS)) expect(requests(one({ focus: [id] }))[0], id).toContain(text);
+  });
+
+  it("dresses each woman in her own clothes, color and fabric", () => {
+    const mix = two();
+    Object.assign(mix.people[0], { clothing: "black-evening", color: "purple", fabric: "velvet" });
+    Object.assign(mix.people[1], { clothing: "a coat of my own" });
+    const { settings, prompt } = built(mix);
+    expect(prompt).toMatch(/Fiona.*wearing an elegant long purple velvet evening dress.*Aaju.*wearing a coat of my own/);
+    expect(settings.people![0].prompt).toMatch(/purple velvet/);
+    expect(settings.people![1].prompt).not.toMatch(/purple|velvet/);
+  });
+
+  it("fills in clothes, light, style and lens that suit the place and the number of people", () => {
+    expect(built(two({ background: "office" }))).toMatchObject({ photo: { label: "Professional headshot" }, lens: "50", light: LIGHTS.window.text, people: [{ clothing: expect.stringMatching(/suit/) }, { clothing: expect.stringMatching(/suit/) }] });
+    expect(built(one({ background: "restaurant" }))).toMatchObject({ light: "warm candlelight", lens: "85", people: [{ clothing: expect.stringMatching(/evening dress/) }] });
+    expect(built(one({ background: "restaurant", lighting: "neon", lens: "24" }))).toMatchObject({ light: LIGHTS.neon.text, lens: "24" });
+    expect(built({ ...two({ background: "plaza" }), people: ["civitai-1", "civitai-2", "civitai-3"].map(newCharacter) }).lens).toBe("35");
+  });
+
+  it("turns the light controls into words, and into what to avoid", () => {
+    const [scene, own, negative] = requests(one({ lighting: "golden-hour", tuning: { brightness: -1, contrast: 0, warmth: 2, shadows: 2, backdrop: 0 }, direction: "left" }));
+    for (const part of [scene, own]) { expect(part).toMatch(/dark exposure.*\(warm golden color temperature:1\.3\).*light coming from the left/); expect(part).not.toMatch(/soft shadows/); }
+    expect(negative).toMatch(/bright exposure.*cold blue tones.*flat shadowless light/);
+  });
+
+  it("says nothing twice", () => {
+    for (const look of Object.keys(LOOKS)) for (const state of [one(), two()]) {
+      const phrases = built(withLook(state, look)).prompt.toLowerCase().split(/[,.]\s*/).filter((each) => each.length > 3);
+      expect(phrases.filter((each, at) => phrases.indexOf(each) !== at), look).toEqual([]);
+    }
+  });
+
+  it("has six complete looks that use what is in the galleries, also for whoever comes later", () => {
+    expect(Object.keys(LOOKS)).toHaveLength(6);
+    for (const [id, look] of Object.entries(LOOKS)) {
+      for (const [all, key] of [[PLACES, look.background], [LIGHTS, look.lighting], [PHOTOGRAPHY, look.photo], [LENSES, look.lens], ...look.outfits.map(({ clothing }) => [OUTFITS, clothing] as const)] as const) expect(Object.keys(all), id).toContain(key);
+      expect(lookOf(withLook(two(), id))).toBe(id);
+    }
+    const mix = withPerson(withPerson(withLook(EMPTY_MIX, "seville-golden-hour"), "civitai-1"), "civitai-2");
+    expect(mix.people.map(({ clothing }) => clothing)).toEqual(["red-evening", "white-elegant"]);
+  });
+
+  it("surprises with things that suit each other, and keeps the people", () => {
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let n = 0; n < 200; n++) {
+      const mix = surprise(two(), random), { mood } = PLACES[mix.background];
+      expect(mix.people.map(({ id }) => id)).toEqual(["civitai-1", "civitai-2"]);
+      for (const { clothing } of mix.people) expect(OUTFITS[clothing].moods).toContain(mood);
+      expect(buildMix(mix, context()).problem).toBeNull();
+      expect(LIGHTS).toHaveProperty(mix.lighting);
+    }
+    for (const all of Object.values(suggested(two({ background: "plaza" })))) expect(all.length).toBeGreaterThan(0);
+  });
+});
+
+describe("the user's own prompt", () => {
+  const all = context();
+  const edited = (state: MixState, change: (text: string) => string): MixState => ({ ...state, prompt: change(built(state).automatic) });
+  const plaza = two({ background: "plaza" });
+
+  it("is written by the choices, as long as nobody changed it", () => {
+    for (const next of [{ ...plaza, background: "rome" }, { ...plaza, lighting: "moon" }, { ...plaza, photo: "mono" }, withLook(plaza, "paris-fashion"), movePerson(plaza, 0, 1), withPerson(plaza, "civitai-3"), withoutPerson(plaza, "civitai-2")]) expect(followed(edited(plaza, (text) => text), { ...next, prompt: built(plaza).automatic }, all).prompt).toBeNull();
+  });
+
+  it("keeps what was written when something else is chosen", () => {
+    const mine = edited(plaza, (text) => `${text} A white dove flies above them.`.replace("Fiona,", "Fiona, laughing out loud,"));
+    let next = followed(mine, { ...mine, lighting: "moon" }, all);
+    expect(next.prompt).toMatch(/laughing out loud.*cool moonlight at night.*A white dove flies above them\./);
+    expect(next.prompt).not.toMatch(/golden hour/);
+    next = followed(next, { ...next, people: next.people.with(0, { ...next.people[0], clothing: "leather" }) }, all);
+    expect(next.prompt).toMatch(/laughing out loud.*Fiona|Fiona, laughing out loud.*wearing a fitted black leather jacket/);
+    expect(next.prompt).toMatch(/A white dove/);
+    next = followed(next, withPerson(next, "civitai-3"), all);
+    expect(next.prompt).toMatch(/three distinct adult women.*A white dove.*Hana/);
+    expect(followed(next, { ...next, tuning: { ...next.tuning, contrast: 2 } }, all).prompt).toMatch(/A white dove.*\(strong contrast:1\.3\)\.$/);
+  });
+
+  it("isn't touched where none of the pieces are left", () => {
+    const mine = { ...plaza, prompt: "only my words" };
+    expect(followed(mine, { ...mine, lighting: "moon" }, all).prompt).toBe("only my words");
+    expect(followed(mine, { ...mine, prompt: null }, all).prompt).toBeNull();
+  });
+
+  it("comes back with a saved look, also when the studio would write it differently today", () => {
+    const whole = built(plaza), stored = { prompt: whole.prompt, negative: whole.settings.negativePrompt };
+    expect(thaw(freeze(plaza, whole), stored, all)).toMatchObject({ prompt: null, negative: null });
+    expect(thaw(freeze(plaza, whole), { ...stored, prompt: "as it was then" }, all)).toMatchObject({ prompt: "as it was then", negative: null });
   });
 });
 

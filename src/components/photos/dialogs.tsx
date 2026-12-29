@@ -7,11 +7,11 @@ import { FIELD, plural } from "../library/shared";
 import { Rights } from "../training/shared";
 import type { PhotoAct } from "./usePhotos";
 
-export function Dialog({ title, wide, children, onClose }: { title: string; wide?: boolean; children: (close: () => void) => ReactNode; onClose: () => void }) {
+export function Dialog({ title, wide, children, onClose }: { title: string; wide?: boolean | "full"; children: (close: () => void) => ReactNode; onClose: () => void }) {
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
   useEffect(() => dialog?.showModal(), [dialog]);
   return (
-    <dialog ref={setDialog} aria-labelledby="photo-dialog" onClose={onClose} className={`m-auto max-h-[calc(100vh-2rem)] ${wide ? "w-[min(44rem,calc(100vw-2rem))]" : "w-[min(32rem,calc(100vw-2rem))]"} overflow-y-auto rounded-xl border border-edge bg-card p-5 text-ink backdrop:bg-shade/55 sm:p-6`}>
+    <dialog ref={setDialog} aria-labelledby="photo-dialog" onClose={onClose} className={`m-auto max-h-[calc(100vh-2rem)] ${wide === "full" ? "w-[min(84rem,calc(100vw-2rem))]" : wide ? "w-[min(44rem,calc(100vw-2rem))]" : "w-[min(32rem,calc(100vw-2rem))]"} overflow-y-auto rounded-xl border border-edge bg-card p-5 text-ink backdrop:bg-shade/55 sm:p-6`}>
       <h2 id="photo-dialog" className="font-display text-xl font-semibold">{title}</h2>
       {children(() => dialog?.close())}
     </dialog>

@@ -49,7 +49,7 @@ test.afterEach(async () => {
 const library = (page: Page) => page.getByRole("region", { name: "LoRA library" });
 const seat = (page: Page, n: number) => page.getByRole("group", { name: `Character ${n}`, exact: true });
 const output = (page: Page) => page.getByRole("region", { name: "Generated image" });
-const saved = (page: Page, name: string) => page.getByRole("list", { name: "My Combinations" }).getByRole("listitem", { name, exact: true });
+const saved = (page: Page, name: string) => page.getByRole("list", { name: "My Looks" }).getByRole("listitem", { name, exact: true });
 const promptOf = (page: Page) => page.getByLabel("Prompt", { exact: true });
 const generate = (page: Page) => page.getByRole("button", { name: "Generate Image", exact: true });
 const select = (page: Page, name: string) => library(page).getByRole("button", { name: `Select ${name}`, exact: true }).click();
@@ -58,6 +58,18 @@ const open = async (page: Page) => {
   await page.goto(`${studio.url}/lora-mixer`);
   await expect(library(page).getByRole("listitem")).toHaveCount(3);
 };
+const gallery = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: `Change ${name}` }).click();
+  return page.getByRole("dialog");
+};
+/** One card of a gallery, and then its button. */
+const pick = async (page: Page, name: string, card: string) => {
+  const dialog = await gallery(page, name);
+  await dialog.getByRole("button", { name: card, exact: true }).click();
+  await dialog.getByRole("button", { name: "Apply selection" }).click();
+  await expect(dialog).toHaveCount(0);
+};
+const box = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 const noSideways = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
 test("two photographs, a scene and one button make a picture of both", async ({ page }) => {
@@ -70,7 +82,7 @@ test("two photographs, a scene and one button make a picture of both", async ({ 
   await select(page, "Carmen");
   await expect(seat(page, 1)).toContainText("Alina");
   await expect(seat(page, 2)).toContainText("on the right");
-  await page.getByRole("button", { name: "Choose a scene" }).click();
+  await page.getByRole("button", { name: "More scenes…" }).click();
   const scenes = page.getByRole("list", { name: "Scenes" });
   await expect(scenes.locator("img")).toHaveCount(16);
   for (const image of await scenes.locator("img").all()) { await image.scrollIntoViewIfNeeded(); await expectLoaded(image); }
@@ -104,14 +116,16 @@ test("each woman has her own clothes, hair and place, and is never there twice",
   await expect(seat(page, 1)).toContainText("Zoya");
   await expect(seat(page, 2)).toContainText("Alina");
   await page.getByRole("button", { name: "Choose clothing for Zoya" }).click();
-  await page.getByRole("list", { name: "Clothing" }).getByRole("button", { name: "Winter coat" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Winter coat", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Alina", exact: true }).click();
+  await page.getByLabel("In your own words").fill("a green silk dress");
+  await page.getByRole("button", { name: "Use these words" }).click();
+  await page.getByRole("button", { name: "Apply selection" }).click();
   await seat(page, 2).getByText("Hair, expression, pose, position").click();
-  await page.getByLabel("Clothing of Alina", { exact: true }).selectOption("In my own words…");
-  await page.getByLabel("Clothing of Alina in my own words").fill("a green silk dress");
   await page.getByLabel("Hairstyle of Alina", { exact: true }).selectOption("Ponytail");
-  await expect(promptOf(page)).toHaveValue(/Zoya is on the left wearing a warm wool winter coat.*Alina, hair in a ponytail, is on the right wearing a green silk dress/);
+  await expect(promptOf(page)).toHaveValue(/Zoya is on the left wearing a warm camel wool winter coat and a scarf.*Alina, hair in a ponytail, is on the right wearing a green silk dress/);
   await page.getByRole("button", { name: "Swap Positions" }).click();
-  await expect(promptOf(page)).toHaveValue(/Alina, hair in a ponytail, is on the left wearing a green silk dress.*Zoya is on the right wearing a warm wool/);
+  await expect(promptOf(page)).toHaveValue(/Alina, hair in a ponytail, is on the left wearing a green silk dress.*Zoya is on the right wearing a warm camel wool/);
 
   await page.getByRole("button", { name: "Replace Zoya" }).click();
   await library(page).getByRole("button", { name: "Remove Alina" }).click(); // she is there already, so they change places
@@ -139,9 +153,8 @@ test("a style LoRA, the prompt's buttons and the advanced settings reach the eng
   await library(page).getByRole("button", { name: /^Select/ }).click();
   await expect(page.getByRole("group", { name: "Photography style" })).toContainText("Film Photography Style");
   await expect(library(page).getByLabel("Category").locator("option", { hasText: "Characters" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Choose a photography style" }).click();
-  await expect(page.getByRole("list", { name: "Photography styles" }).getByRole("button")).toHaveCount(13);
-  await page.getByRole("button", { name: "Black and white" }).click();
+  await pick(page, "Photography style", "Black and white");
+  await expect(box(page, "Photography style")).toContainText("Combined preset");
   await expect(promptOf(page)).toHaveValue(/black and white photograph.*monochrome/);
   await page.getByRole("button", { name: "Improve Prompt Locally" }).click();
   await expect(promptOf(page)).toHaveValue(/catchlights/);
@@ -164,8 +177,10 @@ test("a saved combination comes back with every setting, also after a restart", 
   await select(page, "Alina");
   await select(page, "Zoya");
   await page.getByRole("button", { name: "Choose clothing for Alina" }).click();
-  await page.getByRole("list", { name: "Clothing" }).getByRole("button", { name: "Business suit" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Black business suit", exact: true }).click();
+  await page.getByRole("button", { name: "Apply selection" }).click();
   await page.getByLabel("Strength of Zoya").fill("0.9");
+  await pick(page, "Lighting", "Candlelight");
   await generate(page).click();
   await done(page);
   const wanted = await promptOf(page).inputValue();
@@ -183,6 +198,7 @@ test("a saved combination comes back with every setting, also after a restart", 
   await page.getByRole("button", { name: "Use combination Office friends" }).click();
   await expect(promptOf(page)).toHaveValue(wanted);
   await expect(page.getByLabel("Strength of Zoya")).toHaveValue("0.9");
+  await expect(box(page, "Lighting")).toContainText("Candlelight");
   const [first] = await jobs();
   await generate(page).click();
   await expect.poll(async () => (await jobs()).filter(({ status }) => status === "completed").length).toBe(2);
@@ -196,7 +212,7 @@ test("a saved combination comes back with every setting, also after a restart", 
   await page.getByLabel("New name").fill("Second");
   await page.getByLabel("New name").press("Enter");
   await page.getByRole("button", { name: "Favorite Second" }).click();
-  await expect(page.getByRole("list", { name: "My Combinations" }).getByRole("listitem").first()).toContainText("Second");
+  await expect(page.getByRole("list", { name: "My Looks" }).getByRole("listitem").first()).toContainText("Second");
   await page.getByRole("button", { name: "Edit Second" }).click();
   await page.getByRole("button", { name: "Remove Zoya" }).first().click();
   await page.getByRole("button", { name: "Save Changes" }).click();
@@ -249,5 +265,131 @@ test("it works on a phone, a tablet and a wide screen", async ({ page }) => {
     await noSideways(page);
     await expect(generate(page)).toBeVisible();
     if (process.env.AZULEJO_SHOTS) await page.screenshot({ path: path.join(process.env.AZULEJO_SHOTS, `lora-mixer-${width}.png`) });
+  }
+});
+
+test("a whole photograph is chosen by pictures, without a written word", async ({ page }) => {
+  await open(page);
+  await select(page, "Alina");
+  await select(page, "Carmen");
+  const boxes = ["Clothing", "Photography style", "Background", "Lighting", "Additional LoRAs"];
+  for (const name of boxes) await expect(page.getByRole("button", { name: `Automatic ${name}` })).toHaveAttribute("aria-pressed", "true");
+  const heights = await Promise.all(boxes.map(async (name) => Math.round((await box(page, name).boundingBox())!.height)));
+  expect(new Set(heights).size).toBe(1);
+
+  // Clothes, for each of them.
+  let dialog = await gallery(page, "Clothing");
+  await dialog.getByRole("button", { name: "Alina", exact: true }).click();
+  await dialog.getByRole("button", { name: "Red evening dress", exact: true }).click();
+  await dialog.getByRole("button", { name: "purple", exact: true }).click();
+  await dialog.getByRole("button", { name: "velvet", exact: true }).click();
+  await dialog.getByRole("button", { name: "Carmen", exact: true }).click();
+  await dialog.getByRole("button", { name: "White elegant dress", exact: true }).click();
+  await dialog.getByRole("button", { name: "Favorite White elegant dress" }).click();
+  await expect(dialog.getByRole("button", { name: "Favorite White elegant dress" })).toHaveAttribute("aria-pressed", "true");
+  await expect(promptOf(page)).not.toHaveValue(/velvet/); // only after "Apply selection"
+  await dialog.getByRole("button", { name: "Apply selection" }).click();
+  await expect(promptOf(page)).toHaveValue(/Alina is on the left wearing an elegant long purple velvet evening dress.*Carmen is on the right wearing an elegant white dress/);
+
+  // A place, found by searching. The rest follows it.
+  dialog = await gallery(page, "Background");
+  await dialog.getByLabel("Search the gallery").fill("tria");
+  await expect(dialog.getByRole("button", { name: /^Favorite / })).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Triana Bridge", exact: true }).click();
+  await dialog.getByRole("button", { name: "Apply selection" }).click();
+  await expect(promptOf(page)).toHaveValue(/by the Triana Bridge in Seville.*blue hour light/);
+  await expect(box(page, "Lighting")).toContainText("Automatic: blue hour light");
+
+  // Style with its camera, and light with its controls.
+  dialog = await gallery(page, "Photography style");
+  await dialog.getByRole("button", { name: "Cinematic photography", exact: true }).click();
+  await dialog.getByRole("group", { name: "Lens" }).getByRole("button", { name: /^85mm/ }).click();
+  await dialog.getByRole("group", { name: "Focus" }).getByRole("button", { name: "Shallow depth of field" }).click();
+  await dialog.getByRole("button", { name: "Apply selection" }).click();
+  dialog = await gallery(page, "Lighting");
+  for (const image of (await dialog.locator("li img").all()).slice(0, 4)) await expectLoaded(image);
+  await dialog.getByRole("button", { name: "Golden hour", exact: true }).click();
+  await dialog.getByLabel("Warmth").fill("2");
+  await dialog.getByLabel("Light direction").selectOption("From the left");
+  await dialog.getByRole("button", { name: "Apply selection" }).click();
+  await expect(promptOf(page)).toHaveValue(/cinematic film still.*golden hour sunlight.*\(warm golden color temperature:1\.3\), light coming from the left.*85mm portrait lens, shallow depth of field/);
+
+  // A LoRA for the whole picture.
+  await page.getByRole("button", { name: "Open the gallery: Additional LoRAs" }).click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByRole("group", { name: "Categories" }).getByRole("button", { name: "Makeup" }).click();
+  await expect(dialog).toContainText("No LoRA for makeup is installed");
+  await dialog.getByRole("button", { name: "All", exact: true }).click();
+  await expect(dialog.getByRole("region", { name: "Installed LoRAs" }).getByRole("listitem")).toHaveCount(1); // characters aren't offered here
+  await dialog.getByRole("button", { name: /^Add Film/ }).click();
+  await dialog.getByLabel(/^Strength of Film/).fill("0.4");
+  await dialog.getByRole("button", { name: "Apply selection" }).click();
+  await expect(box(page, "Additional LoRAs")).toContainText("Installed LoRA");
+  expect(calls()).toHaveLength(0);
+  await generate(page).click();
+  await done(page);
+  const [scene, alina] = calls();
+  for (const part of ["by the Triana Bridge", "golden hour sunlight", "cinematic film still", "85mm portrait lens"]) expect(scene).toContain(part);
+  expect(scene).toMatch(/<lora:[^>]+:0\.4>/);
+  expect(alina).toMatch(/alinaword.*purple velvet/);
+  expect(alina).not.toMatch(/elegant white dress/);
+
+  // What was used and marked is offered first, also in another browser.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto("about:blank");
+  await open(page);
+  dialog = await gallery(page, "Background");
+  await dialog.getByRole("button", { name: "Recently used" }).click();
+  await expect(dialog.getByRole("button", { name: "Triana Bridge", exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "All", exact: true }).click();
+  await dialog.getByLabel("Another place").fill("in a small bookshop in Lisbon");
+  await dialog.getByRole("button", { name: "Save as a new place" }).click();
+  await expect(dialog.getByRole("region", { name: "My places" }).getByRole("button", { name: "Small bookshop in Lisbon", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: "Apply selection" }).click();
+  await select(page, "Zoya");
+  await expect(promptOf(page)).toHaveValue(/in a small bookshop in Lisbon/);
+  await page.reload();
+  await page.getByRole("button", { name: "Choose clothing for Zoya" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Favorites", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "White elegant dress", exact: true })).toBeVisible();
+});
+
+test("complete looks and Surprise me choose everything, and the user's own prompt stays", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Surprise me" }).click();
+  await expect(generate(page)).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Automatic Background" })).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Reset Settings" }).click();
+  await select(page, "Alina");
+  await select(page, "Carmen");
+  const looks = page.getByRole("list", { name: "Complete looks" });
+  await expect(looks.getByRole("button")).toHaveCount(6);
+  await looks.getByRole("button", { name: "Seville Golden Hour" }).click();
+  await expect(looks.getByRole("button", { name: "Seville Golden Hour" })).toHaveAttribute("aria-pressed", "true");
+  await expect(promptOf(page)).toHaveValue(/Plaza de España.*Alina.*red evening dress.*Carmen.*white dress.*golden hour/);
+  expect(calls()).toHaveLength(0);
+
+  const text = await promptOf(page).inputValue();
+  await promptOf(page).fill(`${text} A white dove flies above them.`);
+  await pick(page, "Lighting", "Moonlight");
+  await expect(promptOf(page)).toHaveValue(/cool moonlight at night.*A white dove flies above them\./);
+  await expect(promptOf(page)).not.toHaveValue(/golden hour/);
+  await looks.getByRole("button", { name: "Business Women" }).click();
+  await expect(promptOf(page)).toHaveValue(/executive office.*Alina.*light grey business suit.*Carmen.*black business suit.*A white dove/);
+  await page.getByRole("button", { name: "Clear Background" }).click();
+  await expect(promptOf(page)).not.toHaveValue(/executive office/);
+  await page.getByRole("button", { name: "Reset Prompt" }).click();
+  await expect(promptOf(page)).not.toHaveValue(/dove/);
+  await page.getByRole("button", { name: "Save Combination" }).first().click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Office");
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(saved(page, "Office")).toBeVisible();
+  for (const [width, height] of [[375, 720], [820, 1100]]) {
+    await page.setViewportSize({ width, height });
+    const dialog = await gallery(page, "Background");
+    await noSideways(page);
+    expect(await dialog.evaluate((each) => each.scrollWidth - each.clientWidth)).toBeLessThanOrEqual(0);
+    await expect(dialog.getByRole("button", { name: "Apply selection" })).toBeInViewport();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
   }
 });

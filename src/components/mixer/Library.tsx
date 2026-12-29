@@ -10,7 +10,7 @@ import { dragged } from "./parts";
 
 export type Shelf = "all" | Kind | "favorites" | "recent";
 const LABEL: Record<Shelf, string> = { all: "All LoRAs", ...KIND_LABEL, favorites: "Favorites", recent: "Recently used" };
-const ORDER: Shelf[] = ["all", "women", "characters", "clothing", "hair", "photography", "style", "background", "lighting", "effects", "other", "favorites", "recent"];
+const ORDER: Shelf[] = ["all", "women", "characters", "clothing", "hair", "makeup", "accessories", "photography", "poses", "expressions", "style", "background", "architecture", "lighting", "details", "realism", "effects", "other", "favorites", "recent"];
 const TILES = { small: ["S", "grid-cols-3"], medium: ["M", "grid-cols-2"], large: ["L", "grid-cols-1"] } as const;
 type Tiles = keyof typeof TILES;
 
