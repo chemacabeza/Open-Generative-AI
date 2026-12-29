@@ -201,8 +201,9 @@ async function macIcon() {
 const resources = [
   { from: "desktop/.stage/server", to: "server", filter: ["**/*"] },
   { from: "desktop/.stage/engine", to: "engine", filter: ["**/*"] },
-  { from: "desktop/.stage/azulejo", to: "azulejo", filter: ["Download-SDXL-Local.py"] },
-  { from: "desktop/.stage/training", to: "training", filter: ["*.py", "*.sh"] },
+  // Only Linux can run it. A Mac downloads that model like every other.
+  ...(forMac ? [] : [{ from: "desktop/.stage/azulejo", to: "azulejo", filter: ["Download-SDXL-Local.py"] }]),
+  { from: "desktop/.stage/training", to: "training", filter: ["*.py", forMac ? "setup-macos.sh" : "setup.sh"] },
   { from: "desktop/.stage/THIRD_PARTY_NOTICES.txt", to: "THIRD_PARTY_NOTICES.txt" },
   { from: "desktop/.stage/server/node_modules", to: "server/node_modules", filter: ["**/*"] },
 ];
