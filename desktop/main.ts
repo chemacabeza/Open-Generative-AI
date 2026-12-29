@@ -3,10 +3,14 @@ import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync, renameSync, statSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { LAUNCH_HEADER, PICKED_HEADER } from "../src/lib/server/localOnly";
+import { BROWSER_HEADER, LAUNCH_HEADER, PICKED_HEADER } from "../src/lib/server/localOnly";
 import type { BackendReply, BackendRequest } from "./backend";
+import type { Server } from "node:http";
+import { checkAddress, MODES, Remote, RemoteError, type ExecutionView, type Mode } from "./remote";
+import { moveStorage, prepareStorage, StorageError } from "./storage";
+import { openWeb, type Target } from "./web";
 import { isModelPage, mayAskShell, openHubLink } from "./links";
-import { prepareProfile, readSettings, resolveProfile } from "./profile";
+import { prepareProfile, readSettings, resolveProfile, writeSetting } from "./profile";
 import { isKey, ServiceKey, SERVICES, type Service } from "./serviceKey";
 
 const TITLE = "Azulejo Studio";
@@ -18,7 +22,10 @@ const MAX_LOG_BYTES = 1024 * 1024;
 const IMPORT_FLAG = "--import-library=";
 
 const serverDir = app.isPackaged ? path.join(process.resourcesPath, "server") : path.join(app.getAppPath(), "../server");
-const profile = resolveProfile(process.env, homedir());
+/** The Mac's version. A developer can try it on Linux too, but never in an installed app. */
+const MAC = process.platform === "darwin" || (!app.isPackaged && process.env.AZULEJO_TRY_MAC === "1");
+const DEFAULT_WEB_PORT = 4311;
+const profile = resolveProfile(process.env, homedir(), MAC ? "darwin" : process.platform);
 const keys = { civitai: new ServiceKey(profile, "civitai"), "hugging-face": new ServiceKey(profile, "hugging-face") };
 const services = Object.keys(SERVICES) as Service[];
 
@@ -35,10 +42,14 @@ let window: BrowserWindow | null = null;
 let quitting = false;
 let reopen = false;
 let log: number | null = null;
+let web: Server | null = null;
+let webProblem: string | null = null;
+const remote = MAC ? new Remote(path.join(profile.config, "Remote"), () => remoteChanged()) : null;
+const storage = () => readSettings(profile).AZULEJO_STORAGE || path.join(homedir(), "Azulejo-Studio");
 
 // ---------- Startup ----------
 
-app.setName("azulejo-studio");
+app.setName(MAC ? TITLE : "azulejo-studio");
 app.enableSandbox();
 app.commandLine.appendSwitch("disk-cache-dir", profile.cache);
 protocol.registerSchemesAsPrivileged([{ scheme: "azulejo", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -64,14 +75,20 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on("second-instance", () => {
     if (quitting) reopen = true; // still finishing up; start again right after
-    else showWindow();
+    else if (window) showWindow();
+    else if (backend) openWindow();
   });
-  app.on("window-all-closed", () => app.quit());
+  // A Mac app stays in the Dock without a window, so pictures and downloads in progress continue.
+  app.on("window-all-closed", () => !MAC && app.quit());
+  if (MAC) app.on("activate", () => (window ? showWindow() : backend && !quitting && openWindow()));
   app.on("before-quit", (event) => {
     if (quitting) return event.preventDefault();
     quitting = true;
     event.preventDefault();
     for (const open of BrowserWindow.getAllWindows()) open.hide();
+    remote?.disconnect();
+    web?.close();
+    web?.closeAllConnections();
     void stopBackend().finally(() => {
       if (reopen) app.relaunch();
       app.exit(0);
@@ -81,8 +98,181 @@ if (!app.requestSingleInstanceLock()) {
     secureSession();
     buildMenu();
     await Promise.all(services.map((service) => keys[service].load())).catch(() => writeLog("[azulejo] the keyring couldn't be opened\n"));
-    if (await launchBackend()) openWindow();
+    if (MAC && !(await findStorage())) return app.quit();
+    if (!(await launchBackend())) return;
+    if (MAC) await startWeb().then(buildMenu);
+    if (remote?.mode === "remote") remote.connect();
+    openWindow();
   });
+}
+
+// ---------- Mac: storage, modes and the address for browsers ----------
+
+/** Never makes a new, empty library because a drive isn't connected. */
+async function findStorage(): Promise<boolean> {
+  for (;;) {
+    try {
+      prepareStorage(storage(), profile.data);
+      return true;
+    } catch (error) {
+      writeLog(`[azulejo] storage: ${messageOf(error)}\n`);
+      const { response } = await dialog.showMessageBox({
+        type: "warning", title: TITLE, message: "The storage folder can't be used.", detail: `${storage()}\n${messageOf(error)}\n\nConnect its drive, then try again.`,
+        buttons: ["Try Again", "Quit"], defaultId: 0, cancelId: 1, noLink: true,
+      });
+      if (response !== 0) return false;
+    }
+  }
+}
+
+/** Where pages come from now: this computer, or the remote one through its tunnel. */
+function source(): Target | null {
+  if (remote?.mode === "remote") return remote.reachable === null ? null : { port: remote.reachable, secret: null };
+  return backend;
+}
+
+async function startWeb() {
+  const wanted = readSettings(profile).AZULEJO_WEB_PORT;
+  if (wanted === "off") return;
+  const port = Number(wanted) || DEFAULT_WEB_PORT;
+  try {
+    web = await openWeb(port, source);
+  } catch {
+    webProblem = `Port ${port} is used by another program, so browsers can't open this studio.`;
+    writeLog(`[azulejo] ${webProblem}\n`);
+  }
+}
+const webAddress = () => {
+  const address = web?.address();
+  return address && typeof address === "object" ? `http://localhost:${address.port}` : null;
+};
+
+const execution = (): ExecutionView => ({ ...remote!.view(), storage: storage(), web: webAddress() });
+
+/** The page that waits looks again by itself, so a page in use is never replaced. */
+function remoteChanged() {
+  if (!quitting) window?.setTitle(titleNow());
+}
+const titleNow = () => (remote?.mode === "remote" ? `${TITLE} (RTX 4090 at ${remote.view().address?.host}${remote.reachable ? "" : ", connecting"})` : remote?.mode === "demo" ? `${TITLE} (Demo Mode)` : TITLE);
+
+async function chooseMode(mode: Mode) {
+  remote!.choose(mode);
+  if (backend) await ask(backend.child, { type: "execution", demo: mode === "demo" });
+  buildMenu();
+  window?.setTitle(titleNow());
+  void window?.loadURL(`${ORIGIN}/`);
+}
+
+async function modeFromMenu(mode: Mode) {
+  try {
+    await chooseMode(mode);
+  } catch (error) {
+    buildMenu(); // the choice goes back to what it was
+    await tell("error", "The mode couldn't be changed.", messageOf(error));
+  }
+}
+
+/** Everything the Settings page asks about modes and the remote computer. */
+async function answerExecution(pathname: string, request: Request): Promise<Response | null> {
+  if (!remote) return null;
+  const body = async () => (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const view = () => Response.json(execution(), { headers: { "cache-control": "no-store" } });
+  try {
+    switch (`${request.method} ${pathname}`) {
+      case "GET /desktop/execution":
+        return view();
+      case "PUT /desktop/execution":
+        await chooseMode((await body())?.mode as Mode);
+        return view();
+      case "PUT /desktop/remote":
+        await remote.setAddress(checkAddress(await body()));
+        return view();
+      case "DELETE /desktop/remote":
+        remote.forget();
+        buildMenu();
+        return view();
+      case "POST /desktop/remote-look":
+        return Response.json({ fingerprint: await remote.look() });
+      case "POST /desktop/remote-trust":
+        remote.trust((await body())?.fingerprint);
+        buildMenu();
+        return view();
+      case "POST /desktop/remote-test":
+        return Response.json({ message: await remote.test() });
+      case "POST /desktop/storage":
+        return (await chooseStorage()) ? view() : new Response(null, { status: 204 });
+      default:
+        return null;
+    }
+  } catch (error) {
+    if (!(error instanceof RemoteError || error instanceof StorageError)) writeLog(`[azulejo] ${pathname}: ${messageOf(error)}\n`);
+    return Response.json({ error: error instanceof RemoteError || error instanceof StorageError ? error.message : "That didn't work. Details are in the log." }, { status: 409 });
+  }
+}
+
+/** Shown instead of the studio while the remote one can't be reached. */
+function waitingPage(): Response {
+  const { address, state } = remote!.view();
+  const safe = (text: string) => text.replace(/[&<>"]/g, (each) => `&#${each.charCodeAt(0)};`);
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><meta http-equiv="refresh" content="4">
+<style>body{font:17px/1.6 -apple-system,system-ui,sans-serif;background:#faf5ea;color:#22304a;display:grid;place-content:center;min-height:90vh;margin:0;padding:2rem}main{max-width:36rem}button{font:inherit;padding:.6rem 1rem;border:1px solid #22304a;border-radius:6px;background:#fff;color:inherit;cursor:pointer}@media(prefers-color-scheme:dark){body{background:#141b2b;color:#f3ecdd}button{background:#22304a;border-color:#f3ecdd}}</style>
+<main><h1>Connecting to ${safe(address?.host ?? "the remote computer")}</h1><p role="status">${safe(state.message ?? "This takes a few seconds.")}</p><p>Nothing is made on this Mac in the meantime. It tries again by itself.</p>
+<button onclick="fetch('/desktop/execution',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'local'})})">Use this Mac instead</button></main></html>`;
+  return new Response(html, { status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": CONTENT_POLICY } });
+}
+
+async function chooseStorage(): Promise<boolean> {
+  if (!window || !backend) return false;
+  const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: "Choose where Azulejo Studio keeps its files", buttonLabel: "Use Folder", properties: ["openDirectory", "createDirectory"] });
+  if (canceled) return false;
+  const next = path.basename(filePaths[0]) === "Azulejo-Studio" ? filePaths[0] : path.join(filePaths[0], "Azulejo-Studio");
+  const before = storage();
+  await stopBackend();
+  try {
+    moveStorage(before, next, profile.data);
+    writeSetting(profile, "AZULEJO_STORAGE", next);
+  } catch (error) {
+    if (await launchBackend()) window?.webContents.reload();
+    throw error instanceof StorageError ? error : new StorageError("The pictures couldn't be copied there. Check the drive and its free space. The present folder is still used.");
+  }
+  if (await launchBackend()) window?.webContents.reload();
+  await tell("info", "The storage folder was changed.", `New files go to ${next}. Your pictures were copied there.\n\nModels and LoRAs are still in ${before}. Move them with Finder if you want to, then open the Model Library and press Refresh.`);
+  return true;
+}
+
+async function backUpNow() {
+  if (!backend) return;
+  const reply = await ask(backend.child, { type: "back-up", dataDir: profile.data, folder: path.join(storage(), "Backups") }).catch(() => null);
+  if (reply?.type === "backed-up") await tell("info", "The library was backed up.", `History, favorites, characters and settings are in\n${reply.folder}\n\nPictures are in ${path.join(storage(), "Images")}.`);
+  else await tell("error", "The library couldn't be backed up.", reply?.type === "failed" ? reply.message : "Try again.");
+}
+
+async function migrateFromMenu() {
+  if (!window || !backend) return;
+  const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: "Choose the Azulejo-Migration folder", buttonLabel: "Bring Over", properties: ["openDirectory"] });
+  if (canceled || !backend) return;
+  await stopBackend();
+  const child = fork();
+  const reply = await new Promise<BackendReply>((resolve) => {
+    child.on("message", (message: BackendReply) => {
+      if (message.type !== "progress") return resolve(message);
+      window?.setProgressBar(message.done / message.total);
+      window?.setTitle(`${TITLE}: ${Math.floor((100 * message.done) / message.total)} %, ${message.name}`);
+    });
+    child.once("exit", () => resolve({ type: "failed", message: "The migration stopped. What was copied is kept. Repeat it to continue." }));
+    send(child, { type: "migrate", from: filePaths[0], storage: storage(), dataDir: profile.data });
+  });
+  child.kill();
+  window?.setProgressBar(-1);
+  window?.setTitle(titleNow());
+  if (await launchBackend()) window?.webContents.reload();
+  if (reply.type !== "migrated") return tell("error", "The migration didn't finish.", reply.type === "failed" ? reply.message : "Repeat it to continue.");
+  const { copied, present, conflicts, entries, note } = reply.result;
+  await tell("info", "The migration is complete.", [
+    `${copied} files were added and checked. ${present} were here already.`, entries !== null && `${entries} history entries were imported.`, note,
+    conflicts.length > 0 && `Not replaced, because a different file has the same name: ${conflicts.slice(0, 5).join(", ")}${conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : ""}.`,
+    "Open the Model Library and press Refresh to see new models.",
+  ].filter(Boolean).join("\n\n"));
 }
 
 // ---------- Backend ----------
@@ -117,9 +307,12 @@ function firstReply(child: UtilityProcess, timeout: number) {
   });
 }
 
+/** On Linux, for a developer: the folders that a Mac would choose by itself. */
+const macFolders = () => (process.platform === "darwin" ? {} : { AZULEJO_MODEL_FOLDER: path.join(storage(), "Models"), AZULEJO_LORA_FOLDER: path.join(storage(), "LoRAs"), AZULEJO_PHOTOS_FOLDER: path.join(storage(), "Google-Photos"), AZULEJO_TRAINING_FOLDER: path.join(storage(), "Training") });
+
 async function startBackend(): Promise<void> {
   const now = { civitai: keys.civitai.current(), "hugging-face": keys["hugging-face"].current() };
-  const settings = { ...readSettings(profile), CIVITAI_API_KEY: now.civitai, HF_TOKEN: now["hugging-face"] };
+  const settings = { ...readSettings(profile), CIVITAI_API_KEY: now.civitai, HF_TOKEN: now["hugging-face"], ...(MAC && { AZULEJO_STORAGE: storage(), AZULEJO_EXECUTION: remote?.mode === "demo" ? "demo" : "local", AZULEJO_IMAGES_FOLDER: path.join(storage(), "Images"), ...macFolders() }) };
   const secret = randomBytes(32).toString("base64url");
   const child = fork();
   try {
@@ -195,7 +388,7 @@ async function stopBackend(): Promise<void> {
 
 function openWindow() {
   window = new BrowserWindow({
-    title: TITLE,
+    title: titleNow(),
     width: 1280,
     height: 900,
     minWidth: 390,
@@ -214,6 +407,7 @@ function openWindow() {
   });
   window.once("ready-to-show", () => window?.show());
   window.on("closed", () => (window = null));
+  window.on("page-title-updated", (event) => MAC && event.preventDefault());
   void window.loadURL(`${ORIGIN}/`);
 }
 
@@ -241,12 +435,20 @@ const isStudio = (url: string) => url === ORIGIN || url.startsWith(`${ORIGIN}/`)
 async function relay(request: Request): Promise<Response> {
   const origin = request.headers.get("origin");
   if (!isStudio(request.url) || (origin !== null && origin !== ORIGIN)) return new Response(null, { status: 403 });
-  if (!backend) return new Response(null, { status: 503 });
   const { pathname, search } = new URL(request.url);
+  if (pathname.startsWith("/desktop/")) {
+    const answer = await answerExecution(pathname, request);
+    if (answer) return answer;
+    if (remote?.mode === "remote") return Response.json({ error: "That works on the computer with the studio, not from here." }, { status: 409 });
+  }
+  const from = source();
+  if (!from && remote?.mode === "remote" && request.method === "GET" && !pathname.startsWith("/api/")) return waitingPage();
+  if (!from || !backend) return new Response(null, { status: 503 });
   const headers = new Headers(request.headers);
-  for (const name of ["origin", "referer", "cookie", "host", PICKED_HEADER]) headers.delete(name);
+  for (const name of ["origin", "referer", "cookie", "host", PICKED_HEADER, BROWSER_HEADER]) headers.delete(name);
   headers.set("accept-encoding", "identity");
-  headers.set(LAUNCH_HEADER, backend.secret);
+  headers.delete(LAUNCH_HEADER);
+  if (from.secret) headers.set(LAUNCH_HEADER, from.secret);
   // The only things the page can ask of this process. Only a key and the parts of a link or a published file are input from it.
   if (request.method === "POST" && pathname === "/desktop/add-models") return addModels(backend);
   if (request.method === "POST" && pathname === "/desktop/add-folder") return chooseFolder(backend, "Choose a folder to scan", "Scan", "POST", "/api/local/folders");
@@ -254,7 +456,7 @@ async function relay(request: Request): Promise<Response> {
   if (request.method === "POST" && pathname === "/desktop/model-folder") return chooseFolder(backend, "Choose where checkpoints are saved", "Save here", "PUT", "/api/local/model-folder");
   if (request.method === "POST" && pathname === "/desktop/import-model") return importModel(backend, request);
   if (request.method === "POST" && pathname === "/desktop/open-images") {
-    const problem = await shell.openPath(path.join(profile.data, "images"));
+    const problem = await shell.openPath(MAC ? path.join(storage(), "Images") : path.join(profile.data, "images"));
     return new Response(null, { status: problem ? 500 : 204 });
   }
   if (request.method === "POST" && pathname === "/desktop/open-training") return openTraining(backend, request);
@@ -271,7 +473,7 @@ async function relay(request: Request): Promise<Response> {
     return new Response(null, { status: 204 });
   }
   try {
-    const answer = await fetch(`http://127.0.0.1:${backend.port}${pathname}${search}`, {
+    const answer = await fetch(`http://127.0.0.1:${from.port}${pathname}${search}`, {
       method: request.method,
       headers,
       body: request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer(),
@@ -422,7 +624,7 @@ function secureSession() {
     const name = path.basename(item.getFilename());
     item.setSaveDialogOptions({
       title: "Save image",
-      defaultPath: path.join(app.getPath("downloads"), name),
+      defaultPath: path.join(MAC ? path.join(storage(), "Downloads") : app.getPath("downloads"), name),
       filters: [{ name: "Image", extensions: [path.extname(name).slice(1) || "png"] }],
     });
     item.once("done", (_event, state) => {
@@ -449,22 +651,35 @@ function secureSession() {
 function buildMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
+      ...(MAC ? [{ role: "appMenu" as const }] : []),
       {
         label: "&File",
         submenu: [
+          ...(MAC ? [{ label: "Bring Over From Ubuntu…", click: () => void migrateFromMenu() }] : []),
           { label: "Import Web Library…", click: () => void importFromMenu() },
           { label: "Set Up MuAPI Cloud…", click: () => void setUpLive() },
           { type: "separator" },
-          { label: "Open Library Folder", click: () => void openPath(profile.data) },
-          { type: "separator" },
-          { role: "quit" },
+          { label: "Open Library Folder", click: () => void openPath(MAC ? storage() : profile.data) },
+          ...(MAC
+            ? [
+                { label: "Choose Storage Folder…", click: () => void chooseStorage().catch((error: unknown) => tell("error", "The storage folder wasn't changed.", messageOf(error))) },
+                { label: "Back Up Library", click: () => void backUpNow() },
+                { label: "Open in Browser", enabled: web !== null, click: () => void openInBrowser(`${webAddress()}/`).catch(() => tell("error", "Your browser couldn't be opened.", webAddress() ?? "")) },
+                { type: "separator" as const },
+                { role: "close" as const },
+              ]
+            : [{ type: "separator" as const }, { role: "quit" as const }]),
         ],
       },
+      ...(MAC
+        ? [{ label: "Generation", submenu: (Object.keys(MODES) as Mode[]).map((mode) => ({ label: MODES[mode], type: "radio" as const, checked: remote?.mode === mode, enabled: mode !== "remote" || remote!.ready, click: () => void modeFromMenu(mode) })) }]
+        : []),
       { role: "editMenu" },
       {
         label: "&View",
         submenu: [{ role: "reload" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }],
       },
+      ...(MAC ? [{ role: "windowMenu" as const }] : []),
       {
         label: "&Help",
         submenu: [

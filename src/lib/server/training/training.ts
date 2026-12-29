@@ -114,6 +114,7 @@ export class Training {
       engine: this.engine.view(),
       base: { path: base, ready: existsSync(base) },
       gpu: this.gpu,
+      mac: process.platform === "darwin",
       creator: this.creator,
       found: this.found.map((model) => {
         const { sources, ...rest } = model;
@@ -737,7 +738,7 @@ export class Training {
     if (this.engine.off) return this.wait(job, this.engine.off);
     if (this.options.local?.engine.working) return this.wait(job, "Waiting for local images to finish.");
     const gpu = await (this.options.gpu ?? readTrainerGpu)();
-    if (!gpu) return this.fail(job, "No NVIDIA card was found. Training never moves to the processor.");
+    if (!gpu) return this.fail(job, process.platform === "darwin" ? "Training needs an NVIDIA card. Train on your remote computer, in Remote Mode." : "No NVIDIA card was found. Training never moves to the processor.");
     if (gpu.totalMb - gpu.usedMb < NEEDED_MB) return this.wait(job, `Waiting for ${Math.round(NEEDED_MB / 1000)} GB of free graphics memory. Another program is using ${Math.round(gpu.usedMb / 1000)} GB.`);
     if (freeAt(this.options.folder) < NEEDED_BYTES) return this.fail(job, "There is less than 5 GB free on the training drive.");
     try {

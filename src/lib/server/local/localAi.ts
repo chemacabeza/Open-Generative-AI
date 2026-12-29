@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { accessSync, constants, createReadStream, existsSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, totalmem } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { sizesFor } from "../../models";
@@ -19,6 +19,7 @@ import { inspectAdapter, isAdapter } from "./adapter";
 import { inspectFile, ModelError, readHeader } from "./checkpoint";
 import { isDisconnected, isLoraFolder, nearest, onRoot, realFolder } from "./drives";
 import { readGpu } from "./gpu";
+import { outOfMemory } from "./mac";
 import { LocalEngine, LORA_TAG, LORA_TAG_PROBLEM } from "./engine";
 import { FileHashes } from "./hashes";
 import { LoraPreferences } from "./loraPrefs";
@@ -46,6 +47,8 @@ interface Options {
   worker?: SdxlWorker;
   free?: (folder: string) => number;
   retryMs?: readonly number[];
+  /** Everything is in one storage folder, as on a Mac, so new LoRAs go to its folder for them. */
+  oneStorage?: boolean;
 }
 
 type HubIdentity = Pick<Wanted, "repo" | "revision" | "file" | "size" | "sha256">;
@@ -91,18 +94,20 @@ export class LocalAi {
   constructor(
     dataDir: string,
     engineFolder: string,
-    { token = null, hub, civitaiKey = null, civitai, home = homedir(), loraFolder = null, modelFolder = path.join(dataDir, "models"), worker = new SdxlWorker(null), uploads, creator = () => null, free, retryMs }: Options = {},
+    { token = null, hub, civitaiKey = null, civitai, home = homedir(), loraFolder = null, modelFolder = path.join(dataDir, "models"), worker = new SdxlWorker(null), uploads, creator = () => null, free, retryMs, oneStorage = false }: Options = {},
   ) {
     this.home = home;
     this.creatorHere = creator;
     this.loraFolder = loraFolder;
     this.modelFolder = modelFolder;
     this.worker = worker;
-    this.registry = new ModelRegistry(path.join(dataDir, "models"));
+    this.registry = new ModelRegistry(path.join(dataDir, "models"), (oneStorage && loraFolder) || undefined);
     this.hashes = new FileHashes(this.registry.folder);
     this.loras = new LoraLibrary(this.registry.folder, this.hashes);
     this.engine = new LocalEngine(engineFolder, this.registry, this.hashes, this.loras, uploads);
     this.engine.memory = async (device) => {
+      // A Mac shares its memory, so a full one is normal. Pictures only wait when macOS says that none is left.
+      if (this.engine.mac) return (await outOfMemory()) ? { free: 0, total: totalmem() } : null;
       const gpu = await readGpu();
       return gpu?.name === device ? { free: (gpu.totalMb - gpu.usedMb) * 1024 ** 2, total: gpu.totalMb * 1024 ** 2 } : null;
     };
@@ -156,6 +161,8 @@ export class LocalAi {
       hubToken: this.hub.hasToken,
       devices: await this.engine.listDevices(),
       device: this.registry.device,
+      demo: this.engine.off !== null,
+      memoryProfile: this.engine.mac?.label ?? null,
       automatic: (await this.engine.automaticDevice()).name,
     };
   }

@@ -3,8 +3,8 @@ import type { ViewProps } from "./ModelLibrary";
 import { fileSize, PathForm } from "./shared";
 
 const KINDS = {
-  model: { name: "checkpoints", state: "modelFolder", route: "model-folder", hint: "/media/drive/Models" },
-  lora: { name: "LoRAs", state: "downloadFolder", route: "download-folder", hint: "/media/drive/LoRAs" },
+  model: { name: "checkpoints", state: "modelFolder", route: "model-folder", hint: "/full/path/to/Models" },
+  lora: { name: "LoRAs", state: "downloadFolder", route: "download-folder", hint: "/full/path/to/LoRAs" },
 } as const;
 
 /** Where new files go. Partial files stay on the same drive. */

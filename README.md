@@ -8,7 +8,7 @@ Three ways to make an image, always chosen by you and never swapped for one anot
 - **MuAPI Cloud** sends your prompt to MuAPI and uses your MuAPI credits.
 - **Demo** draws simple artwork with a small program. It is free and is not AI.
 
-The studio runs as an [Ubuntu desktop app](#ubuntu-desktop-app), or as a [web version](#web-version) that you start from a terminal. Each has its own library.
+The studio runs as an [Ubuntu desktop app](#ubuntu-desktop-app), a [Mac app](README-macOS.md) for Apple silicon, or a [web version](#web-version) that you start from a terminal. Each has its own library.
 
 ## Sections
 

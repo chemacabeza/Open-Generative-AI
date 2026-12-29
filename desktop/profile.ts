@@ -13,8 +13,13 @@ export interface Profile {
   logFile: string;
 }
 
-/** Per-user folders from the XDG Base Directory rules, which say to ignore relative paths. */
-export function resolveProfile(env: NodeJS.ProcessEnv, home: string): Profile {
+/** Per-user folders: the ones Apple names, or those of the XDG Base Directory rules, which say to ignore relative paths. */
+export function resolveProfile(env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platform = process.platform): Profile {
+  if (platform === "darwin") {
+    const library = path.join(home, "Library");
+    const config = path.join(library, "Application Support", "Azulejo Studio");
+    return { data: path.join(config, "Library"), config, state: path.join(config, "State"), cache: path.join(library, "Caches", "Azulejo Studio"), settingsFile: path.join(config, "config.env"), logFile: path.join(library, "Logs", "Azulejo Studio", "studio.log") };
+  }
   const base = (name: string, fallback: string) => {
     const value = env[name];
     return path.join(value && path.isAbsolute(value) ? value : path.join(home, fallback), APP);
@@ -53,7 +58,7 @@ function completeSettings(file: string) {
 }
 
 export function prepareProfile(profile: Profile) {
-  for (const dir of [profile.data, profile.config, profile.state, profile.cache]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const dir of [profile.data, profile.config, profile.state, profile.cache, path.dirname(profile.logFile)]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!existsSync(profile.settingsFile)) writeFileSync(profile.settingsFile, "", { mode: 0o600, flag: "wx" });
   // It can hold an API key, so take back access from anyone else.
   if (statSync(profile.settingsFile).mode & 0o077) chmodSync(profile.settingsFile, 0o600);
@@ -65,7 +70,7 @@ export function prepareProfile(profile: Profile) {
 }
 
 /** Changes one setting and leaves every other line as it is. */
-export function writeSetting(profile: Profile, name: keyof typeof SECTIONS, value: string) {
+export function writeSetting(profile: Profile, name: keyof typeof SECTIONS | "AZULEJO_STORAGE", value: string) {
   const text = readFileSync(profile.settingsFile, "utf8");
   const line = new RegExp(`^([ \\t]*(?:export[ \\t]+)?${name}[ \\t]*=).*$`, "gm");
   const next = line.test(text) ? text.replace(line, (_all, start: string) => start + value) : `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${name}=${value}\n`;
@@ -79,8 +84,10 @@ export function writePrivate(file: string, content: string | Buffer) {
   renameSync(`${target}.tmp`, target);
 }
 
-const SETTINGS = ["MUAPI_API_KEY", "MUAPI_BASE_URL", "HF_TOKEN", "AZULEJO_HUB_URL", "CIVITAI_API_KEY", "AZULEJO_CIVITAI_URL", "AZULEJO_LORA_FOLDER", "AZULEJO_PHOTOS_FOLDER", "AZULEJO_MODEL_FOLDER", "AZULEJO_TRAINING_FOLDER", "AZULEJO_VISION", "AZULEJO_VISION_MODEL", "AZULEJO_DEMO_DELAY_MS"] as const;
-export type Settings = Partial<Record<(typeof SETTINGS)[number], string>>;
+const SETTINGS = ["MUAPI_API_KEY", "MUAPI_BASE_URL", "HF_TOKEN", "AZULEJO_HUB_URL", "CIVITAI_API_KEY", "AZULEJO_CIVITAI_URL", "AZULEJO_LORA_FOLDER", "AZULEJO_PHOTOS_FOLDER", "AZULEJO_MODEL_FOLDER", "AZULEJO_TRAINING_FOLDER", "AZULEJO_VISION", "AZULEJO_VISION_MODEL", "AZULEJO_DEMO_DELAY_MS", "AZULEJO_STORAGE", "AZULEJO_MEMORY_PROFILE", "AZULEJO_WEB_PORT"] as const;
+/** Set by the app itself, never read from the file. */
+type Own = "AZULEJO_EXECUTION" | "AZULEJO_IMAGES_FOLDER";
+export type Settings = Partial<Record<(typeof SETTINGS)[number] | Own, string>>;
 
 /** Reads NAME=value lines. Unknown names are ignored, so this file can't change how the server runs. */
 export function parseSettings(text: string): Settings {

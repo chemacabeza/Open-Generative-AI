@@ -15,3 +15,4 @@ next-env.d.ts
 /release/
 /desktop/.cache/
 __pycache__/
+/prebuilt/

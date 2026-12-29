@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { spawnBound } from "../platform";
 import { TrainingError } from "./store";
 
 /** Must match VERSION in training/setup.sh. */
@@ -60,7 +61,7 @@ export class TrainerEngine {
   install() {
     if (this.installing || this.ready) return;
     this.problem = null;
-    const child = spawn("/bin/bash", [path.join(this.scripts, "setup.sh"), this.training], { env: this.environment(false), stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("/bin/bash", [path.join(this.scripts, process.platform === "darwin" ? "setup-macos.sh" : "setup.sh"), this.training], { env: this.environment(false), stdio: ["ignore", "pipe", "pipe"] });
     const job = { child, last: "Starting." };
     this.installing = job;
     let failure = "";
@@ -115,7 +116,8 @@ export class TrainerEngine {
   /** A trainer writes to a log file, and gets a signal if this process dies. */
   train(script: string, args: string[], log: string): ChildProcess {
     mkdirSync(path.dirname(log), { recursive: true });
-    const child = spawn("/usr/bin/setpriv", ["--pdeathsig", "TERM", "--", ...this.command("-u", path.join(this.scripts, "run.py"), path.join(this.folder, "sd-scripts", script), ...args)], {
+    const [program, ...rest] = this.command("-u", path.join(this.scripts, "run.py"), path.join(this.folder, "sd-scripts", script), ...args);
+    const child = spawnBound("TERM", program, rest, {
       cwd: path.join(this.folder, "sd-scripts"),
       env: this.environment(true),
       stdio: ["ignore", "pipe", "pipe"],

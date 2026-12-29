@@ -52,6 +52,8 @@ export class SdxlWorker {
     /** The app's own resources folder. It never comes from the page or the settings. */
     resources: string | null,
     private readonly module: Bridge = production,
+    /** The worker needs Linux. Elsewhere the ordinary download fetches this file too, with the same checksum. */
+    private readonly here = process.platform === "linux",
   ) {
     const { SDXL, createSdxlBridge } = module;
     this.part = `.${SDXL.file}.${SDXL.sha256.slice(0, 12)}.part`;
@@ -60,11 +62,11 @@ export class SdxlWorker {
 
   /** The published name, whatever its content is now. */
   isNamed(repo: string, file: string) {
-    return repo === this.module.SDXL.repository && file === this.module.SDXL.file;
+    return this.here && repo === this.module.SDXL.repository && file === this.module.SDXL.file;
   }
 
   supports(file: File) {
-    return this.module.supports(modelOf(file));
+    return this.here && this.module.supports(modelOf(file));
   }
 
   /** What is saved already, and what it still needs. Transfers and writes nothing. */

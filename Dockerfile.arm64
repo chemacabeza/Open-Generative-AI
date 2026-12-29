@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+# The web version for Docker on a Mac with Apple silicon, or another ARM64 computer. Docker can't reach Metal, so
+# the engine here only uses the processor. The Mac app is much faster. ./run.sh docker starts this on a Mac.
+FROM debian:bookworm AS engine
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake g++ git ninja-build && rm -rf /var/lib/apt/lists/*
+WORKDIR /engine
+COPY desktop/engine.json .
+# Git names a commit by its content, so exactly the pinned source can arrive.
+RUN set -eu; value() { sed -n "s/^ *\"$1\": \"\([^\"]*\)\".*/\1/p" engine.json | head -n 1; }; \
+    git init -q source && git -C source fetch -q --depth 1 "$(value repository).git" "$(value commit)" && git -C source checkout -q FETCH_HEAD; \
+    git init -q source/ggml && git -C source/ggml fetch -q --depth 1 https://github.com/leejet/ggml.git "$(value ggml)" && git -C source/ggml checkout -q FETCH_HEAD; \
+    cmake -G Ninja -S source -B build -DCMAKE_BUILD_TYPE=Release -DSD_BUILD_SHARED_LIBS=OFF -DSD_WEBP=OFF -DSD_WEBM=OFF -DSD_OPENSSL=OFF -DGGML_NATIVE=OFF; \
+    cmake --build build --target sd-cli -j 4; \
+    mkdir out && cp build/bin/sd-cli out/ && cp source/LICENSE out/stable-diffusion.cpp.txt && cp source/ggml/LICENSE out/ggml.txt
+
+FROM node:22-bookworm AS build
+WORKDIR /azulejo-build
+ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1 NEXT_TELEMETRY_DISABLED=1 AZULEJO_ENGINE_BUILD=/engine
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY . .
+COPY --from=engine /engine/out /engine
+RUN node scripts/desktop-build.mjs
+
+FROM node:22-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 python3 util-linux && rm -rf /var/lib/apt/lists/*
+COPY --from=build /azulejo-build/desktop/.stage/server /app/server
+COPY --from=build /azulejo-build/desktop/.stage/engine /app/engine
+COPY --from=build /azulejo-build/desktop/.stage/azulejo /app/azulejo
+COPY --from=build /azulejo-build/desktop/.stage/training /app/training
+COPY --from=build /azulejo-build/desktop/.stage/THIRD_PARTY_NOTICES.txt /app/
+COPY --chmod=755 docker/ /app/docker/
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=4311 AZULEJO_TRAINING_SCRIPTS=/app/training AZULEJO_STORAGE=/storage \
+    AZULEJO_MODEL_FOLDER=/storage/Models AZULEJO_LORA_FOLDER=/storage/LoRAs AZULEJO_TRAINING_FOLDER=/storage/Training AZULEJO_DATA_DIR=/data AZULEJO_ENGINE_DIR=/app/engine AZULEJO_RESOURCES_DIR=/app HOME=/cache/home XDG_CACHE_HOME=/cache
+USER node
+WORKDIR /app/server
+EXPOSE 4311
+ENTRYPOINT ["/app/docker/entrypoint.sh"]

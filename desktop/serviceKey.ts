@@ -78,7 +78,8 @@ export class ServiceKey {
 /** Null without a real keyring: Chromium's "basic_text" only hides it behind a fixed password. */
 async function seal(key: string) {
   try {
-    if (["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend()) || !(await safeStorage.isAsyncEncryptionAvailable())) return null;
+    // macOS always has its Keychain, and doesn't know this question.
+    if ((process.platform === "linux" && ["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend())) || !(await safeStorage.isAsyncEncryptionAvailable())) return null;
     const sealed = await safeStorage.encryptStringAsync(key);
     return (await safeStorage.decryptStringAsync(sealed)).result === key ? sealed : null;
   } catch {

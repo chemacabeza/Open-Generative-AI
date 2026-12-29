@@ -26,5 +26,8 @@ export function hasLaunchSecret(headers: Headers, secret: string | undefined): b
   return timingSafeEqual(digest(headers.get(LAUNCH_HEADER) ?? ""), digest(secret));
 }
 
+/** Set by the app's address for browsers, where its own windows can't be opened. */
+export const BROWSER_HEADER = "x-azulejo-browser";
+
 /** Set by the desktop shell on paths from its file picker. It strips this from the page's own requests. */
 export const PICKED_HEADER = "x-azulejo-picked";

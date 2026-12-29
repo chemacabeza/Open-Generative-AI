@@ -7,6 +7,8 @@
  *   training/ the installer and tools of the LoRA trainer
  *   icons/   the app icon in every size Ubuntu asks for
  * With --deb, it then writes the installer to release/.
+ * With --mac, it makes "Azulejo Studio.app" for Apple silicon there. build-macos.sh does the rest.
+ * AZULEJO_ENGINE_BUILD names a folder with an engine that was built from the pinned source.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -24,7 +26,12 @@ const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const engine = JSON.parse(readFileSync(path.join(root, "desktop/engine.json"), "utf8"));
 const version = (name) => JSON.parse(readFileSync(path.join(root, "node_modules", name, "package.json"), "utf8")).version;
 
-if (process.platform !== "linux" || !engine[process.arch]) throw new Error("The desktop build needs 64-bit Intel or AMD Linux.");
+const forMac = process.argv.includes("--mac");
+const ownEngine = process.env.AZULEJO_ENGINE_BUILD;
+const platform = forMac ? "darwin-arm64" : `linux-${process.arch}`;
+const official = engine[forMac ? platform : process.arch];
+if (forMac ? process.platform !== "linux" && platform !== `${process.platform}-${process.arch}` : process.platform !== "linux") throw new Error(forMac ? "The Mac app is built on a Mac with Apple silicon." : "This build needs Linux. On a Mac, use ./build-macos.sh.");
+if (!official && !ownEngine) throw new Error("There is no published engine for this kind of computer. Build it from the pinned source and set AZULEJO_ENGINE_BUILD.");
 
 // 1. The production server. Empty values also hide any real key in .env.local.
 process.umask(0o022);
@@ -44,11 +51,12 @@ cpSync(path.join(standalone, "node_modules"), path.join(server, "node_modules"),
 cpSync(path.join(root, dist, "static"), path.join(server, dist, "static"), { recursive: true });
 cpSync(path.join(root, "public"), path.join(server, "public"), { recursive: true });
 // Makes pictures smaller before the vision model reads them. Only this machine's build of it is needed.
-for (const name of ["sharp", "@img/colour", `@img/sharp-linux-${process.arch}`, `@img/sharp-libvips-linux-${process.arch}`, "detect-libc", "semver"]) {
+for (const name of ["sharp", "@img/colour", `@img/sharp-${platform}`, `@img/sharp-libvips-${platform}`, "detect-libc", "semver"]) {
   const from = path.join(root, "node_modules", name);
+  if (!existsSync(from) && name.endsWith(platform)) throw new Error(`${name} is missing. Run npm ci on the computer that builds.`);
   if (existsSync(from)) cpSync(from, path.join(server, "node_modules", name), { recursive: true, dereference: true });
 }
-for (const name of readdirSync(path.join(server, "node_modules/@img"))) if (!["colour", `sharp-linux-${process.arch}`, `sharp-libvips-linux-${process.arch}`].includes(name)) rmSync(path.join(server, "node_modules/@img", name), { recursive: true });
+for (const name of readdirSync(path.join(server, "node_modules/@img"))) if (!["colour", `sharp-${platform}`, `sharp-libvips-${platform}`].includes(name)) rmSync(path.join(server, "node_modules/@img", name), { recursive: true });
 
 // Next.js only warns when it can't copy something, for example because another build runs. A page would then fail in the app.
 const built = path.join(server, dist, "server");
@@ -60,7 +68,7 @@ for (const file of readdirSync(built, { recursive: true }).filter((name) => name
 
 // SQLite's library is a Node-API build, so the same file works in Node.js and Electron. Keep this machine's only.
 const prebuilds = path.join(server, "node_modules/better-sqlite3/prebuilds");
-const native = `linux-${process.arch}.node`;
+const native = `${platform}.node`;
 cpSync(path.join(root, "node_modules/better-sqlite3/prebuilds"), prebuilds, { recursive: true });
 for (const file of readdirSync(prebuilds)) if (file !== native) rmSync(path.join(prebuilds, file));
 if (!existsSync(path.join(prebuilds, native))) throw new Error(`better-sqlite3 has no ${native}.`);
@@ -80,7 +88,7 @@ writeFileSync(
   path.join(stage, "app/package.json"),
   JSON.stringify({
     name: pkg.name,
-    productName: pkg.name,
+    productName: forMac ? "Azulejo Studio" : pkg.name,
     version: pkg.version,
     description: "Make, save and reopen images on your own computer.",
     homepage: "https://localhost/azulejo-studio",
@@ -96,24 +104,31 @@ for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
   await sharp(path.join(root, "desktop/icon.svg"), { density: (72 * size) / 32 }).resize(size, size).png().toFile(path.join(stage, `icons/${size}x${size}.png`));
 }
 cpSync(path.join(stage, "icons/256x256.png"), path.join(server, "icon.png"));
+if (forMac) writeFileSync(path.join(stage, "icon.icns"), await macIcon());
 
-// 4. The local AI engine: the official build, checked against its pinned checksum.
-const cache = path.join(root, "desktop/.cache");
-const archive = path.join(cache, `${engine.release}-${process.arch}.zip`);
-const { url, sha256 } = engine[process.arch];
-const digest = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
-mkdirSync(cache, { recursive: true });
-if (!existsSync(archive) || digest(archive) !== sha256) {
-  console.log(`Downloading ${url}`);
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`The engine download failed with error ${response.status}.`);
-  writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
-  if (digest(archive) !== sha256) throw new Error("The engine doesn't match the checksum in desktop/engine.json.");
-}
+// 4. The local AI engine: built from the pinned source, or the official build, checked against its pinned checksum.
 const engineDir = path.join(stage, "engine");
-// Every library is in the archive under several names. These are the ones that get loaded.
-execFileSync("unzip", ["-q", archive, "sd-cli", "libstable-diffusion.so", "libggml.so.1", "libggml-base.so.1", "libggml-cpu-*.so", "libggml-vulkan.so", "libweb*.so*", "libsharpyuv.so.0", "*.txt", "-d", engineDir]);
-for (const file of ["libwebp.so", "libwebp.so.7.2.0", "libwebpmux.so", "libwebpmux.so.3.1.2", "libwebpdemux.so", "libwebpdemux.so.2.0.17"]) rmSync(path.join(engineDir, file));
+if (ownEngine) cpSync(ownEngine, engineDir, { recursive: true, dereference: true });
+else await fetchEngine();
+
+async function fetchEngine() {
+  const cache = path.join(root, "desktop/.cache");
+  const archive = path.join(cache, `${engine.release}-${forMac ? platform : process.arch}.zip`);
+  const { url, sha256 } = official;
+  const digest = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+  mkdirSync(cache, { recursive: true });
+  if (!existsSync(archive) || digest(archive) !== sha256) {
+    console.log(`Downloading ${url}`);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`The engine download failed with error ${response.status}.`);
+    writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
+    if (digest(archive) !== sha256) throw new Error("The engine doesn't match the checksum in desktop/engine.json.");
+  }
+  if (forMac) return void execFileSync("unzip", ["-q", archive, "sd-cli", "libstable-diffusion.dylib", "*.txt", "-d", engineDir]);
+  // Every library is in the archive under several names. These are the ones that get loaded.
+  execFileSync("unzip", ["-q", archive, "sd-cli", "libstable-diffusion.so", "libggml.so.1", "libggml-base.so.1", "libggml-cpu-*.so", "libggml-vulkan.so", "libweb*.so*", "libsharpyuv.so.0", "*.txt", "-d", engineDir]);
+  for (const file of ["libwebp.so", "libwebp.so.7.2.0", "libwebpmux.so", "libwebpmux.so.3.1.2", "libwebpdemux.so", "libwebpdemux.so.2.0.17"]) rmSync(path.join(engineDir, file));
+}
 
 // The Python worker stays a real file, because the system's Python runs it.
 mkdirSync(path.join(stage, "azulejo"));
@@ -163,6 +178,82 @@ for (const entry of readdirSync(stage, { recursive: true, withFileTypes: true })
   writeFileSync(file, bytes.toString("utf8").replaceAll(root, "/azulejo-studio"));
 }
 
+/** Apple's container for icons is a list of PNG pictures. The tile keeps the margin that Mac icons have. */
+async function macIcon() {
+  const kinds = { ic11: 32, ic12: 64, ic07: 128, ic13: 256, ic08: 256, ic14: 512, ic09: 512, ic10: 1024 };
+  const parts = [];
+  for (const [kind, size] of Object.entries(kinds)) {
+    const tile = Math.round(size * 0.8047);
+    const margin = Math.floor((size - tile) / 2);
+    const picture = await sharp(path.join(root, "desktop/icon.svg"), { density: (72 * size) / 32 }).resize(tile, tile).png().toBuffer();
+    const png = await sharp({ create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: picture, left: margin, top: margin }]).png().toBuffer();
+    const head = Buffer.alloc(8);
+    head.write(kind, "latin1");
+    head.writeUInt32BE(png.length + 8, 4);
+    parts.push(head, png);
+  }
+  const head = Buffer.alloc(8);
+  head.write("icns", "latin1");
+  head.writeUInt32BE(parts.reduce((sum, { length }) => sum + length, 8), 4);
+  return Buffer.concat([head, ...parts]);
+}
+
+const resources = [
+  { from: "desktop/.stage/server", to: "server", filter: ["**/*"] },
+  { from: "desktop/.stage/engine", to: "engine", filter: ["**/*"] },
+  // Only Linux can run it. A Mac downloads that model like every other.
+  ...(forMac ? [] : [{ from: "desktop/.stage/azulejo", to: "azulejo", filter: ["Download-SDXL-Local.py"] }]),
+  { from: "desktop/.stage/training", to: "training", filter: ["*.py", forMac ? "setup-macos.sh" : "setup.sh"] },
+  { from: "desktop/.stage/THIRD_PARTY_NOTICES.txt", to: "THIRD_PARTY_NOTICES.txt" },
+  { from: "desktop/.stage/server/node_modules", to: "server/node_modules", filter: ["**/*"] },
+];
+const fuses = {
+  runAsNode: false,
+  enableNodeOptionsEnvironmentVariable: false,
+  enableNodeCliInspectArguments: false,
+  onlyLoadAppFromAsar: true,
+  enableEmbeddedAsarIntegrityValidation: false, // not supported on Linux
+  enableCookieEncryption: false,
+};
+
+if (forMac) {
+  const uses = "Azulejo Studio only opens files and folders there that you choose.";
+  await pack({
+    projectDir: root,
+    publish: "never",
+    targets: Platform.MAC.createTarget("dir", Arch.arm64),
+    config: {
+      appId: "studio.azulejo.desktop",
+      productName: "Azulejo Studio",
+      electronVersion: version("electron"),
+      directories: { app: "desktop/.stage/app", output: "release", buildResources: "desktop/.stage" },
+      files: ["**/*"],
+      asar: true,
+      beforeBuild: async () => false,
+      extraResources: resources,
+      electronLanguages: ["en"],
+      electronFuses: fuses,
+      mac: {
+        icon: "icon.icns",
+        category: "public.app-category.graphics-design",
+        identity: null, // build-macos.sh signs it afterwards
+        hardenedRuntime: false,
+        gatekeeperAssess: false,
+        notarize: false,
+        minimumSystemVersion: ownEngine ? process.env.AZULEJO_MACOS_MINIMUM || "13.0" : official.macos,
+        extendInfo: {
+          NSLocalNetworkUsageDescription: "Only used when you set up Remote Mode, to reach your own Ubuntu computer.",
+          NSRemovableVolumesUsageDescription: "Your models and pictures can be kept on an external drive.",
+          NSDownloadsFolderUsageDescription: uses,
+          NSDocumentsFolderUsageDescription: uses,
+          NSDesktopFolderUsageDescription: uses,
+        },
+      },
+    },
+  });
+  console.log(path.join(root, "release/mac-arm64/Azulejo Studio.app"));
+}
+
 if (process.argv.includes("--deb")) {
   const files = await pack({
     projectDir: root,
@@ -176,23 +267,9 @@ if (process.argv.includes("--deb")) {
       files: ["**/*"],
       asar: true,
       beforeBuild: async () => false, // the app needs no modules besides the ones staged in server/
-      extraResources: [
-        { from: "desktop/.stage/server", to: "server", filter: ["**/*"] },
-        { from: "desktop/.stage/engine", to: "engine", filter: ["**/*"] },
-        { from: "desktop/.stage/azulejo", to: "azulejo", filter: ["Download-SDXL-Local.py"] },
-        { from: "desktop/.stage/training", to: "training", filter: ["*.py", "setup.sh"] },
-        { from: "desktop/.stage/THIRD_PARTY_NOTICES.txt", to: "THIRD_PARTY_NOTICES.txt" },
-        { from: "desktop/.stage/server/node_modules", to: "server/node_modules", filter: ["**/*"] },
-      ],
+      extraResources: resources,
       electronLanguages: ["en-US"],
-      electronFuses: {
-        runAsNode: false,
-        enableNodeOptionsEnvironmentVariable: false,
-        enableNodeCliInspectArguments: false,
-        onlyLoadAppFromAsar: true,
-        enableEmbeddedAsarIntegrityValidation: false, // not supported on Linux
-        enableCookieEncryption: false,
-      },
+      electronFuses: fuses,
       linux: {
         executableName: pkg.name,
         icon: "icons",
