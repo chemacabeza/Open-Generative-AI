@@ -65,6 +65,9 @@ Save the file, then run `./run.sh restart`.
 | Update after the source changed | `./update.sh` |
 | Save history, pictures and settings | `./backup.sh` |
 | Check everything | `./run.sh doctor`, `./run.sh test` |
+| Go back to a backup | `./run.sh restore`, see [MIGRATION.md](MIGRATION.md#roll-back) |
+
+Pictures wait while less than 6 GB of memory (RAM) is free, so that the computer doesn't freeze. `OGA_MEMORY` in `.env` sets how much the app may use, see [DOCKER.md](DOCKER.md#memory).
 
 ## Remove
 
@@ -137,6 +140,9 @@ Guarda el archivo y ejecuta `./run.sh restart`.
 | Actualizar cuando cambia el código | `./update.sh` |
 | Guardar historial, imágenes y ajustes | `./backup.sh` |
 | Comprobarlo todo | `./run.sh doctor`, `./run.sh test` |
+| Volver a una copia de seguridad | `./run.sh restore`, consulta [MIGRATION.md](MIGRATION.md#roll-back) |
+
+Las imágenes esperan mientras haya menos de 6 GB de memoria (RAM) libres, para que el ordenador no se bloquee. `OGA_MEMORY`, en `.env`, fija cuánta puede usar la aplicación; consulta [DOCKER.md](DOCKER.md#memory).
 
 ## Desinstalar
 

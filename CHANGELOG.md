@@ -12,6 +12,7 @@
 - Built-in Intel graphics are no longer offered next to a dedicated card. They draw the desktop, which could freeze.
 - Experimental and off: the engine can keep a model loaded between pictures (`OGA_KEEP_MODEL`). Its server never gives back all of its memory, so it is limited and replaced when it grows.
 - When the graphics memory runs out or stays nearly full, the picture is made in a slower way that needs 4 GB instead of failing or waiting forever.
+- The characters’ cards in the LoRA Mixer no longer cut off buttons and strengths on narrow columns.
 - On phones: Layers no longer covers its canvas, and the prompts of Vibe Motion, Marketing, Cinema and AI Clipping no longer cover the text. AI Influencer fits the screen.
 
 ## 3.0.0

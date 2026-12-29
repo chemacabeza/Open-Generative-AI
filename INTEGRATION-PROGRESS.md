@@ -1,6 +1,6 @@
 # Integration progress
 
-Branch `integration/unified-generative-ai`, from `abce36e` on `main`. Finished: version 3.0.0. [MERGE-REPORT.md](MERGE-REPORT.md) has the details.
+Branch `integration/unified-generative-ai`, from `abce36e` on `main`. Finished: 3.0.0 ([MERGE-REPORT.md](MERGE-REPORT.md)), and 3.1.0, merged into the local `main` ([MAIN-BRANCH-MERGE-REPORT.md](MAIN-BRANCH-MERGE-REPORT.md)).
 
 | Step | State |
 |---|---|
@@ -21,4 +21,5 @@ Branch `integration/unified-generative-ai`, from `abce36e` on `main`. Finished: 
 - [ ] A real Wan2GP
 - [ ] Building and installing the desktop package
 - [ ] Everything on a real Mac, see [MACOS-PROGRESS.md](MACOS-PROGRESS.md)
-- [ ] Merging into `main` and publishing, which the owner decides
+- [x] Merging into the local `main`
+- [ ] Publishing, which the owner decides

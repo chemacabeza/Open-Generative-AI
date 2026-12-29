@@ -34,6 +34,10 @@ In Docker, use `./run.sh backup`.
 
 ## Roll back
 
+In Docker, `./run.sh restore` lists the backups, and `./run.sh restore NAME` puts one back. The present state is saved first. To return to 3.0.0, see [MAIN-BRANCH-MERGE-REPORT.md](MAIN-BRANCH-MERGE-REPORT.md#going-back): the database is the same in both.
+
+In the desktop app:
+
 Quit the app. Move the newer `azulejo.db`, `azulejo.db-wal` and `azulejo.db-shm` somewhere else, copy the ones from the backup in their place, and start 0.4.x. Things made since the backup are missing from the history, but their files stay in `images`.
 
 ## What was tested

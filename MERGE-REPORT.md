@@ -1,5 +1,7 @@
 # Merge report: one Open Generative AI
 
+This is about version 3.0.0. For 3.1.0 and the merge into `main`, see [MAIN-BRANCH-MERGE-REPORT.md](MAIN-BRANCH-MERGE-REPORT.md).
+
 | | |
 |---|---|
 | Branch | `integration/unified-generative-ai` |
@@ -83,10 +85,10 @@ New tests cover the same subjects in their new form.
 
 ```bash
 ./run.sh stop
-git switch main
+git switch --detach abce36e
 ```
 
-`main` is version 2.1.0, as before. Its submodules are still in `packages/`. The storage folder isn't touched by this. To return, run `git switch integration/unified-generative-ai` and `./run.sh`.
+`abce36e` is version 2.1.0, which `main` was before 3.1.0. Its submodules are still in `packages/`. The storage folder isn't touched by this. To return, run `git switch main` and `./run.sh`.
 
 ## The earlier merge
 

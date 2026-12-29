@@ -337,16 +337,16 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
                       <span className="block text-sm">Character {at + 1}{mix.people.length > 1 && `, ${placeOf(at, mix.people.length)}`}</span>
                     </p>
                   </div>
-                  <div className="grid gap-2.5 p-3">
+                  <div className="grid grid-cols-1 gap-2.5 p-3">
                     <div className="flex flex-wrap gap-1.5">
                       <button type="button" className={small} aria-label={`Replace ${nameOf(each.id)}`} onClick={() => aim(at, "women")}>Replace</button>
                       <button type="button" className={small} aria-label={`Remove ${nameOf(each.id)}`} onClick={() => edit(withoutPerson(mix, each.id))}>Remove</button>
                       <button type="button" className={small} aria-label={`Choose clothing for ${nameOf(each.id)}`} onClick={() => setOpen({ what: "gallery", slot: "clothing", at })}>Clothing…</button>
                     </div>
                     <p className="text-sm leading-snug"><span className="text-soft">Wears </span>{its?.clothing ?? "what suits the scene"}{its?.accessory && `, with ${its.accessory}`}</p>
-                    <label className="flex items-center gap-2 text-sm">
+                    <label className="flex flex-wrap items-center gap-x-2 text-sm">
                       <span className="text-soft">Strength</span>
-                      <input type="range" className="min-w-0 flex-1 accent-cobalt" aria-label={`Strength of ${nameOf(each.id)}`} min={LORA_LIMITS.strength[0]} max={1.5} step={LORA_LIMITS.step} value={its?.strength ?? each.strength ?? 0.7} onChange={({ target }) => person(each.id, { strength: target.valueAsNumber })} />
+                      <input type="range" className="w-16 min-w-0 flex-1 accent-cobalt" aria-label={`Strength of ${nameOf(each.id)}`} min={LORA_LIMITS.strength[0]} max={1.5} step={LORA_LIMITS.step} value={its?.strength ?? each.strength ?? 0.7} onChange={({ target }) => person(each.id, { strength: target.valueAsNumber })} />
                       <output className="tabular-nums">{(its?.strength ?? each.strength ?? 0.7).toFixed(2)}</output>
                       {each.strength === null ? <span className="text-xs text-soft">Automatic</span> : <button type="button" className="text-xs text-cobalt underline underline-offset-4" onClick={() => person(each.id, { strength: null })}>Automatic</button>}
                     </label>

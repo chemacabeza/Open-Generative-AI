@@ -494,3 +494,17 @@ test("what doesn't go together is explained, and one click puts it right", async
   for (const name of ["Clothing", "Photography style", "Background", "Lighting", "Poses"]) await expect(page.getByRole("button", { name: `Automatic ${name}` })).toHaveAttribute("aria-pressed", "false");
   expect(calls()).toHaveLength(0);
 });
+
+test("cuts nothing off in the characters' cards, however wide the page is", async ({ page }) => {
+  await open(page);
+  await select(page, "Alina");
+  await select(page, "Carmen");
+  for (const n of [1, 2]) await seat(page, n).getByText("Hair, expression, pose, accessory, position").click();
+  for (const width of [1920, 1440, 1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const n of [1, 2]) await expect.poll(() => seat(page, n).evaluate((card) => {
+      const edge = card.getBoundingClientRect();
+      return [...card.querySelectorAll("button, input, output, summary, select, p")].filter((each) => each.checkVisibility() && (each.getBoundingClientRect().right > edge.right + 0.5 || each.getBoundingClientRect().left < edge.left - 0.5)).map((each) => each.textContent);
+    }), `Character ${n} at ${width}`).toEqual([]);
+  }
+});

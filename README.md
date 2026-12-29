@@ -16,6 +16,7 @@ That checks the computer, builds the app the first time, starts it and opens <ht
 | [MACOS-SETUP.md](MACOS-SETUP.md) | The Mac app for Apple silicon |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | When something doesn't work |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How it is built |
+| [MAIN-BRANCH-MERGE-REPORT.md](MAIN-BRANCH-MERGE-REPORT.md) | Version 3.1.0 on `main`: what was checked, memory protection, how to go back |
 | [MERGE-REPORT.md](MERGE-REPORT.md), [MIGRATION.md](MIGRATION.md), [CHANGELOG.md](CHANGELOG.md) | Where the parts came from, the database, and what changed |
 
 ## Where things are made
@@ -232,6 +233,10 @@ Deleting an image removes its file and prompt. The request's ID is kept so that 
 - An image counts as completed only after its file is safely on disk.
 
 **Submission unconfirmed** means the connection broke before MuAPI answered, so the image may or may not have been started and charged. MuAPI documents no idempotency key or lookup by our ID for image generation, so the app can't find out and will never resend it. Check your usage history at MuAPI before generating again; the app warns you if you do.
+
+## Branches
+
+`main` is the stable version, and everything needed is in this folder. `integration/unified-generative-ai` is where 3.0.0 and 3.1.0 were made. It is kept for its history.
 
 ## Tests
 
