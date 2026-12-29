@@ -47,6 +47,8 @@ interface Options {
   worker?: SdxlWorker;
   free?: (folder: string) => number;
   retryMs?: readonly number[];
+  /** Everything is in one storage folder, as on a Mac, so new LoRAs go to its folder for them. */
+  oneStorage?: boolean;
 }
 
 type HubIdentity = Pick<Wanted, "repo" | "revision" | "file" | "size" | "sha256">;
@@ -90,14 +92,14 @@ export class LocalAi {
   constructor(
     dataDir: string,
     engineFolder: string,
-    { token = null, hub, civitaiKey = null, civitai, home = homedir(), loraFolder = null, modelFolder = path.join(dataDir, "models"), worker = new SdxlWorker(null), uploads, creator = () => null, free, retryMs }: Options = {},
+    { token = null, hub, civitaiKey = null, civitai, home = homedir(), loraFolder = null, modelFolder = path.join(dataDir, "models"), worker = new SdxlWorker(null), uploads, creator = () => null, free, retryMs, oneStorage = false }: Options = {},
   ) {
     this.home = home;
     this.creatorHere = creator;
     this.loraFolder = loraFolder;
     this.modelFolder = modelFolder;
     this.worker = worker;
-    this.registry = new ModelRegistry(path.join(dataDir, "models"));
+    this.registry = new ModelRegistry(path.join(dataDir, "models"), (oneStorage && loraFolder) || undefined);
     this.hashes = new FileHashes(this.registry.folder);
     this.loras = new LoraLibrary(this.registry.folder, this.hashes);
     this.engine = new LocalEngine(engineFolder, this.registry, this.hashes, this.loras, uploads);

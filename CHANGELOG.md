@@ -2,6 +2,7 @@
 
 ## 0.5.0 (on `integration/open-generative-ai`, not released)
 
+- A native Mac app for Apple silicon with Metal, profiles for 8 and 16 GB, an encrypted Remote Mode for the Ubuntu computer, and a migration tool. See [README-macOS.md](README-macOS.md).
 - One interface with a sidebar: Dashboard, Image Generation, Image Editing, Video Generation, Audio Generation, the Model Library's views, Generation Queue and History. Each section has its own address.
 - 662 MuAPI models from Open Generative AI, each with its own settings: images, editing, video, lip sync, motion control and sound.
 - Local editing: change a picture, repaint a part or extend it, with LoRAs.

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds and installs Azulejo Studio on a Mac with Apple silicon, starts it, and checks that it answers.
-# Usage: ./install-macos.sh [--replace] [--engine-from-source]
+# Prepares and installs Azulejo Studio on a Mac with Apple silicon, starts it, and checks that it answers.
+# Usage: ./install-macos.sh [--replace] [--app-from-source] [--engine-from-source]
 #   --replace   replaces an installed version without asking. Your library, models and settings always stay.
 # It never asks for an administrator's password and changes no security setting.
 set -Eeuo pipefail
@@ -12,13 +12,13 @@ replace=0; build=()
 for argument in "$@"; do
   case "$argument" in
     --replace) replace=1 ;;
-    --engine-from-source) build=(--engine-from-source) ;;
-    *) die "Usage: ./install-macos.sh [--replace] [--engine-from-source]" ;;
+    --app-from-source|--engine-from-source) build+=("$argument") ;;
+    *) die "Usage: ./install-macos.sh [--replace] [--app-from-source] [--engine-from-source]" ;;
   esac
 done
 [[ "$(id -u)" != 0 ]] || die "Start this without sudo. It doesn't need an administrator."
 
-/bin/bash "$ROOT/build-macos.sh" ${build[@]+"${build[@]}"}
+/bin/bash "$ROOT/build-macos.sh" ${build[@]+"${build[@]}"} || exit 1 # it said why
 
 step "Installing"
 if [[ -w /Applications ]]; then place=/Applications; else place="$HOME/Applications"; mkdir -p "$place"; fi
@@ -48,8 +48,10 @@ rm -rf "$new"
 ditto "$mount/$APP_NAME.app" "$new"
 codesign --verify --deep --strict "$new" || die "The copied app isn't complete. The installed version wasn't changed."
 if [[ -e "$target" ]]; then
-  mkdir -p "$HOME/.Trash"
-  mv "$target" "$HOME/.Trash/$APP_NAME $(date +%Y-%m-%d-%H%M%S).app" # it can be put back from the Trash
+  # Only the app, and only the last one. It can be put back from there.
+  before="$HOME/Library/Application Support/$APP_NAME/Previous version"
+  rm -rf "$before"; mkdir -p "$before"
+  mv "$target" "$before/$APP_NAME.app"
 fi
 mv "$new" "$target"
 ok "Installed: $target"

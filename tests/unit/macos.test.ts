@@ -17,6 +17,7 @@ import { DEFAULT_LOCAL_SETTINGS } from "../../src/lib/models";
 import { nameFile, spawnBound, studioFolders } from "../../src/lib/server/platform";
 import { LocalEngine } from "../../src/lib/server/local/engine";
 import { FileHashes } from "../../src/lib/server/local/hashes";
+import { LocalAi } from "../../src/lib/server/local/localAi";
 import { LoraLibrary } from "../../src/lib/server/local/loras";
 import { graphicsBusy, macOptions, macProfile, macSize, usedMemory } from "../../src/lib/server/local/mac";
 import { ModelRegistry } from "../../src/lib/server/local/registry";
@@ -137,6 +138,16 @@ describe("the engine on a Mac", () => {
     await expect(engine.submit("y", input(model))).rejects.toThrow(/too much for this Mac/);
     engine.off = "Demo Mode is on.";
     await expect(engine.submit("z", input(model))).rejects.toThrow("Demo Mode is on.");
+  });
+});
+
+describe("new LoRAs", () => {
+  it("go to the storage folder on a Mac, and nowhere else than before on Ubuntu", async () => {
+    const make = (oneStorage: boolean) => new LocalAi(path.join(root, String(oneStorage)), fakeEngine(path.join(root, "engine")), { home: root, loraFolder: path.join(root, "LoRAs"), oneStorage });
+    const [mac, ubuntu] = [make(true), make(false)];
+    expect((await mac.view()).downloadFolder.path).toBe(path.join(root, "LoRAs"));
+    expect((await ubuntu.view()).downloadFolder.path).toBe(path.join(root, "false/models"));
+    await Promise.all([mac.close(), ubuntu.close()]);
   });
 });
 

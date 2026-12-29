@@ -48,7 +48,11 @@ export class ModelRegistry {
   private readonly file: string;
   private saved: Saved;
 
-  constructor(readonly folder: string) {
+  constructor(
+    readonly folder: string,
+    /** Where LoRAs are saved until the user chooses another folder. */
+    private readonly usual = folder,
+  ) {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     this.file = path.join(folder, "models.json");
     this.saved = read(this.file);
@@ -71,11 +75,11 @@ export class ModelRegistry {
   }
 
   get downloads() {
-    return this.saved.downloads ?? this.folder;
+    return this.saved.downloads ?? this.usual;
   }
 
   set downloads(folder: string) {
-    this.write({ ...this.saved, downloads: folder === this.folder ? null : folder });
+    this.write({ ...this.saved, downloads: folder === this.usual ? null : folder });
   }
 
   get checkpoints() {

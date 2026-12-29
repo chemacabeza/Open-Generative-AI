@@ -59,7 +59,7 @@ function start(): Runtime {
   const uploads = new Uploads(dataDir);
   const apiKey = process.env.MUAPI_API_KEY?.trim();
   const engine = process.env.AZULEJO_ENGINE_DIR;
-  const local: LocalAi | null = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, loraFolder: folders.loras, modelFolder: folders.models, uploads, creator: () => previews.creator, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
+  const local: LocalAi | null = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, oneStorage: Boolean(process.env.AZULEJO_STORAGE), loraFolder: folders.loras, modelFolder: folders.models, uploads, creator: () => previews.creator, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
   if (local && process.env.AZULEJO_EXECUTION === "demo") local.engine.off = DEMO_ONLY;
   const jobs = new JobService({
     db,
