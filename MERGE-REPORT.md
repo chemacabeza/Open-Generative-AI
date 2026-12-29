@@ -14,8 +14,8 @@ This is about version 3.0.0. For 3.1.0 and the merge into `main`, see [MAIN-BRAN
 | Found | Decision |
 |---|---|
 | Open Generative AI 2.1, this repository | Base. Its three submodules (Design Agent, Agents, Workflow builder) are now normal folders in `src/cloud-studios`, with their licences |
-| Azulejo Studio, with Docker and training | Merged with its history (`a8d67e0`). It became the shell of the app |
-| Azulejo Studio for Apple silicon | Merged with its history (`d596d33`) |
+| Azulejo Studio, with Docker and training | Merged with its history (`1127747`). It became the shell of the app |
+| Azulejo Studio for Apple silicon | Merged with its history (`4e2eb96`) |
 | Azulejo Studio M1 ZIP | The packaged form of the branch above. Only compared |
 | Azulejo LoRA Manager, source ZIP and `.deb` | Not copied. A separate Python program whose functions are all in LoRA Manager: scan, search, favorites, mixes, trigger words, previews and checks |
 | Azulejo Studio SDXL Integration ZIP, twice the same | In the app already, as `resources/` and `tests/sdxl/` |

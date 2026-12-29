@@ -4,7 +4,7 @@
 |---|---|
 | Version | 3.1.0 |
 | `main` before | `abce36e` (2.1.0) |
-| `integration/unified-generative-ai` before | `e723db4` (3.0.0) |
+| `integration/unified-generative-ai` before | `207eef0` (3.0.0) |
 | Joined from the original project | `7ab5bc6`, with 11 commits that were new there |
 | History | Complete. Everything was joined with fast-forwards and normal merges |
 
@@ -75,7 +75,7 @@ To 3.0.0, without changing any branch. The database is the same in both:
 
 ```bash
 ./run.sh backup
-git switch --detach e723db4
+git switch --detach 207eef0
 ./run.sh update
 ```
 
