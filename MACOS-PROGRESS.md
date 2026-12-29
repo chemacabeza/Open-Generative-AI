@@ -4,14 +4,14 @@ Branch `macos-apple-silicon`, in its own copy. The Ubuntu studio on port 4311 is
 
 ## Next step
 
-On the MacBook: unpack the ZIP, double-click `Install-Azulejo.command`, then work through "Open: only possible on the MacBook". `CLAUDE-MACBOOK-SETUP.md` has the prompt for Claude Code.
+On the MacBook: unpack the ZIP, double-click `Install-Open-Generative-AI.command`, then work through "Open: only possible on the MacBook". `CLAUDE-MACBOOK-SETUP.md` has the prompt for Claude Code.
 
 ## Done
 
 | Milestone | Result |
 | --- | --- |
 | Engine | The official Metal build of the pinned stable-diffusion.cpp has the right checksum, holds ARM64 code and uses Metal. It needs macOS 26. For macOS 13 to 15 the same commit is built on the Mac. |
-| Platform layer | Folders in `~/Azulejo-Studio`, memory profiles for 8, 16 and 24 GB, unified memory and pressure, programs end with the app without Linux's tools, drives that Windows also reads |
+| Platform layer | Folders in `~/Open-Generative-AI`, memory profiles for 8, 16 and 24 GB, unified memory and pressure, programs end with the app without Linux's tools, drives that Windows also reads |
 | Desktop app | Mac menu, Dock, Keychain, storage folder on another drive, backup, browser address on port 4311 |
 | Modes | Local, Remote (SSH tunnel, own key, confirmed fingerprint), Demo |
 | Installer | Double-click, hardware check, engine choice, signing, DMG, installation, first start |
@@ -48,5 +48,5 @@ On the MacBook: unpack the ZIP, double-click `Install-Azulejo.command`, then wor
 
 ## Files
 
-New: `Install-Azulejo.command`, `install-macos.sh`, `build-macos.sh`, `scripts/macos/`, `scripts/package-mac-zip.py`, `desktop/{remote,storage,web,migrate}.ts`, `src/lib/server/platform.ts`, `src/lib/server/local/mac.ts`, `src/components/Execution.tsx`, `migration/`, `training/setup-macos.sh`, `Dockerfile.arm64`, `compose.arm64.yaml`, `tests/unit/macos.test.ts`, the Mac documents.
+New: `Install-Open-Generative-AI.command`, `install-macos.sh`, `build-macos.sh`, `scripts/macos/`, `scripts/package-mac-zip.py`, `desktop/{remote,storage,web,migrate}.ts`, `src/lib/server/platform.ts`, `src/lib/server/local/mac.ts`, `src/components/Execution.tsx`, `migration/`, `training/setup-macos.sh`, `Dockerfile.arm64`, `compose.arm64.yaml`, `tests/unit/macos.test.ts`, the Mac documents.
 Changed most: `desktop/main.ts`, `desktop/backend.ts`, `desktop/profile.ts`, `desktop/library.ts`, `scripts/desktop-build.mjs`, `src/lib/server/local/engine.ts`, `src/lib/server/runtime.ts`, `run.sh`.

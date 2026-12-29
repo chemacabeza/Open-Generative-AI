@@ -10,7 +10,7 @@ export interface Target {
 const OWN = new Set(["origin", "referer", "host", "connection", LAUNCH_HEADER, PICKED_HEADER, BROWSER_HEADER]);
 
 /**
- * The studio's address for browsers on this computer, such as http://localhost:4311/lora-mixer. Like the web
+ * The studio's address for browsers on this computer, such as http://localhost:4321/lora-mixer. Like the web
  * version it only answers pages on this computer, and it never passes on what only the app's own window may ask.
  */
 export function openWeb(port: number, target: () => Target | null): Promise<Server> {
@@ -35,7 +35,7 @@ function pass(from: IncomingMessage, to: ServerResponse, target: Target | null) 
   for (const name of ["host", "origin"] as const) if (from.headers[name]) given.set(name, from.headers[name]!);
   if (!isLocalRequest(given)) return refuse(403, "This studio only answers pages on this computer.");
   if (!from.url?.startsWith("/") || /^\/+desktop(\/|$)/.test(from.url)) return refuse(404, "That only works in the app's own window.");
-  if (!target) return refuse(503, "Azulejo Studio is still starting, or its remote computer can't be reached.");
+  if (!target) return refuse(503, "Open Generative AI is still starting, or its remote computer can't be reached.");
   const headers = Object.fromEntries(Object.entries(from.headers).filter(([name]) => !OWN.has(name)));
   const onward = request(
     { host: "127.0.0.1", port: target.port, method: from.method, path: from.url, headers: { ...headers, host: `127.0.0.1:${target.port}`, [BROWSER_HEADER]: "1", ...(target.secret && { [LAUNCH_HEADER]: target.secret }) } },

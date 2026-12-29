@@ -13,7 +13,7 @@ import { isModelPage, mayAskShell, openHubLink } from "./links";
 import { prepareProfile, readSettings, resolveProfile, writeSetting } from "./profile";
 import { isKey, ServiceKey, SERVICES, type Service } from "./serviceKey";
 
-const TITLE = "Azulejo Studio";
+const TITLE = "Open Generative AI";
 const ORIGIN = "azulejo://studio";
 const START_TIMEOUT_MS = 30_000;
 const KEY_TIMEOUT_MS = 60_000; // longer than asking a service may take
@@ -24,7 +24,7 @@ const IMPORT_FLAG = "--import-library=";
 const serverDir = app.isPackaged ? path.join(process.resourcesPath, "server") : path.join(app.getAppPath(), "../server");
 /** The Mac's version. A developer can try it on Linux too, but never in an installed app. */
 const MAC = process.platform === "darwin" || (!app.isPackaged && process.env.AZULEJO_TRY_MAC === "1");
-const DEFAULT_WEB_PORT = 4311;
+const DEFAULT_WEB_PORT = 4321;
 const profile = resolveProfile(process.env, homedir(), MAC ? "darwin" : process.platform);
 const keys = { civitai: new ServiceKey(profile, "civitai"), "hugging-face": new ServiceKey(profile, "hugging-face") };
 const services = Object.keys(SERVICES) as Service[];
@@ -45,11 +45,11 @@ let log: number | null = null;
 let web: Server | null = null;
 let webProblem: string | null = null;
 const remote = MAC ? new Remote(path.join(profile.config, "Remote"), () => remoteChanged()) : null;
-const storage = () => readSettings(profile).AZULEJO_STORAGE || path.join(homedir(), "Azulejo-Studio");
+const storage = () => readSettings(profile).AZULEJO_STORAGE || path.join(homedir(), "Open-Generative-AI");
 
 // ---------- Startup ----------
 
-app.setName(MAC ? TITLE : "azulejo-studio");
+app.setName(MAC ? TITLE : "open-generative-ai");
 app.enableSandbox();
 app.commandLine.appendSwitch("disk-cache-dir", profile.cache);
 protocol.registerSchemesAsPrivileged([{ scheme: "azulejo", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -63,12 +63,12 @@ try {
   app.setPath("crashDumps", path.join(profile.state, "crashes"));
   openLog();
 } catch (error) {
-  dialog.showErrorBox(TITLE, `Azulejo Studio can't use its folders in your home directory.\n\n${messageOf(error)}`);
+  dialog.showErrorBox(TITLE, `Open Generative AI can't use its folders in your home directory.\n\n${messageOf(error)}`);
   app.exit(1);
 }
 
 if (!app.requestSingleInstanceLock()) {
-  if (importFrom !== undefined) console.error("Azulejo Studio is open. Quit it first, or use File, then Import Web Library.");
+  if (importFrom !== undefined) console.error("Open Generative AI is open. Quit it first, or use File, then Import Web Library.");
   app.exit(importFrom === undefined ? 0 : 1);
 } else if (importFrom !== undefined) {
   void app.whenReady().then(importFromCommandLine);
@@ -223,9 +223,9 @@ function waitingPage(): Response {
 
 async function chooseStorage(): Promise<boolean> {
   if (!window || !backend) return false;
-  const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: "Choose where Azulejo Studio keeps its files", buttonLabel: "Use Folder", properties: ["openDirectory", "createDirectory"] });
+  const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: "Choose where Open Generative AI keeps its files", buttonLabel: "Use Folder", properties: ["openDirectory", "createDirectory"] });
   if (canceled) return false;
-  const next = path.basename(filePaths[0]) === "Azulejo-Studio" ? filePaths[0] : path.join(filePaths[0], "Azulejo-Studio");
+  const next = path.basename(filePaths[0]) === "Open-Generative-AI" ? filePaths[0] : path.join(filePaths[0], "Open-Generative-AI");
   const before = storage();
   await stopBackend();
   try {
@@ -284,7 +284,7 @@ function fork(): UtilityProcess {
     const value = process.env[name];
     if (value) env[name] = value;
   }
-  const child = utilityProcess.fork(path.join(serverDir, "backend.cjs"), [], { cwd: serverDir, env, stdio: "pipe", serviceName: "Azulejo Studio server" });
+  const child = utilityProcess.fork(path.join(serverDir, "backend.cjs"), [], { cwd: serverDir, env, stdio: "pipe", serviceName: "Open Generative AI server" });
   child.stdout?.on("data", writeLog);
   child.stderr?.on("data", writeLog);
   return child;
@@ -736,7 +736,7 @@ async function setUpLive() {
   await tell(
     "info",
     "Add your MuAPI key",
-    `Your settings file opens next:\n${profile.settingsFile}\n\nPut your key after MUAPI_API_KEY=, save it, then quit and reopen Azulejo Studio. Cloud images use your MuAPI credits.`,
+    `Your settings file opens next:\n${profile.settingsFile}\n\nPut your key after MUAPI_API_KEY=, save it, then quit and reopen Open Generative AI. Cloud images use your MuAPI credits.`,
   );
   await openPath(profile.settingsFile);
 }

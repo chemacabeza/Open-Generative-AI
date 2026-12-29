@@ -13,5 +13,5 @@ export async function GET(request: Request) {
     said = knownStatus(error) !== null ? (error as Error).message : "The sign-in didn't work. Try again.";
   }
   const text = said.replace(/[&<>]/g, (each) => `&#${each.charCodeAt(0)};`);
-  return new Response(`<!doctype html><meta charset="utf-8"><title>Azulejo Studio</title><meta http-equiv="refresh" content="2; url=/#/photos"><body style="font:18px system-ui;margin:4rem"><p>${text}</p><p><a href="/#/photos">Back to Azulejo Studio</a></p>`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+  return new Response(`<!doctype html><meta charset="utf-8"><title>Open Generative AI</title><meta http-equiv="refresh" content="2; url=/#/photos"><body style="font:18px system-ui;margin:4rem"><p>${text}</p><p><a href="/#/photos">Back to Open Generative AI</a></p>`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }

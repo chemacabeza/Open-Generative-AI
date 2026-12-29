@@ -121,7 +121,7 @@ export class Previews {
   private problem(): string | null {
     const { folder } = this.options;
     if (isDisconnected(folder)) return `The drive with ${folder} isn't connected. Nothing is stored anywhere else instead.`;
-    return this.lock.elsewhere() ? "Another Azulejo Studio is importing pictures into this folder. You can look, but not change anything." : null;
+    return this.lock.elsewhere() ? "Another Open Generative AI is importing pictures into this folder. You can look, but not change anything." : null;
   }
 
   private profile(): Profile {
@@ -487,7 +487,7 @@ export class Previews {
     const problem = this.problem();
     if (problem) throw new PreviewError(problem, 409);
     mkdirSync(this.options.folder, { recursive: true });
-    if (!this.lock.take()) throw new PreviewError("Another Azulejo Studio is importing pictures into this folder. Try again when it's done.", 409);
+    if (!this.lock.take()) throw new PreviewError("Another Open Generative AI is importing pictures into this folder. Try again when it's done.", 409);
   }
 
   /** A small change that is over at once. */

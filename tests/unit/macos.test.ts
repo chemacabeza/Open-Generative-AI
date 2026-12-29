@@ -39,20 +39,20 @@ const wait = async (until: () => boolean, ms = 8000) => {
 describe("folders on a Mac", () => {
   const env = { NODE_ENV: "test" } as NodeJS.ProcessEnv;
   it("are in the home folder, and never the Ubuntu ones", () => {
-    expect(studioFolders(env, "darwin", "/Users/me")).toEqual({ models: "/Users/me/Azulejo-Studio/Models", loras: "/Users/me/Azulejo-Studio/LoRAs", photos: "/Users/me/Azulejo-Studio/Google-Photos", training: "/Users/me/Azulejo-Studio/Training" });
+    expect(studioFolders(env, "darwin", "/Users/me")).toEqual({ models: "/Users/me/Open-Generative-AI/Models", loras: "/Users/me/Open-Generative-AI/LoRAs", photos: "/Users/me/Open-Generative-AI/Google-Photos", training: "/Users/me/Open-Generative-AI/Training" });
     expect(studioFolders({ ...env, AZULEJO_STORAGE: "/Volumes/My SSD/A" }, "darwin", "/Users/me").models).toBe("/Volumes/My SSD/A/Models");
     expect(Object.values(resolveProfile(env, "/Users/me", "darwin")).every((each) => each.startsWith("/Users/me/Library/"))).toBe(true);
   });
-  it("stay the same on Ubuntu", () => {
-    expect(studioFolders(env, "linux", "/home/me")).toEqual({ models: "/media/Shared/Azulejo-Studio/Models", loras: "/media/Shared/Azulejo-Studio/LoRAs", photos: "/media/Shared/Azulejo-Studio/Google-Photos", training: "/media/Shared/Azulejo-Studio/LoRA-Training" });
-    expect(resolveProfile(env, "/home/me", "linux").data).toBe("/home/me/.local/share/azulejo-studio");
+  it("are in the home folder on Ubuntu too", () => {
+    expect(studioFolders(env, "linux", "/home/me")).toEqual({ models: "/home/me/Open-Generative-AI/Models", loras: "/home/me/Open-Generative-AI/LoRAs", photos: "/home/me/Open-Generative-AI/Google-Photos", training: "/home/me/Open-Generative-AI/LoRA-Training" });
+    expect(resolveProfile(env, "/home/me", "linux").data).toBe("/home/me/.local/share/open-generative-ai");
   });
 });
 
 describe("storage folder", () => {
   it("is created, and holds the pictures that were in the library", () => {
     const data = path.join(root, "Library");
-    const storage = path.join(root, "Azulejo-Studio");
+    const storage = path.join(root, "Open-Generative-AI");
     mkdirSync(path.join(data, "images"), { recursive: true });
     writeFileSync(path.join(data, "images/a.png"), "picture");
     prepareStorage(storage, data);
@@ -60,7 +60,7 @@ describe("storage folder", () => {
     for (const name of STORAGE_FOLDERS) expect(statSync(path.join(storage, name)).isDirectory()).toBe(true);
     expect(lstatSync(path.join(data, "images")).isSymbolicLink()).toBe(true);
     expect(readFileSync(path.join(storage, "Images/a.png"), "utf8")).toBe("picture");
-    const next = path.join(root, "My SSD/Azulejo-Studio");
+    const next = path.join(root, "My SSD/Open-Generative-AI");
     moveStorage(storage, next, data);
     expect(readFileSync(path.join(data, "images/a.png"), "utf8")).toBe("picture");
     expect(readFileSync(path.join(next, "Images/a.png"), "utf8")).toBe("picture");
@@ -68,8 +68,8 @@ describe("storage folder", () => {
     expect(() => moveStorage(next, path.join(next, "inside"), data)).toThrow(/outside/);
   });
   it("is never replaced when its drive is away", () => {
-    expect(missingDrive("/Volumes/No Such Drive/Azulejo-Studio")).toBe("/Volumes/No Such Drive");
-    expect(() => prepareStorage("/Volumes/No Such Drive/Azulejo-Studio", path.join(root, "Library"))).toThrow(/isn't connected/);
+    expect(missingDrive("/Volumes/No Such Drive/Open-Generative-AI")).toBe("/Volumes/No Such Drive");
+    expect(() => prepareStorage("/Volumes/No Such Drive/Open-Generative-AI", path.join(root, "Library"))).toThrow(/isn't connected/);
   });
 });
 
@@ -225,7 +225,7 @@ describe("the address for browsers", () => {
 
 describe("a remote computer", () => {
   it("is only named in ways that ssh can't take for options", () => {
-    expect(checkAddress({ host: "ubuntu.local", user: "me" })).toEqual({ host: "ubuntu.local", user: "me", port: 22, studio: 4311 });
+    expect(checkAddress({ host: "ubuntu.local", user: "me" })).toEqual({ host: "ubuntu.local", user: "me", port: 22, studio: 4321 });
     for (const bad of [{ host: "-oProxyCommand=x", user: "me" }, { host: "a b", user: "me" }, { host: "a", user: "-x" }, { host: "a", user: "me;ls" }, { host: "a", user: "me", port: 0 }, {}, null]) expect(() => checkAddress(bad)).toThrow();
   });
 
@@ -298,7 +298,7 @@ describe("moving from Ubuntu", () => {
   const tool = path.join(ROOT, "migration/azulejo-migrate.py");
   const export_ = (storage: string, to: string, ...options: string[]) => execFileSync("python3", ["-I", tool, "export", "--storage", storage, "--to", to, ...options], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   function ubuntu() {
-    const storage = path.join(root, "Shared drive/Azulejo-Studio");
+    const storage = path.join(root, "Shared drive/Open-Generative-AI");
     const data = path.join(storage, "Docker/data");
     mkdirSync(path.join(storage, "Models/a"), { recursive: true });
     mkdirSync(path.join(storage, "Docker/downloads"), { recursive: true });
@@ -327,7 +327,7 @@ describe("moving from Ubuntu", () => {
     for (const file of ["manifest.json", "library/azulejo.db"]) expect(readFileSync(path.join(made, file)).includes("Shared drive")).toBe(false);
     expect(existsSync(path.join(made, "files/LoRAs/eva.safetensors"))).toBe(false);
 
-    const mac = path.join(root, "Azulejo-Studio");
+    const mac = path.join(root, "Open-Generative-AI");
     const data = path.join(root, "Library");
     prepareStorage(mac, data);
     writeFileSync(path.join(mac, "Models/same under another name.safetensors"), "a model");

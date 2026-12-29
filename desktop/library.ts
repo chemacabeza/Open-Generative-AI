@@ -94,7 +94,7 @@ function findLibrary(chosen: string) {
   for (const folder of [chosen, path.join(chosen, "data")]) {
     if (existsSync(path.join(folder, DB))) return realpathSync(folder);
   }
-  throw new ImportError("That folder has no Azulejo Studio library. Choose the web project's data folder.");
+  throw new ImportError("That folder has no Open Generative AI library. Choose the web project's data folder.");
 }
 
 function assertEmpty(target: string) {
@@ -136,7 +136,7 @@ function checkCopy(staging: string) {
     if (db.pragma("integrity_check", { simple: true }) !== "ok") throw new ImportError("The library's database is damaged, so nothing was imported.");
     const version = db.pragma("user_version", { simple: true }) as number;
     if (version < 1 || version > SCHEMA_VERSION) {
-      throw new ImportError("The library comes from a different version of Azulejo Studio, so nothing was imported.");
+      throw new ImportError("The library comes from a different version of Open Generative AI, so nothing was imported.");
     }
     if (db.prepare("SELECT 1 FROM jobs WHERE status = 'submitting' LIMIT 1").get()) {
       throw new ImportError("The web version is sending a request right now. Try again when it's done.");

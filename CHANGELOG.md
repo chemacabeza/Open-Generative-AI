@@ -1,8 +1,21 @@
 # Changelog
 
-## 0.5.0 (on `integration/open-generative-ai`, not released)
+## 3.0.0
 
-- A native Mac app for Apple silicon with Metal, profiles for 8 and 16 GB, an encrypted Remote Mode for the Ubuntu computer, and a migration tool. See [README-macOS.md](README-macOS.md).
+One application from Open Generative AI 2.1, Azulejo Studio 0.5, its Mac version, and its helpers for LoRAs and SDXL. [MERGE-REPORT.md](MERGE-REPORT.md) has the details.
+
+- The local studio is now the main page, with Women Studio, LoRA Mixer, image editing, the Model Library, Google Photos, LoRA training, the queue and history.
+- The cloud studios have a group of their own in the sidebar: Layers, Cinema, Marketing, AI Influencer, AI Clipping, Vibe Motion, Design Agent, Agents, Workflows, Explore Apps, MCP and CLI. In English, and most of them in Chinese and Arabic.
+- The MuAPI key moved from the browser to the server.
+- Local video through Wan2GP is part of Video Generation, with the same queue and history.
+- One `docker-compose.yml`, one `./run.sh`, and short scripts to stop, restart, update and back up.
+- Its own containers, port 4321, storage and database, next to an Azulejo Studio whose models and LoRAs it can read. `./run.sh adopt` copies albums, people, favorites and combinations.
+- No fonts, styles or scripts from other servers.
+- No folder of one particular computer is built in anymore. Storage is in the home folder unless you choose another place.
+
+## Azulejo Studio 0.5.0 (not released by itself)
+
+- A native Mac app for Apple silicon with Metal, profiles for 8 and 16 GB, an encrypted Remote Mode for the Ubuntu computer, and a migration tool. See [MACOS-SETUP.md](MACOS-SETUP.md).
 - One interface with a sidebar: Dashboard, Image Generation, Image Editing, Video Generation, Audio Generation, the Model Library's views, Generation Queue and History. Each section has its own address.
 - 662 MuAPI models from Open Generative AI, each with its own settings: images, editing, video, lip sync, motion control and sound.
 - Local editing: change a picture, repaint a part or extend it, with LoRAs.
@@ -19,6 +32,6 @@
 - Women Studio, at `/women-studio`: choose a portrait and press Generate Image. The LoRA, its strength and trigger words, the model, the prompt and all settings are filled in. With 18 styles, clothes, places, random looks, favorites and settings remembered for each woman, and new ones from a LoRA here, a file or Civitai.
 - Prompt Gallery, inside Women Studio: your published photographs with a prompt for each. Original Civitai prompts stay as they are; for the others, a vision model in Ollama on this computer writes a suggested one, marked as such. “Use This Look” takes everything over to any woman, and shows the reference beside the result. With 20 professional presets, filters, favorites and your own templates.
 - Local images wait for enough free graphics memory, and say what they are waiting for.
-- The database is now version 8. See [MIGRATION.md](MIGRATION.md).
-- Docker: `./run.sh`, on port 4311, with training in a separate optional container, and commands for models, backups and starting after sign-in. See [README-DOCKER.md](README-DOCKER.md).
+- The database became version 8. See [MIGRATION.md](MIGRATION.md).
+- Docker: `./run.sh`, on port 4311, with training in a separate optional container, and commands for models, backups and starting after sign-in. See [DOCKER.md](DOCKER.md).
 - The desktop's web library import and the Docker backup include videos, sounds and chosen files.

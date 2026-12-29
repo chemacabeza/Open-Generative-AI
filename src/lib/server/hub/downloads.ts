@@ -131,7 +131,7 @@ export class Downloads {
     this.file = path.join(folder, "downloads.json");
     this.saved = read(this.file).map((each) => {
       if (each.status !== "downloading" && each.status !== "verifying" && each.status !== "queued") return each;
-      return each.batch ? { ...each, status: "queued", message: null } : { ...each, status: "paused", message: "Azulejo Studio closed during this download. Resume to continue where it stopped." };
+      return each.batch ? { ...each, status: "queued", message: null } : { ...each, status: "paused", message: "Open Generative AI closed during this download. Resume to continue where it stopped." };
     });
   }
 

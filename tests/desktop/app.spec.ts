@@ -65,25 +65,25 @@ test("a second launch returns to the first window", async ({ app }) => {
   const servers = () => app.processes().filter(({ command }) => command.startsWith("next-server")).length;
   expect(servers()).toBe(1);
   if (DIALOGS) {
-    const id = await dialogWindow("^Azulejo Studio$");
+    const id = await dialogWindow("^Open Generative AI$");
     xdotool("windowminimize", "--sync", id);
   }
   expect(await app.run([])).toBe(0);
   expect(servers()).toBe(1);
   if (DIALOGS) {
-    await expect.poll(() => xdotool("getactivewindow", "getwindowname")).toBe("Azulejo Studio");
+    await expect.poll(() => xdotool("getactivewindow", "getwindowname")).toBe("Open Generative AI");
     // This is what links the window to its menu entry and icon.
-    const entry = /^StartupWMClass=(.+)$/m.exec(readFileSync("/usr/share/applications/azulejo-studio.desktop", "utf8"))![1];
+    const entry = /^StartupWMClass=(.+)$/m.exec(readFileSync("/usr/share/applications/open-generative-ai.desktop", "utf8"))![1];
     expect(execFileSync("xprop", ["-id", xdotool("getactivewindow"), "WM_CLASS"], { encoding: "utf8" })).toContain(`"${entry}"`);
   }
   await expect(generate(page)).toBeVisible();
 });
 
-test("works while another program uses port 4310", async ({ app }) => {
-  const other = createServer((socket) => socket.end()).listen(4310, "127.0.0.1");
+test("works while another program uses port 4320", async ({ app }) => {
+  const other = createServer((socket) => socket.end()).listen(4320, "127.0.0.1");
   await new Promise((resolve) => other.once("listening", resolve));
   const page = await app.open();
-  expect(app.serverPort()).not.toBe(4310);
+  expect(app.serverPort()).not.toBe(4320);
   await prompt(page).fill("a blue door");
   await generate(page).click();
   await expect(history(page)).toHaveAttribute("data-status", "completed");
@@ -296,7 +296,7 @@ test("a library it can't open gives an error, not a blank window", async ({ app 
   writeFileSync(file, "this is not a database");
   const child = app.spawn();
   await expect.poll(() => readFileSync(app.logFile, "utf8")).toContain("can't open your library");
-  await dialogWindow("^Azulejo Studio$");
+  await dialogWindow("^Open Generative AI$");
   expect(readFileSync(file, "utf8")).toBe("this is not a database"); // nothing was overwritten
   writeFileSync(file, good);
   xdotool("key", "Return"); // Try Again

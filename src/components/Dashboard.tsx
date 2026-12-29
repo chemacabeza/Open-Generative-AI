@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { isPending, type JobView } from "@/lib/jobs";
 import { isActive, type GpuStatus, type LocalState } from "@/lib/models";
 import { SECTION_LABEL, sectionOf, type Making } from "@/lib/sections";
+import { STUDIO_IDS, studioPath, STUDIOS } from "@/lib/studios";
 import { Thumbnail } from "./Result";
 
 const ABOUT: Record<Making, string> = {
   image: "From a description, on this computer or in the cloud.",
   editing: "Change, repair or extend a picture you have.",
-  video: "From words, pictures or other videos, in the cloud.",
+  video: "From words, pictures or other videos, in the cloud or with Wan2GP.",
   audio: "Music, speech and sound, in the cloud.",
 };
 const gb = (bytes: number) => `${(bytes / 1e9).toLocaleString("en", { maximumFractionDigits: 0 })} GB`;
@@ -48,6 +49,17 @@ export function Dashboard({ jobs, total, local, device, liveSetup }: { jobs: Job
             <a href={`#/${section}`} className="block h-full rounded-tile border border-line bg-card p-4 hover:border-cobalt">
               <span className="font-display text-lg font-semibold text-cobalt-deep">{SECTION_LABEL[section]}</span>
               <span className="mt-1 block text-sm leading-relaxed text-soft">{ABOUT[section]}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <h3 className="mt-8 font-display text-xl font-semibold">Cloud studios</h3>
+      <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {STUDIO_IDS.map((id) => (
+          <li key={id}>
+            <a href={studioPath(id)} className="block h-full rounded-tile border border-line bg-card px-4 py-3 hover:border-cobalt">
+              <span className="font-semibold text-cobalt-deep">{STUDIOS[id].label}</span>
+              <span className="mt-0.5 block text-sm leading-relaxed text-soft">{STUDIOS[id].about}</span>
             </a>
           </li>
         ))}

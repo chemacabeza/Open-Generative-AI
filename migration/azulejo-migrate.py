@@ -206,7 +206,7 @@ def pick(found, what):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", nargs="?", choices=["list", "export"])
-    parser.add_argument("--storage", type=Path, default=Path("/media/Shared/Azulejo-Studio"), help="the studio's folder on Ubuntu")
+    parser.add_argument("--storage", type=Path, default=Path.home() / "Open-Generative-AI", help="the studio's folder on Ubuntu")
     parser.add_argument("--to", type=Path, help="where the migration folder is made, such as an external drive")
     parser.add_argument("--history", action="store_true", help="history with its pictures, characters, albums, favorites, prompts and saved mixes")
     parser.add_argument("--previews", action="store_true", help="Civitai's example pictures and covers")

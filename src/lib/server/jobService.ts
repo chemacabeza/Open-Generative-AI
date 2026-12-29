@@ -1,7 +1,7 @@
 import { isPending, type JobInput, type JobList, type JobStatus, type JobView } from "../jobs";
 import { LOCAL_LIMITS, type Mode } from "../models";
 import { readLook, type Reference } from "../women";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { Db } from "./db";
 import { KnownError } from "./errors";
 import type { MediaType } from "../cloud/tools";
@@ -131,6 +131,17 @@ export class JobService {
     if (row.deleted_at) throw new JobGone("That image was deleted. Start a new one instead.");
     if (row.input_hash !== hash) throw new JobConflict("That request ID was already used with different settings.");
     return { job: view(row), created: false, submission: Promise.resolve() };
+  }
+
+  /** Follows what one of the cloud studios started by itself. Submits nothing. */
+  adopt({ studio, providerJobId, endpoint, prompt, credits }: { studio: string; providerJobId: string; endpoint: string; prompt: string; credits?: number }) {
+    const now = this.now();
+    this.db
+      .prepare(
+        `INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, submissions, provider_job_id, next_check_at, tracking_since, created_at, model_name, cloud, cost_credits)
+         VALUES (?, '', 'live', ?, ?, '1:1', 'queued', 1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      )
+      .run(randomUUID(), endpoint, prompt.slice(0, 5000), providerJobId, now + 2000, now, now, endpoint, JSON.stringify({ tool: `studio/${studio}`, values: {}, files: {} }), credits ?? null);
   }
 
   /** Resolves when no request is waiting for a provider's first answer. */

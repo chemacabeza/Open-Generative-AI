@@ -276,7 +276,7 @@ describe("training", () => {
     training.train([await dataset("frida")]);
     await until(async () => (await job()).status === "training");
     const other = start();
-    expect(() => other.createLocal("x1", "tile", true)).toThrow(/Another Azulejo Studio/);
+    expect(() => other.createLocal("x1", "tile", true)).toThrow(/Another Open Generative AI/);
     expect((await other.view()).jobs).toHaveLength(1);
     await other.close();
   });

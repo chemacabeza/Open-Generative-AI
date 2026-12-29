@@ -71,7 +71,7 @@ export const HELD = "Waiting for the graphics card: a LoRA is being trained. Thi
 export const LORA_TAG = /<\s*lora\s*:/i;
 export const LORA_TAG_PROBLEM = "The prompt contains a <lora:…> tag, which isn't used here. Remove it, and choose the LoRA in the Model Library.";
 
-export const INTERRUPTED = "Azulejo Studio closed before this image was finished. You can generate it again.";
+export const INTERRUPTED = "Open Generative AI closed before this image was finished. You can generate it again.";
 
 /**
  * Runs stable-diffusion.cpp's sd-cli, one image at a time. Its options were

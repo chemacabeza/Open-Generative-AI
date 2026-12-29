@@ -167,6 +167,7 @@ test("works from the keyboard", async ({ page, studio }) => {
   await page.keyboard.press("Tab"); // Studio or cloud models
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Try an example" })).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");

@@ -1,4 +1,4 @@
-"""Embedded SDXL helper for Azulejo Studio on Ubuntu. Private JSON-lines protocol.
+"""Embedded SDXL helper for Open Generative AI on Ubuntu. Private JSON-lines protocol.
 
 The Studio backend owns approval, the queue, compatibility checks and registration.
 This worker accepts one fixed public checkpoint. No interactive or terminal UI.
@@ -19,8 +19,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-DRIVE = Path("/media/Shared")
-DEFAULT = DRIVE / "Azulejo-Studio" / "Models"
+# Only tests set this. Otherwise it is the connected drive that the chosen folder is on.
+DRIVE = None
+DEFAULT = Path.home() / "Open-Generative-AI" / "Models"
 REPO = "stabilityai/stable-diffusion-xl-base-1.0"
 NAME = "sd_xl_base_1.0.safetensors"
 # https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/raw/main/sd_xl_base_1.0.safetensors
@@ -74,17 +75,30 @@ def absolute(value):
     return p
 
 
+def drive_of(folder):
+    """What has to be connected for this folder, or None when it is on the system's own disk."""
+    if DRIVE is not None:
+        return DRIVE if folder == DRIVE or DRIVE in folder.parents else None
+    if folder.parts[1] != "media":
+        return None
+    for count in range(3, len(folder.parts) + 1):
+        if os.path.ismount(Path(*folder.parts[:count])):
+            return Path(*folder.parts[:count])
+    raise Problem("DRIVE_UNAVAILABLE")
+
+
 def check_folder(folder):
     require(all(x.casefold() not in ("lora", "loras") for x in folder.parts), "LORA_DIRECTORY")
-    if folder == DRIVE or DRIVE in folder.parents:
-        require(os.path.ismount(DRIVE), "DRIVE_UNAVAILABLE")
+    drive = drive_of(folder)
+    require(drive is None or os.path.ismount(drive), "DRIVE_UNAVAILABLE")
 
 
 def open_folder(folder, create=False):
     """Walk relative to held directory descriptors. Never follow symlinks."""
     check_folder(folder)
-    on_shared = DRIVE == folder or DRIVE in folder.parents
-    mount = DRIVE.stat() if on_shared else None
+    drive = drive_of(folder)
+    above = len((drive or Path.home()).parts) - 1  # never created here
+    mount = drive.stat() if drive else None
     fd = os.open("/", DIR)
     try:
         for i, part in enumerate(folder.parts[1:], 1):
@@ -92,7 +106,7 @@ def open_folder(folder, create=False):
                 child = os.open(part, DIR, dir_fd=fd)
             except FileNotFoundError:
                 # The default may have two missing levels below the mount point.
-                if folder != DEFAULT or i <= len(DRIVE.parts)-1:
+                if folder != DEFAULT or i <= above:
                     raise Problem("DIRECTORY_UNAVAILABLE")
                 check_folder(folder)
                 if not create:
@@ -104,10 +118,10 @@ def open_folder(folder, create=False):
                 child = os.open(part, DIR, dir_fd=fd)
             os.close(fd)
             fd = child
-            if on_shared and i == len(DRIVE.parts)-1:
+            if drive and i == above:
                 check_folder(folder)
                 require(os.path.samestat(mount, os.fstat(fd)) and
-                        os.path.samestat(DRIVE.stat(), os.fstat(fd)), "DRIVE_CHANGED")
+                        os.path.samestat(drive.stat(), os.fstat(fd)), "DRIVE_CHANGED")
         return fd, True
     except BaseException:
         os.close(fd)
@@ -181,7 +195,7 @@ class HubRedirects(urllib.request.HTTPRedirectHandler):
 def remote(revision, offset):
     require(re.fullmatch(r"main|[0-9a-f]{40}", revision), "INVALID_REVISION")
     url = f"https://huggingface.co/{REPO}/resolve/{revision}/{NAME}"
-    headers = {"Accept-Encoding": "identity", "User-Agent": "Azulejo-Studio-SDXL/1"}
+    headers = {"Accept-Encoding": "identity", "User-Agent": "Open-Generative-AI-SDXL/1"}
     if offset:
         headers["Range"] = f"bytes={offset}-"
     r = urllib.request.build_opener(HubRedirects()).open(

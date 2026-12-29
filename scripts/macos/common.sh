@@ -1,19 +1,19 @@
 # Shared by the macOS scripts. Works with the Bash 3.2 that macOS has. Nothing here needs administrator rights.
 # shellcheck shell=bash disable=SC2034
 # Metal and engine settings of the build are in this file and in desktop/engine.json.
-readonly APP_NAME="Azulejo Studio"
+readonly APP_NAME="Open Generative AI"
 readonly MACOS_MINIMUM=13          # what the pinned Electron needs
 readonly ENGINE_MACOS=26           # what the published engine needs; older versions get it built from source
 readonly NODE_VERSION=22.24.0
 readonly NODE_SHA=3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b
 readonly CMAKE_VERSION=4.5.2
 readonly CMAKE_SHA=55d0cc30ab949dfa074a84cce5b90b45554ed035e032cd6470bc8dae09e86778
-readonly WEB_PORT=4311
+readonly WEB_PORT=4321
 # Downloads and the engine's build stay here, so an interrupted installation continues where it stopped.
-BUILD_CACHE="${AZULEJO_BUILD_CACHE:-$HOME/Library/Caches/azulejo-studio-build}"
+BUILD_CACHE="${AZULEJO_BUILD_CACHE:-$HOME/Library/Caches/open-generative-ai-build}"
 RELEASE="$ROOT/release"
 APP="$RELEASE/mac-arm64/$APP_NAME.app"
-DMG="$RELEASE/Azulejo-Studio-arm64.dmg"
+DMG="$RELEASE/Open-Generative-AI-arm64.dmg"
 
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then G=$'\033[32m' Y=$'\033[33m' R=$'\033[31m' B=$'\033[1m' N=$'\033[0m'; else G='' Y='' R='' B='' N=''; fi
 step() { printf '\n%s%s%s\n' "$B" "$*" "$N"; }
@@ -61,7 +61,7 @@ free_gb() { df -k "$1" | awk 'NR==2 {printf "%d", $4 / 1000000}'; }
 detect() {
   [[ "$(uname -s)" == Darwin ]] || die "This is for macOS. On Ubuntu, use ./run.sh."
   # A Terminal that runs under Rosetta says x86_64 on Apple silicon too.
-  [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" == 1 ]] || die "This Mac has an Intel processor. Azulejo Studio for Mac needs Apple silicon, such as an M1."
+  [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" == 1 ]] || die "This Mac has an Intel processor. Open Generative AI for Mac needs Apple silicon, such as an M1."
   MACOS="$(sw_vers -productVersion)"
   MACOS_MAJOR="${MACOS%%.*}"
   CHIP="$(sysctl -n machdep.cpu.brand_string)"
@@ -79,5 +79,5 @@ detect() {
   ok "Metal: $METAL"
   ok "$FREE_GB GB free"
   info "Command Line Tools: $TOOLS"
-  (( MACOS_MAJOR >= MACOS_MINIMUM )) || die "Azulejo Studio needs macOS $MACOS_MINIMUM (Ventura) or newer, and this is macOS $MACOS." "Every Mac with an M1 can run it. The update is under System Settings, General, Software Update."
+  (( MACOS_MAJOR >= MACOS_MINIMUM )) || die "Open Generative AI needs macOS $MACOS_MINIMUM (Ventura) or newer, and this is macOS $MACOS." "Every Mac with an M1 can run it. The update is under System Settings, General, Software Update."
 }

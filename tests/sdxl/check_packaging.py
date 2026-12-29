@@ -25,7 +25,7 @@ class ResourceTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
         self.stage=self.root/'pkg'
-        self.resources=self.stage/'opt/azulejo-studio/resources'
+        self.resources=self.stage/'opt/open-generative-ai/resources'
         self.script=self.resources/'azulejo'/check.EXPECTED.name
         self.script.parent.mkdir(parents=True)
         shutil.copyfile(check.EXPECTED,self.script)
@@ -34,7 +34,7 @@ class ResourceTests(unittest.TestCase):
         self.control.parent.mkdir()
 
     def package(self,depends="python3 (>= 3.10), ca-certificates"):
-        self.control.write_text(f"""Package: azulejo-studio
+        self.control.write_text(f"""Package: open-generative-ai
 Version: 0.0.0+fixture
 Architecture: all
 Maintainer: Offline test <test@localhost>
@@ -68,7 +68,7 @@ Description: Test fixture containing a Python resource only
 
     def test_unmounted_volume_never_created(self):
         missing=self.root/'unmounted'
-        default=missing/'Azulejo-Studio'/'Models'
+        default=missing/'Open-Generative-AI'/'Models'
         with patch.object(worker,'DRIVE',missing),patch.object(worker,'DEFAULT',default):
             with self.assertRaisesRegex(worker.Problem,'DRIVE_UNAVAILABLE'):
                 worker.open_folder(default,True)
@@ -77,7 +77,7 @@ Description: Test fixture containing a Python resource only
     def test_default_folder_created_only_after_review(self):
         mount=self.root/'mounted'
         mount.mkdir()
-        default=mount/'Azulejo-Studio'/'Models'
+        default=mount/'Open-Generative-AI'/'Models'
         with patch.object(worker,'DRIVE',mount),patch.object(worker,'DEFAULT',default),patch.object(worker.os.path,'ismount',return_value=True):
             fd,exists=worker.open_folder(default,False)
             os.close(fd)

@@ -133,7 +133,7 @@ export function Settings({ inBrowser, local, liveSetup, onLocal, onLibrary, onCl
         {local ? (
           <>
             <p className="mt-2 leading-relaxed text-soft">
-              Open the settings file, put your key after MUAPI_API_KEY= and save it. Then quit and reopen Azulejo Studio.
+              Open the settings file, put your key after MUAPI_API_KEY= and save it. Then quit and reopen Open Generative AI.
             </p>
             <button type="button" className="btn mt-3" disabled={working} onClick={() => void change("/desktop/live-settings", { method: "POST" })}>
               Open settings file

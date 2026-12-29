@@ -1,4 +1,16 @@
-# Migration to database version 8
+# Migration
+
+## From other versions
+
+| You have | What to do |
+|---|---|
+| Open Generative AI 2.x | Its history was kept in the browser and can't be taken over. Download what you want to keep first. The key moves from the browser to `keys.env`, see [DOCKER.md](DOCKER.md#settings-and-keys). |
+| Azulejo Studio in Docker | Leave it as it is. Models and LoRAs are used where they are. `./run.sh adopt` copies albums, people, favorites and combinations. |
+| Azulejo Studio for the desktop | The Open Generative AI app keeps its own library. **Bring in images from the web version** in the README describes how to import one. |
+
+The database is now version 11. Every step is made at the first start, in one transaction, and only adds. The steps up to 8 are described below. Versions 9 to 11 add tables for people, saved combinations and picture quality.
+
+## Database versions up to 8
 
 Version 0.5.0 updates a version 3 library (0.4.x) the first time it opens it, in one transaction:
 
@@ -10,11 +22,11 @@ No existing column, row or image is changed. Version 5 only adds four empty tabl
 
 ## Back up
 
-Quit the app first. The desktop app's library is in `~/.local/share/azulejo-studio`.
+Quit the app first. The desktop app's library is in `~/.local/share/open-generative-ai`.
 
 ```bash
-B=/media/Shared/Azulejo-Studio/Backups/desktop-$(date +%Y%m%d-%H%M%S)
-mkdir -p "$B" && cp -a ~/.local/share/azulejo-studio/{azulejo.db*,images} "$B"/
+B=~/Open-Generative-AI/Backups/desktop-$(date +%Y%m%d-%H%M%S)
+mkdir -p "$B" && cp -a ~/.local/share/open-generative-ai/{azulejo.db*,images} "$B"/
 python3 -c "import sqlite3,sys; print(sqlite3.connect('file:'+sys.argv[1]+'?mode=ro&immutable=1',uri=True).execute('pragma integrity_check').fetchone())" "$B/azulejo.db"
 ```
 

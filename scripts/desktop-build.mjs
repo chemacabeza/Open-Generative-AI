@@ -7,7 +7,7 @@
  *   training/ the installer and tools of the LoRA trainer
  *   icons/   the app icon in every size Ubuntu asks for
  * With --deb, it then writes the installer to release/.
- * With --mac, it makes "Azulejo Studio.app" for Apple silicon there. build-macos.sh does the rest.
+ * With --mac, it makes "Open Generative AI.app" for Apple silicon there. build-macos.sh does the rest.
  * AZULEJO_ENGINE_BUILD names a folder with an engine that was built from the pinned source.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -88,11 +88,11 @@ writeFileSync(
   path.join(stage, "app/package.json"),
   JSON.stringify({
     name: pkg.name,
-    productName: forMac ? "Azulejo Studio" : pkg.name,
+    productName: forMac ? "Open Generative AI" : pkg.name,
     version: pkg.version,
     description: "Make, save and reopen images on your own computer.",
-    homepage: "https://localhost/azulejo-studio",
-    author: "Azulejo Studio <azulejo-studio@localhost>",
+    homepage: "https://localhost/open-generative-ai",
+    author: "Open Generative AI <open-generative-ai@localhost>",
     license: "UNLICENSED",
     main: "main.cjs",
     desktopName: `${pkg.name}.desktop`,
@@ -136,7 +136,7 @@ cpSync(path.join(root, "resources/azulejo/Download-SDXL-Local.py"), path.join(st
 cpSync(path.join(root, "training"), path.join(stage, "training"), { recursive: true, filter: (file) => !file.includes("__pycache__") });
 
 // 5. Licenses of what is bundled. Electron and Chromium bring their own files.
-const notices = [`Third-party software in Azulejo Studio ${pkg.version}\n\nElectron and Chromium: see LICENSE.electron.txt and LICENSES.chromium.html in the installation folder.`];
+const notices = [`Third-party software in Open Generative AI ${pkg.version}\n\nElectron and Chromium: see LICENSE.electron.txt and LICENSES.chromium.html in the installation folder.`];
 const add = (title, file) => notices.push(`${"=".repeat(72)}\n${title}\n${"=".repeat(72)}\n\n${readFileSync(file, "utf8").trim()}`);
 for (const file of readdirSync(engineDir).filter((name) => name.endsWith(".txt"))) {
   add(`${path.basename(file, ".txt")} (part of ${engine.name} ${engine.release})`, path.join(engineDir, file));
@@ -175,7 +175,7 @@ for (const entry of readdirSync(stage, { recursive: true, withFileTypes: true })
   if (secrets.some((secret) => bytes.includes(secret))) throw new Error(`A key from your .env files is in the package: ${shown}`);
   if (!bytes.includes(root)) continue;
   if (!/\.(c?js|mjs|json|html|rsc|txt|meta|body)$/.test(entry.name)) throw new Error(`This checkout's path is in ${shown}`);
-  writeFileSync(file, bytes.toString("utf8").replaceAll(root, "/azulejo-studio"));
+  writeFileSync(file, bytes.toString("utf8").replaceAll(root, "/open-generative-ai"));
 }
 
 /** Apple's container for icons is a list of PNG pictures. The tile keeps the margin that Mac icons have. */
@@ -217,14 +217,14 @@ const fuses = {
 };
 
 if (forMac) {
-  const uses = "Azulejo Studio only opens files and folders there that you choose.";
+  const uses = "Open Generative AI only opens files and folders there that you choose.";
   await pack({
     projectDir: root,
     publish: "never",
     targets: Platform.MAC.createTarget("dir", Arch.arm64),
     config: {
       appId: "studio.azulejo.desktop",
-      productName: "Azulejo Studio",
+      productName: "Open Generative AI",
       electronVersion: version("electron"),
       directories: { app: "desktop/.stage/app", output: "release", buildResources: "desktop/.stage" },
       files: ["**/*"],
@@ -251,7 +251,7 @@ if (forMac) {
       },
     },
   });
-  console.log(path.join(root, "release/mac-arm64/Azulejo Studio.app"));
+  console.log(path.join(root, "release/mac-arm64/Open Generative AI.app"));
 }
 
 if (process.argv.includes("--deb")) {
@@ -275,9 +275,9 @@ if (process.argv.includes("--deb")) {
         icon: "icons",
         category: "Graphics",
         synopsis: "Local image studio",
-        maintainer: "Azulejo Studio <azulejo-studio@localhost>",
+        maintainer: "Open Generative AI <open-generative-ai@localhost>",
         syncDesktopName: true,
-        desktop: { entry: { Name: "Azulejo Studio", Comment: "Make, save and reopen images on this computer", Keywords: "image;art;AI;tile;", StartupNotify: "true" } },
+        desktop: { entry: { Name: "Open Generative AI", Comment: "Make, save and reopen images on this computer", Keywords: "image;art;AI;tile;", StartupNotify: "true" } },
       },
       deb: {
         packageCategory: "graphics",

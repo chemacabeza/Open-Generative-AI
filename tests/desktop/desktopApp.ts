@@ -10,9 +10,9 @@ export const EXECUTABLE = process.env.AZULEJO_APP!;
 /** The packaged app, unmodified, with its own home folder. The folder name has spaces on purpose. */
 export class DesktopApp {
   readonly home = mkdtempSync(path.join(tmpdir(), "azulejo smoke home "));
-  readonly data = path.join(this.home, "my data", "azulejo-studio");
-  readonly settings = path.join(this.home, "my config", "azulejo-studio", "config.env");
-  readonly logFile = path.join(this.home, "my state", "azulejo-studio", "studio.log");
+  readonly data = path.join(this.home, "my data", "open-generative-ai");
+  readonly settings = path.join(this.home, "my config", "open-generative-ai", "config.env");
+  readonly logFile = path.join(this.home, "my state", "open-generative-ai", "studio.log");
   /** Instead of the real default, which may have the developer's files. */
   readonly loras = path.join(this.home, "Drive", "LoRAs");
   readonly models = path.join(this.home, "Drive", "Models");

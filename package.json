@@ -1,20 +1,21 @@
 {
-  "name": "azulejo-studio",
-  "version": "0.5.0",
+  "name": "open-generative-ai",
+  "version": "3.0.0",
   "private": true,
   "description": "A local, single-user AI image studio that never pays for the same request twice.",
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1 --port 4310",
+    "dev": "next dev --hostname 127.0.0.1 --port 4320",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1 --port 4310",
+    "start": "next start --hostname 127.0.0.1 --port 4320",
     "test": "vitest run",
     "test:sdxl": "node --test tests/sdxl/bridge.test.cjs && python3 -I -B tests/sdxl/check_packaging.py",
     "test:e2e": "npm run build && playwright test",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
+    "studio-css": "node scripts/studio-css.mjs",
     "desktop:build": "node scripts/desktop-build.mjs",
     "desktop:dev": "npm run desktop:build && node scripts/desktop-dev.mjs",
     "desktop:deb": "node scripts/desktop-build.mjs --deb",
@@ -24,10 +25,22 @@
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^6.0.0",
     "@fontsource-variable/instrument-sans": "^6.0.0",
+    "axios": "^1.23.0",
     "better-sqlite3": "^13.2.0",
+    "framer-motion": "^15.0.3",
+    "konva": "^10.14.0",
     "next": "^16.5.3",
+    "next-themes": "^0.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-hot-toast": "^2.6.1",
+    "react-icons": "^5.7.0",
+    "react-konva": "^19.3.2",
+    "react-markdown": "^10.1.0",
+    "react-syntax-highlighter": "^16.1.2",
+    "react-toastify": "^11.2.0",
+    "reactflow": "^11.11.4",
+    "remark-gfm": "^4.0.1",
     "sharp": "^0.35.6"
   },
   "devDependencies": {
@@ -42,7 +55,9 @@
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.3",
+    "postcss": "^8.5.35",
     "tailwindcss": "^4.3.5",
+    "tailwindcss3": "npm:tailwindcss@^3.4.19",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   }

@@ -16,7 +16,7 @@ export function openDb(dataDir: string): Db {
 
   db.transaction(() => {
     const version = db.pragma("user_version", { simple: true }) as number;
-    if (version > SCHEMA_VERSION) throw new Error("This library was made by a newer version of Azulejo Studio");
+    if (version > SCHEMA_VERSION) throw new Error("This library was made by a newer version of Open Generative AI");
     if (version < 1) db.exec(`
       CREATE TABLE jobs (
         id              TEXT PRIMARY KEY,   -- the browser's request ID

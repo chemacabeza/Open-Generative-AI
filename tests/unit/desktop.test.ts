@@ -28,10 +28,10 @@ describe("profile", () => {
   it("follows the XDG folders, ignoring relative ones", () => {
     const profile = resolveProfile({ NODE_ENV: "test", XDG_DATA_HOME: "/data here", XDG_CONFIG_HOME: "relative" }, "/home/me");
     expect(profile).toMatchObject({
-      data: "/data here/azulejo-studio",
-      config: "/home/me/.config/azulejo-studio",
-      state: "/home/me/.local/state/azulejo-studio",
-      cache: "/home/me/.cache/azulejo-studio",
+      data: "/data here/open-generative-ai",
+      config: "/home/me/.config/open-generative-ai",
+      state: "/home/me/.local/state/open-generative-ai",
+      cache: "/home/me/.cache/open-generative-ai",
     });
   });
 
@@ -104,7 +104,7 @@ describe("quitting", () => {
 
 describe("importing a library", () => {
   const source = () => path.join(root, "web project", "data");
-  const target = () => path.join(root, "share", "azulejo-studio");
+  const target = () => path.join(root, "share", "open-generative-ai");
   const leftovers = () => (existsSync(path.dirname(target())) ? readdirSync(path.dirname(target())).filter((name) => name.includes(".import-")) : []);
   const rows = (dir: string) => {
     const db = new Database(path.join(dir, "azulejo.db"), { readonly: true });
@@ -213,6 +213,6 @@ describe("importing a library", () => {
   });
 
   it("rejects a folder without a library", async () => {
-    await expect(importLibrary(root, target())).rejects.toThrow(/no Azulejo Studio library/);
+    await expect(importLibrary(root, target())).rejects.toThrow(/no Open Generative AI library/);
   });
 });

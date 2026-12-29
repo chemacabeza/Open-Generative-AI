@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { startFakeMuapi, TEST_KEY, type FakeMuapi } from "../support/fakeMuapi";
+import { FAKE_PNG, startFakeMuapi, TEST_KEY, type FakeMuapi } from "../support/fakeMuapi";
 
 const ROOT = path.resolve(__dirname, "../..");
 
@@ -86,7 +86,8 @@ export class StudioServer {
   }
 }
 
-export const test = base.extend<{ studio: StudioServer; live: { studio: StudioServer; muapi: FakeMuapi }; problems: string[] }>({
+export const test = base.extend<{ studio: StudioServer; live: { studio: StudioServer; muapi: FakeMuapi }; problems: string[]; /** Other hosts that a page may load pictures from. */ pictureHosts: string[] }>({
+  pictureHosts: [[], { option: true }],
   studio: async ({}, provide) => {
     const studio = await StudioServer.start();
     await provide(studio);
@@ -102,7 +103,7 @@ export const test = base.extend<{ studio: StudioServer; live: { studio: StudioSe
   },
   // Any crash, console error or request to another site fails the test.
   problems: [
-    async ({ context }, provide) => {
+    async ({ context, pictureHosts }, provide) => {
       const problems: string[] = [];
       context.on("weberror", (error) => problems.push(error.error().message));
       context.on("console", (message) => {
@@ -110,8 +111,11 @@ export const test = base.extend<{ studio: StudioServer; live: { studio: StudioSe
       });
       context.on("request", (request) => {
         const { hostname, protocol } = new URL(request.url());
+        if (pictureHosts.includes(hostname) && ["image", "media"].includes(request.resourceType())) return;
         if (protocol.startsWith("http") && hostname !== "127.0.0.1") problems.push(`outside request: ${request.url()}`);
       });
+      // Their pictures aren't fetched in a test, so it doesn't depend on the internet.
+      for (const host of pictureHosts) await context.route(`https://${host}/**`, (route) => route.fulfill({ contentType: "image/png", body: FAKE_PNG }));
       await provide(problems);
       expect(problems).toEqual([]);
     },

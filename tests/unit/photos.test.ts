@@ -46,7 +46,7 @@ const problem = async (work: () => unknown) => {
 };
 async function connect() {
   photos.google.setClient("123-abc.apps.googleusercontent.com", "GOCSPX-notarealsecret");
-  const { searchParams } = new URL(photos.google.begin("http://localhost:4311/api/photos/google/callback"));
+  const { searchParams } = new URL(photos.google.begin("http://localhost:4321/api/photos/google/callback"));
   await photos.google.finish(searchParams.get("state"), "code-1", null);
   return searchParams;
 }
@@ -228,7 +228,7 @@ describe("the official picker", () => {
 
   it("refuses a sign-in that wasn't started here, or without the permission", async () => {
     photos.google.setClient("123-abc.apps.googleusercontent.com", "GOCSPX-notarealsecret");
-    const state = () => new URL(photos.google.begin("http://localhost:4311/x")).searchParams.get("state");
+    const state = () => new URL(photos.google.begin("http://localhost:4321/x")).searchParams.get("state");
     state();
     expect(await problem(() => photos.google.finish("other", "code-1", null))).toMatch(/wasn't started here/);
     expect(await problem(() => photos.google.finish(state(), null, "access_denied"))).toMatch(/didn't allow/);

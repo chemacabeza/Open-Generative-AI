@@ -215,7 +215,7 @@ it("synchronizes once a day by itself, and lets only one copy of the app write",
   previews.tick();
   expect(previews.view().task).not.toBeNull();
   const other = start();
-  expect(() => other.sync("maker")).toThrow(/Another Azulejo Studio/);
+  expect(() => other.sync("maker")).toThrow(/Another Open Generative AI/);
   expect(other.view().models).toHaveLength(4);
   await idle();
 });

@@ -214,3 +214,23 @@
     transform: scale(0.985);
   }
 }
+
+/* The cloud studios were made for a whole window. Here they fill their frame, and what they pin stays inside it. */
+.studio-frame {
+  transform: translateZ(0);
+  color: #ece8dd;
+  background: #12141c;
+  color-scheme: dark;
+}
+.studio-frame :is(.h-screen, .h-dvh) {
+  height: 100% !important;
+}
+/* Their Tailwind 3 moves things with "transform", this app's Tailwind 4 with these, so both would apply. */
+.studio-frame * {
+  translate: none;
+  scale: none;
+  rotate: none;
+}
+.studio-frame .min-h-screen {
+  min-height: 100% !important;
+}

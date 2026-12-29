@@ -40,7 +40,7 @@ const run = promisify(execFile);
 
 /** Only plain names and addresses, so that nothing here can be read as an option of ssh. */
 export function checkAddress(value: unknown): Address {
-  const { host, user, port = 22, studio = 4311 } = (value ?? {}) as Record<string, unknown>;
+  const { host, user, port = 22, studio = 4321 } = (value ?? {}) as Record<string, unknown>;
   if (typeof host !== "string" || !/^[A-Za-z0-9](?:[A-Za-z0-9.:-]{0,250}[A-Za-z0-9])?$/.test(host)) throw new RemoteError("Type the computer's name or address, such as ubuntu.local or 192.168.1.20.");
   if (typeof user !== "string" || !/^[a-z_][a-z0-9_.-]{0,31}$/i.test(user)) throw new RemoteError("Type your user name on that computer.");
   for (const each of [port, studio]) if (!Number.isInteger(each) || (each as number) < 1 || (each as number) > 65535) throw new RemoteError("A port is a number from 1 to 65535.");
@@ -127,7 +127,7 @@ export class Remote {
     this.saved.address = address;
     if (this.saved.mode === "remote" && !this.saved.hostKey) this.saved.mode = "local";
     mkdirSync(this.folder, { recursive: true, mode: 0o700 });
-    if (!existsSync(this.file("key"))) await run(this.programs.keygen, ["-q", "-t", "ed25519", "-N", "", "-C", "azulejo-studio", "-f", this.file("key")]);
+    if (!existsSync(this.file("key"))) await run(this.programs.keygen, ["-q", "-t", "ed25519", "-N", "", "-C", "open-generative-ai", "-f", this.file("key")]);
     this.save();
     if (this.saved.mode === "remote") this.connect();
   }

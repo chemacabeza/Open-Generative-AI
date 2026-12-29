@@ -3,9 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isPending, type JobInput, type JobList, type JobView } from "@/lib/jobs";
 import { findModel, isActive, localModelInfo, LORA_LIMITS, MODELS, modelsFor, settingsFor, type AppliedLora, type CatalogView, type LocalModel, type LocalState } from "@/lib/models";
+import { studioPath } from "@/lib/studios";
 import { addToOutbox, readOutbox, removeFromOutbox, type Outgoing } from "@/lib/outbox";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
-import { isMaking, KINDS, SECTION_LABEL, sectionOf, type Making, type Section } from "@/lib/sections";
+import { isMaking, KINDS, LIBRARY_LABEL, madeInStudio, SECTION_LABEL, sectionOf, type Making, type Section } from "@/lib/sections";
+import { isWan2gp } from "@/lib/wan2gp";
+import { Wan2gpForm } from "./cloud/Wan2gpForm";
 import { CloudForm, type CloudDraft } from "./CloudForm";
 import { adjust, Controls } from "./Controls";
 import { Dashboard } from "./Dashboard";
@@ -74,6 +77,9 @@ interface Props {
 /** On the form, a picture belongs to nobody. */
 const withoutWoman = ({ woman, ...input }: JobInput): JobInput => (void woman, input);
 
+/** Where something is made. */
+type Place = "studio" | "cloud" | "wan2gp";
+
 export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Props) {
   const { jobs, total, offline, put, drop, refresh, showMore } = useJobs(initial);
   const [local, setLocal] = useState(initialLocal);
@@ -88,8 +94,9 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
     return ready ? localInput(ready) : DEFAULT_INPUT;
   });
   const { section, id: routed } = useRoute(home);
+  const [ownDrafts, setOwnDrafts] = useState<Partial<Record<Making, CloudDraft>>>({});
   const [drafts, setDrafts] = useState<Partial<Record<Making, CloudDraft>>>({});
-  const [inCloud, setInCloud] = useState<Partial<Record<Making, boolean>>>({});
+  const [places, setPlaces] = useState<Partial<Record<Making, Place>>>({});
   const [toEdit, setToEdit] = useState<string | null>(null);
   const [dataset, setDataset] = useState<string | null>(null);
   const [count, setCount] = useState(1);
@@ -227,16 +234,24 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
 
   const reuse = (job: JobView) => {
     const place = sectionOf(job);
+    const studio = madeInStudio(job);
+    if (studio) return window.location.assign(studioPath(studio)); // its own page remembers what was typed there
     if (job.cloud) {
+      setPlaces((now) => ({ ...now, [place]: isWan2gp(job.cloud!.tool) ? "wan2gp" : "cloud" }));
+      if (isWan2gp(job.cloud.tool)) {
+        setOwnDrafts((now) => ({ ...now, [place]: { ...job.cloud!, prompt: job.prompt } }));
+        replaceRoute(place);
+        setSelectedId(job.id);
+        return setNotice("Settings copied. Generate runs Wan2GP again.");
+      }
       setDrafts((now) => ({ ...now, [place]: { ...job.cloud!, prompt: job.prompt } }));
-      setInCloud((now) => ({ ...now, [place]: true }));
       replaceRoute(place);
       setSelectedId(job.id);
       setNotice(liveSetup === null ? "Settings copied. Generate will use credits." : "Settings copied. MuAPI Cloud isn’t set up, so it can’t be made again now.");
       return;
     }
     if (job.settings?.edit) {
-      setInCloud((now) => ({ ...now, editing: false }));
+      setPlaces((now) => ({ ...now, editing: "studio" }));
       setToEdit(`/api/uploads/${job.settings.edit.image}`);
     }
     // A model that was removed and added again is still the same file.
@@ -314,8 +329,9 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
   };
 
   /** Only for local images, which cost nothing. Starts a new job with the same settings. */
-  const retry = ({ mode, model, prompt, aspectRatio, settings, woman }: JobView) => {
-    if (findModel(model, models)) void send({ mode, model, prompt, aspectRatio, settings, woman });
+  const retry = ({ mode, model, prompt, aspectRatio, settings, woman, cloud }: JobView) => {
+    if (cloud) void send({ mode, model, prompt, aspectRatio, cloud });
+    else if (findModel(model, models)) void send({ mode, model, prompt, aspectRatio, settings, woman });
     else setNotice("That local model isn’t in your list anymore. Choose another one, then generate again.");
   };
 
@@ -381,7 +397,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
   const editPicture = (job: JobView, part: number) => editFrom(`/api/jobs/${job.id}/image${part ? `?file=${part}` : ""}`, job.prompt.slice(0, 2000));
   const editFrom = (url: string, prompt?: string) => {
     setToEdit(url);
-    setInCloud((now) => ({ ...now, editing: false }));
+    setPlaces((now) => ({ ...now, editing: "studio" }));
     if (local) setInput({ ...editInput(), ...(prompt !== undefined && { prompt }) });
     window.location.hash = "#/editing";
   };
@@ -402,10 +418,25 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
     if (!response?.ok) setNotice("The image folder couldn’t be opened. Try again.");
   };
 
+  // The cloud studios have pages of their own, whose links to the library lead here.
+  useEffect(() => {
+    const open = () => {
+      const [, wanted] = /^#\/library\/([a-z]+)$/.exec(window.location.hash) ?? [];
+      if (!hasLocal || !wanted || !Object.hasOwn(LIBRARY_LABEL, wanted)) return;
+      setTab(wanted as Tab);
+      replaceRoute("dashboard");
+    };
+    open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, [hasLocal]);
+
   const message = notice ?? (offline ? "The studio server isn’t answering. Trying to reconnect." : null);
 
   const pending = (section: Making) => jobs.filter((job) => isPending(job.status) && sectionOf(job) === section).length;
-  const cloud = making !== null && (making === "video" || making === "audio" || (making === "editing" && !local) || inCloud[making] === true);
+  const choices: Place[] = making === "video" ? ["cloud", "wan2gp"] : making === "image" ? ["studio", "cloud", "wan2gp"] : making === "editing" && local ? ["studio", "cloud"] : ["cloud"];
+  const place = (making && places[making]) ?? choices[0];
+  const cloud = place === "cloud";
   const open = (job: JobView) => {
     setSelectedId(job.id);
     replaceRoute(sectionOf(job));
@@ -483,12 +514,12 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
           <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-2xl font-semibold">{SECTION_LABEL[making]}</h2>
-              {making === "image" && local && !cloud && <button type="button" className="btn ml-auto" onClick={() => openInMixer({ loras: (input.settings?.loras ?? []).map(({ sha256, strength }) => ({ sha256, strength })) })}>Open in LoRA Mixer</button>}
-              {(making === "image" || (making === "editing" && local)) && (
+              {making === "image" && local && place === "studio" && <button type="button" className="btn ml-auto" onClick={() => openInMixer({ loras: (input.settings?.loras ?? []).map(({ sha256, strength }) => ({ sha256, strength })) })}>Open in LoRA Mixer</button>}
+              {choices.length > 1 && (
                 <div role="group" aria-label="Where to make it" className="flex">
-                  {[false, true].map((each) => (
-                    <button key={String(each)} type="button" aria-pressed={cloud === each} className={`btn ${cloud === each ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setInCloud((now) => ({ ...now, [making]: each }))}>
-                      {each ? "All cloud models" : making === "image" ? "Studio" : "On this computer"}
+                  {choices.map((each) => (
+                    <button key={each} type="button" aria-pressed={place === each} className={`btn ${place === each ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setPlaces((now) => ({ ...now, [making]: each }))}>
+                      {each === "cloud" ? "All cloud models" : each === "wan2gp" ? "Wan2GP (your computer)" : making === "image" ? "Studio" : "On this computer"}
                     </button>
                   ))}
                 </div>
@@ -497,6 +528,8 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
             <div className="grid gap-8 lg:grid-cols-[21rem_minmax(0,1fr)]">
               {cloud ? (
                 <CloudForm key={making} kinds={KINDS[making]} draft={drafts[making] ?? null} liveSetup={liveSetup} busy={busy !== null} onDraft={(draft) => setDrafts((now) => ({ ...now, [making]: draft }))} onGenerate={make} />
+              ) : place === "wan2gp" ? (
+                <Wan2gpForm key={making} kinds={KINDS[making]} draft={ownDrafts[making] ?? null} busy={busy !== null} onDraft={(draft) => setOwnDrafts((now) => ({ ...now, [making]: draft }))} onGenerate={make} />
               ) : making === "editing" && local ? (
                 <LocalEditor
                   input={editInput()}

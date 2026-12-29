@@ -11,7 +11,7 @@ const FIELD = "min-h-10 w-full rounded-tile border border-edge bg-card px-3";
 /** The Mac app's choice of where pictures are made. Other versions don't answer the question, so nothing shows there. */
 export function Execution() {
   const [view, setView] = useState<ExecutionView | null>(null);
-  const [form, setForm] = useState({ host: "", user: "", port: "22", studio: "4311" });
+  const [form, setForm] = useState({ host: "", user: "", port: "22", studio: "4321" });
   const [found, setFound] = useState<string | null>(null);
   const [said, setSaid] = useState<{ problem: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -100,7 +100,7 @@ export function Execution() {
             )}
             <div className="mt-4 flex flex-wrap gap-2">
               <button type="button" className="btn" disabled={busy !== null || !ready} onClick={() => void ask("test", "POST", "/desktop/remote-test").then((answer) => answer?.message && setSaid({ problem: false, text: answer.message }))}>{busy === "test" ? "Connecting…" : "4. Test connection"}</button>
-              <button type="button" className="btn" disabled={busy !== null} onClick={() => { setFound(null); void ask("forget", "DELETE", "/desktop/remote").then((answer) => answer && setForm({ host: "", user: "", port: "22", studio: "4311" })); }}>Forget this computer</button>
+              <button type="button" className="btn" disabled={busy !== null} onClick={() => { setFound(null); void ask("forget", "DELETE", "/desktop/remote").then((answer) => answer && setForm({ host: "", user: "", port: "22", studio: "4321" })); }}>Forget this computer</button>
             </div>
           </>
         )}

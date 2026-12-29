@@ -105,7 +105,7 @@ export class SdxlWorker {
   }
 
   private ready() {
-    if (!this.bridge) throw new ModelError("The app's own downloader is missing. Reinstall Azulejo Studio.");
+    if (!this.bridge) throw new ModelError("The app's own downloader is missing. Reinstall Open Generative AI.");
     return this.bridge;
   }
 }
@@ -117,5 +117,5 @@ function explained(error: unknown, folder: string) {
   if (error instanceof ModelError || typeof code !== "string") return error;
   if (code in TEMPORARY) return new HubError(TEMPORARY[code], 502, true);
   if (code === "HASH_MISMATCH") return new ModelError(`The file didn't match its published checksum, so it wasn't installed. It was set aside in ${folder} as a hidden file with ".invalid" in its name, which takes ${gigabytes(production.SDXL.bytes)}. Delete it to free that space. Retry to download it again.`);
-  return new ModelError(PROBLEMS[code] ?? `The app's own downloader didn't work (${code}). Check that ${path.join("/usr/bin", "python3")} is installed, or reinstall Azulejo Studio.`);
+  return new ModelError(PROBLEMS[code] ?? `The app's own downloader didn't work (${code}). Check that ${path.join("/usr/bin", "python3")} is installed, or reinstall Open Generative AI.`);
 }

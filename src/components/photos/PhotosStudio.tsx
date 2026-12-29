@@ -193,7 +193,7 @@ export function PhotosStudio({ opened, loras, inBrowser, onReference, onDataset,
           </div>
         </div>
       )}
-      {inBrowser ? <div className="mt-4"><GooglePanel state={state} act={act} album={album} onProblem={setProblem} /></div> : <p className="mt-4 text-sm text-soft">Google allows its sign-in only in a browser. To select photos from your account, use Azulejo Studio in the browser. Everything else works here.</p>}
+      {inBrowser ? <div className="mt-4"><GooglePanel state={state} act={act} album={album} onProblem={setProblem} /></div> : <p className="mt-4 text-sm text-soft">Google allows its sign-in only in a browser. To select photos from your account, use Open Generative AI in the browser. Everything else works here.</p>}
 
       {album ? (
         <AlbumHead key={album.id} album={album} lora={loraName(album)} act={act} onBack={() => go(null)} onImport={() => choose(album.id)} onLora={() => setLinking(album.id)} onCopy={() => void copy(album.url, "Link")} onRemove={() => forget(album)} />

@@ -1,16 +1,16 @@
 # A separate copy of the studio, for trying a new version while the main one is training or downloading.
 # ./run.sh preview starts it. It has its own history and settings, no graphics card and no keys, and it only reads
 # your models and LoRAs. The Google Photos library is the real one, and the main studio takes it over later.
-name: azulejo-studio-preview
+name: open-generative-ai-preview
 
 services:
   preview:
     build:
       context: .
       target: runtime
-    image: azulejo-studio:preview
-    container_name: azulejo-studio-preview
-    user: "${AZULEJO_UID:-1000}:${AZULEJO_GID:-1000}"
+    image: open-generative-ai:preview
+    container_name: open-generative-ai-preview
+    user: "${OGA_UID:-1000}:${OGA_GID:-1000}"
     init: true
     read_only: true
     cap_drop: [ALL]
@@ -21,27 +21,27 @@ services:
     tmpfs: ["/tmp:size=1g,mode=1777"]
     entrypoint: ["node", "/app/docker/server.cjs"]
     ports:
-      - "127.0.0.1:${AZULEJO_PREVIEW_PORT:-4312}:4311" # this computer only
+      - "127.0.0.1:${OGA_PREVIEW_PORT:-4322}:4321" # this computer only
     environment:
       AZULEJO_REQUIRE_GPU: separate # never makes images on the processor either
-      AZULEJO_MODEL_FOLDER: ${AZULEJO_STORAGE}/Models
-      AZULEJO_LORA_FOLDER: ${AZULEJO_STORAGE}/LoRAs
+      AZULEJO_MODEL_FOLDER: ${OGA_STORAGE}/Models
+      AZULEJO_LORA_FOLDER: ${OGA_STORAGE}/LoRAs
       AZULEJO_TRAINING_FOLDER: /data/training
-      AZULEJO_TRAINED_FOLDER: ${AZULEJO_STORAGE}/LoRA-Training # what the main studio trained, only to read
-      AZULEJO_IMAGES_FOLDER: ${AZULEJO_STORAGE}/Docker/preview/data/images
-      AZULEJO_PHOTOS_FOLDER: ${AZULEJO_STORAGE}/Google-Photos
-      AZULEJO_VISION: ${AZULEJO_STORAGE}/Docker/vision/ollama.sock
+      AZULEJO_TRAINED_FOLDER: ${OGA_STORAGE}/LoRA-Training # what the main studio trained, only to read
+      AZULEJO_IMAGES_FOLDER: ${OGA_STORAGE}/Docker/preview/data/images
+      AZULEJO_PHOTOS_FOLDER: ${OGA_STORAGE}/Google-Photos
+      AZULEJO_VISION: ${OGA_STORAGE}/Docker/vision/ollama.sock
       TZ: ${TZ:-UTC}
     volumes:
-      - { type: bind, source: "${AZULEJO_STORAGE}/Models", target: "${AZULEJO_STORAGE}/Models", read_only: true, bind: { create_host_path: false } }
-      - { type: bind, source: "${AZULEJO_STORAGE}/LoRAs", target: "${AZULEJO_STORAGE}/LoRAs", read_only: true, bind: { create_host_path: false } }
-      - { type: bind, source: "${AZULEJO_STORAGE}/LoRA-Training", target: "${AZULEJO_STORAGE}/LoRA-Training", read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE}/Models", target: "${OGA_STORAGE}/Models", read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE}/LoRAs", target: "${OGA_STORAGE}/LoRAs", read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE}/LoRA-Training", target: "${OGA_STORAGE}/LoRA-Training", read_only: true, bind: { create_host_path: false } }
       # Its own copy of the LoRA pictures, so that a cover chosen here can't disturb the main studio.
-      - { type: bind, source: "${AZULEJO_STORAGE}/Docker/preview/Previews", target: "${AZULEJO_STORAGE}/LoRAs/Previews", bind: { create_host_path: false } }
-      - { type: bind, source: "${AZULEJO_STORAGE}/Google-Photos", target: "${AZULEJO_STORAGE}/Google-Photos", bind: { create_host_path: false } }
-      - { type: bind, source: "${AZULEJO_STORAGE}/Docker/preview/data", target: /data, bind: { create_host_path: false } }
-      - { type: bind, source: "${AZULEJO_STORAGE}/Docker/preview/cache", target: /cache, bind: { create_host_path: false } }
-      - { type: bind, source: "${AZULEJO_STORAGE}/Docker/vision", target: "${AZULEJO_STORAGE}/Docker/vision", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE}/Docker/preview/Previews", target: "${OGA_STORAGE}/LoRAs/Previews", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE}/Google-Photos", target: "${OGA_STORAGE}/Google-Photos", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE}/Docker/preview/data", target: /data, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE}/Docker/preview/cache", target: /cache, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE}/Docker/vision", target: "${OGA_STORAGE}/Docker/vision", bind: { create_host_path: false } }
     healthcheck:
       test: ["CMD", "/app/docker/healthcheck.sh"]
       interval: 10s

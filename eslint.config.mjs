@@ -2,4 +2,4 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
-export default defineConfig([...nextVitals, ...nextTs, globalIgnores([".next/**", "docker/**", "src/lib/cloud/catalog/*.js",  "data/**", "next-env.d.ts", "test-results/**", "playwright-report/**", ".next-desktop/**", "desktop/.stage/**", "release/**"])]);
+export default defineConfig([...nextVitals, ...nextTs, globalIgnores([".next/**", "dist/**", "packages/**", "docker/**", "src/lib/cloud/catalog/*.js",  "src/cloud-studios/**", "data/**", "next-env.d.ts", "test-results/**", "playwright-report/**", ".next-desktop/**", "desktop/.stage/**", "release/**"])]);

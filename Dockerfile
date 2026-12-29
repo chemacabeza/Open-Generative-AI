@@ -37,11 +37,11 @@ COPY --from=build /azulejo-build/desktop/.stage/THIRD_PARTY_NOTICES.txt /app/
 COPY --chmod=755 docker/ /app/docker/
 ARG SOURCE_FINGERPRINT=unknown
 LABEL studio.azulejo.source=$SOURCE_FINGERPRINT
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=4311 AZULEJO_TRAINING_SCRIPTS=/app/training \
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=4321 AZULEJO_TRAINING_SCRIPTS=/app/training \
     AZULEJO_DATA_DIR=/data AZULEJO_ENGINE_DIR=/app/engine AZULEJO_RESOURCES_DIR=/app \
     HOME=/cache/home XDG_CACHE_HOME=/cache
 USER 1000:1000
 WORKDIR /app/server
-EXPOSE 4311
+EXPOSE 4321
 HEALTHCHECK --interval=10s --timeout=8s --start-period=60s --retries=3 CMD ["/app/docker/healthcheck.sh"]
 ENTRYPOINT ["/app/docker/entrypoint.sh"]

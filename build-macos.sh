@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes "Azulejo Studio.app" and Azulejo-Studio-arm64.dmg on a Mac with Apple silicon. Installs nothing.
+# Makes "Open Generative AI.app" and Open-Generative-AI-arm64.dmg on a Mac with Apple silicon. Installs nothing.
 # Usage: ./build-macos.sh [--app-from-source] [--engine-from-source]
 #   Without options it takes the ARM64 app from prebuilt/, gives it an engine that runs on this macOS, and signs it here.
 set -Eeuo pipefail
@@ -15,7 +15,7 @@ for argument in "$@"; do
     *) die "Usage: ./build-macos.sh [--app-from-source] [--engine-from-source]" ;;
   esac
 done
-prebuilt="$ROOT/prebuilt/Azulejo-Studio-app-arm64.tar.gz"
+prebuilt="$ROOT/prebuilt/Open-Generative-AI-app-arm64.tar.gz"
 [[ -f "$prebuilt" ]] || app_from_source=1
 
 step "1/5 This Mac"

@@ -215,7 +215,7 @@ function Stage({ job, part, empty, busy, onRecheck, onCancel, onRetry }: Pick<Pr
         <Working title={STATUS_LABEL[job.status]}>
           <Progress message={job.message} />
           {job.message ?? (job.status === "processing" && job.media !== "image" ? `Your ${job.media === "video" ? "video" : "sound"} is being made.` : PENDING_TEXT[job.status])}{" "}
-          {job.mode === "local" ? "Keep Azulejo Studio open until it’s done." : "You can close or reload this page."}
+          {job.mode === "local" ? "Keep Open Generative AI open until it’s done." : "You can close or reload this page."}
           {job.mode === "local" && job.status !== "submitting" && (
             <button type="button" className="btn mx-auto mt-4 flex" onClick={() => onCancel(job)}>
               Cancel

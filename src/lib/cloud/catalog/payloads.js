@@ -2,7 +2,7 @@
  * Turns the catalogue of Open Generative AI into one list of tools, and a filled
  * in form into the request that MuAPI expects. The payload rules come from its
  * packages/studio/src/muapi.js (MIT, see LICENSE here), without its browser
- * networking: Azulejo Studio's server sends the requests.
+ * networking: Open Generative AI's server sends the requests.
  */
 import { audioModels, i2iModels, i2vModels, lipsyncModels, motionControlModels, recastModels, t2iModels, t2vModels, v2vModels } from "./models.js";
 import { getModelMediaCapabilities, mapReferenceParams } from "./modelCapabilities.js";

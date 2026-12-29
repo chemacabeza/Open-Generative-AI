@@ -68,7 +68,7 @@ export function renderArtwork(prompt: string, aspectRatio: string): Buffer {
     }
   }
   return encodePng(width, height, pixels, {
-    Software: "Azulejo Studio",
+    Software: "Open Generative AI",
     Comment: "Demo artwork drawn by a local program. Not AI output.",
   });
 }

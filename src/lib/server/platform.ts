@@ -4,7 +4,6 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 export const DEMO_ONLY = "Demo Mode is on, so no model runs. Choose another mode in Settings to make this picture.";
-const UBUNTU = "/media/Shared/Azulejo-Studio";
 
 export interface StudioFolders {
   models: string;
@@ -16,7 +15,7 @@ export interface StudioFolders {
 /** Where models and pictures go until the user chooses something else. */
 export function studioFolders(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home = homedir()): StudioFolders {
   const mac = platform === "darwin";
-  const root = env.AZULEJO_STORAGE || (mac ? path.join(home, "Azulejo-Studio") : UBUNTU);
+  const root = env.AZULEJO_STORAGE || path.join(home, "Open-Generative-AI");
   return {
     models: env.AZULEJO_MODEL_FOLDER || path.join(root, "Models"),
     loras: env.AZULEJO_LORA_FOLDER || path.join(root, "LoRAs"),

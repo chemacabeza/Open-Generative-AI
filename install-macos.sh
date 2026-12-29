@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prepares and installs Azulejo Studio on a Mac with Apple silicon, starts it, and checks that it answers.
+# Prepares and installs Open Generative AI on a Mac with Apple silicon, starts it, and checks that it answers.
 # Usage: ./install-macos.sh [--replace] [--app-from-source] [--engine-from-source]
 #   --replace   replaces an installed version without asking. Your library, models and settings always stay.
 # It never asks for an administrator's password and changes no security setting.
@@ -25,17 +25,17 @@ if [[ -w /Applications ]]; then place=/Applications; else place="$HOME/Applicati
 target="$place/$APP_NAME.app"
 if [[ -e "$target" ]]; then
   have="$(defaults read "$target/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo unknown)"
-  if (( ! replace )) && ! confirm "Azulejo Studio $have is installed in $place. Replace the app? Your library, models and settings stay."; then
+  if (( ! replace )) && ! confirm "Open Generative AI $have is installed in $place. Replace the app? Your library, models and settings stay."; then
     info "Nothing was replaced. The new version is ready: $DMG"
     exit 0
   fi
 fi
 is_open() { pgrep -qf "/$APP_NAME.app/Contents/MacOS/"; }
 if is_open; then
-  info "Azulejo Studio is open. It is asked to quit, and finishes what it is doing."
+  info "Open Generative AI is open. It is asked to quit, and finishes what it is doing."
   osascript -e "tell application \"$APP_NAME\" to quit" >/dev/null 2>&1 || true
   for _ in $(seq 90); do if ! is_open; then break; fi; sleep 1; done
-  if is_open; then die "Azulejo Studio is still open." "Quit it, then run this again."; fi
+  if is_open; then die "Open Generative AI is still open." "Quit it, then run this again."; fi
 fi
 
 # From the disk image, exactly as somebody else would install it.
@@ -76,6 +76,6 @@ curl -fsS --max-time 30 -o /dev/null "http://localhost:$WEB_PORT/lora-mixer" && 
 
 step "Ready"
 info "Open it from Launchpad or Applications. Terminal isn't needed again."
-info "Your files: $HOME/Azulejo-Studio"
+info "Your files: $HOME/Open-Generative-AI"
 info "Disk image: $DMG"
 info "Free space again: rm -rf '$BUILD_CACHE' '$ROOT/node_modules'"

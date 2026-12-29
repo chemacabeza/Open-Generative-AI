@@ -15,8 +15,8 @@ def check(deb, worker=EXPECTED):
     deb = str(Path(deb).resolve(strict=True))
     def field(name):
         return subprocess.check_output(["dpkg-deb", "-f", deb, name], text=True).strip()
-    if field("Package") != "azulejo-studio":
-        raise ValueError("Choose the Azulejo Studio package.")
+    if field("Package") != "open-generative-ai":
+        raise ValueError("Choose the Open Generative AI package.")
     depends = field("Depends")
     if not re.search(r"(?:^|,)\s*python3(?:\s*\([^)]+\))?\s*(?:,|$)", depends):
         raise ValueError("Declare the python3 system dependency.")
@@ -49,5 +49,5 @@ if __name__ == "__main__":
                         help="Path to the reviewed production worker if locally adapted.")
     args=parser.parse_args()
     version,path,digest=check(args.deb,args.worker)
-    print(f"Azulejo Studio {version}\n{path}\nWorker SHA-256 {digest}")
+    print(f"Open Generative AI {version}\n{path}\nWorker SHA-256 {digest}")
     print("Resource check passed. Run the packaged UI smoke test separately.")

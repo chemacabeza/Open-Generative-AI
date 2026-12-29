@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes Azulejo-Studio-M1.zip on Ubuntu: the committed source, the ARM64 app and checksums of everything.
+"""Makes Open-Generative-AI-M1.zip on Ubuntu: the committed source, the ARM64 app and checksums of everything.
 
   python3 -I scripts/package-mac-zip.py <folder for the ZIP>
 
@@ -21,12 +21,12 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "Azulejo-Studio-M1"
-APP = ROOT / "release/mac-arm64/Azulejo Studio.app"
-REQUIRED = """Install-Azulejo.command install-macos.sh build-macos.sh run.sh scripts/macos/common.sh scripts/macos/build-engine.sh scripts/macos/make-dmg.sh
+NAME = "Open-Generative-AI-M1"
+APP = ROOT / "release/mac-arm64/Open Generative AI.app"
+REQUIRED = """Install-Open-Generative-AI.command install-macos.sh build-macos.sh run.sh scripts/macos/common.sh scripts/macos/build-engine.sh scripts/macos/make-dmg.sh
  scripts/macos/run.sh scripts/desktop-build.mjs desktop/engine.json desktop/main.ts src/lib/server/local/mac.ts training/setup-macos.sh migration/azulejo-migrate.py package.json
- package-lock.json Dockerfile.arm64 compose.arm64.yaml README-macOS.md CLAUDE-MACBOOK-SETUP.md MACOS-PROGRESS.md SHA256SUMS prebuilt/Azulejo-Studio-app-arm64.tar.gz""".split()
-PROGRAMS = ["Install-Azulejo.command", "install-macos.sh", "build-macos.sh", "run.sh", "scripts/macos/build-engine.sh", "scripts/macos/make-dmg.sh", "scripts/macos/run.sh", "training/setup-macos.sh"]
+ package-lock.json Dockerfile.arm64 compose.arm64.yaml MACOS-SETUP.md CLAUDE-MACBOOK-SETUP.md MACOS-PROGRESS.md SHA256SUMS prebuilt/Open-Generative-AI-app-arm64.tar.gz""".split()
+PROGRAMS = ["Install-Open-Generative-AI.command", "install-macos.sh", "build-macos.sh", "run.sh", "scripts/macos/build-engine.sh", "scripts/macos/make-dmg.sh", "scripts/macos/run.sh", "training/setup-macos.sh"]
 FORBIDDEN = re.compile(r"(^|/)(node_modules|\.git|\.next[^/]*|\.stage|\.cache|__pycache__)(/|$)|\.(db|db-wal|db-shm|sqlite|safetensors|ckpt|gguf|pt|pem|key|log|heic|jpe?g)$|(^|/)\.env(?!\.(docker\.)?example$)", re.I)
 SECRET = re.compile(rb"\bhf_[A-Za-z0-9]{30,}|(?<![A-Za-z0-9-])sk-(?=[A-Za-z0-9_-]{0,60}\d)[A-Za-z0-9_-]{32,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|(?<![A-Za-z0-9+/])AKIA[0-9A-Z]{16}(?![A-Za-z0-9+/])|-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----\s+[A-Za-z0-9+/=]{40}|photos\.app\.goo\.gl/(?!AbCdEf)[A-Za-z0-9]{15,}")
 digest = lambda data: hashlib.sha256(data).hexdigest()
@@ -66,8 +66,8 @@ def build(target):
             mode, name = line.split(b" ")[0], line.split(b"\t", 1)[1].decode()
             files[name] = ((ROOT / name).read_bytes(), 0o755 if mode == b"100755" else 0o644)
     app = pack_app()
-    files["prebuilt/Azulejo-Studio-app-arm64.tar.gz"] = (app, 0o644)
-    files["prebuilt/Azulejo-Studio-app-arm64.tar.gz.sha256"] = (f"{digest(app)}  Azulejo-Studio-app-arm64.tar.gz\n".encode(), 0o644)
+    files["prebuilt/Open-Generative-AI-app-arm64.tar.gz"] = (app, 0o644)
+    files["prebuilt/Open-Generative-AI-app-arm64.tar.gz.sha256"] = (f"{digest(app)}  Open-Generative-AI-app-arm64.tar.gz\n".encode(), 0o644)
     files["SHA256SUMS"] = ("".join(f"{digest(data)}  {name}\n" for name, (data, _) in sorted(files.items())).encode(), 0o644)
     part = target.with_name(target.name + ".part")
     with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as out:
@@ -102,7 +102,7 @@ def check(target):
         root = Path(place, NAME)
         app = Path(place, "app")
         app.mkdir()
-        subprocess.run(["tar", "-xzf", str(root / "prebuilt/Azulejo-Studio-app-arm64.tar.gz"), "-C", str(app)], check=True)
+        subprocess.run(["tar", "-xzf", str(root / "prebuilt/Open-Generative-AI-app-arm64.tar.gz"), "-C", str(app)], check=True)
         problems += [f"missing: {name}" for name in REQUIRED if not (root / name).is_file()]
         problems += [f"not executable: {name}" for name in PROGRAMS if not os.access(root / name, os.X_OK)]
         if subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=root, capture_output=True).returncode:

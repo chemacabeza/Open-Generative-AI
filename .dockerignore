@@ -17,6 +17,7 @@
 !docker
 !training
 !tests
+!migration
 desktop/.stage
 # The pinned engine archive may be reused. The build checks its checksum either way.
 desktop/.cache/*

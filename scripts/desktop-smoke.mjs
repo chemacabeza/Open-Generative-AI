@@ -1,6 +1,6 @@
 /*
  * Tests a finished package with tests/desktop:
- *   npm run desktop:smoke -- release/azulejo-studio_<version>_amd64.deb [--installed]
+ *   npm run desktop:smoke -- release/open-generative-ai_<version>_amd64.deb [--installed]
  *   default      extracts it to a read-only temporary folder and runs offline (needs bubblewrap and xvfb)
  *   --installed  really installs it with apt in a disposable Ubuntu 24.04 container (needs Docker)
  *   --model      also makes real local images with this checkpoint, which is only read (extracted package only)
@@ -15,7 +15,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 const root = path.resolve(import.meta.dirname, "..");
-const name = "azulejo-studio";
+const name = "open-generative-ai";
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { installed: { type: "boolean" }, grep: { type: "string" }, model: { type: "string" }, lora: { type: "string" }, second: { type: "string" } } });
 if (positionals.length !== 1 || !existsSync(positionals[0])) {
   console.error("Usage: npm run desktop:smoke -- release/<package>.deb [--installed] [--model <checkpoint>.safetensors [--lora <adapter>.safetensors [--second <checkpoint>.safetensors]]] [--grep <test name>]");

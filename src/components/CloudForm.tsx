@@ -17,14 +17,18 @@ interface Props {
   busy: boolean;
   onDraft: (draft: CloudDraft) => void;
   onGenerate: (input: JobInput, count: number) => void;
+  /** Models of the user's own computer, instead of the cloud's. */
+  own?: CloudTool[];
 }
 
 const loaded = new Map<string, CloudTool[]>();
 
 /** Every cloud model has its own settings, so this form is built from the catalogue. */
-export function CloudForm({ kinds, draft: saved, liveSetup, busy, onDraft, onGenerate }: Props) {
+export function CloudForm({ kinds, draft: saved, liveSetup, busy, onDraft, onGenerate, own }: Props) {
   const wanted = kinds.join(",");
-  const [tools, setTools] = useState<CloudTool[]>(loaded.get(wanted) ?? []);
+  const [found, setTools] = useState<CloudTool[]>(loaded.get(wanted) ?? []);
+  const tools = own ?? found;
+  const mine = own !== undefined;
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
   const [count, setCount] = useState(1);
@@ -32,15 +36,15 @@ export function CloudForm({ kinds, draft: saved, liveSetup, busy, onDraft, onGen
   const [balance, setBalance] = useState<number | null>(null);
 
   useEffect(() => {
-    if (loaded.has(wanted)) return;
+    if (mine || loaded.has(wanted)) return;
     void fetch(`/api/cloud/tools?kinds=${wanted}`).then((response) => (response.ok ? response.json() : Promise.reject())).then((found: CloudTool[]) => {
       loaded.set(wanted, found);
       setTools(found);
     }).catch(() => setFailed(true));
-  }, [wanted]);
+  }, [wanted, mine]);
   useEffect(() => {
-    if (liveSetup === null) void fetch("/api/cloud/account").then((response) => (response.ok ? response.json() : null)).then((answer: { balance: number } | null) => answer && setBalance(answer.balance), () => undefined);
-  }, [liveSetup]);
+    if (!mine && liveSetup === null) void fetch("/api/cloud/account").then((response) => (response.ok ? response.json() : null)).then((answer: { balance: number } | null) => answer && setBalance(answer.balance), () => undefined);
+  }, [liveSetup, mine]);
 
   // Until something is changed, the form shows the first model.
   const tool = tools.find(({ id }) => id === saved?.tool) ?? tools[0] ?? null;
@@ -88,13 +92,13 @@ export function CloudForm({ kinds, draft: saved, liveSetup, busy, onDraft, onGen
     if (empty) return setProblem(`Fill in “${empty.label}”.`);
     const files = Object.fromEntries(Object.entries(draft.files).filter(([, ids]) => ids.length > 0));
     const ratio = draft.values.aspect_ratio;
-    onGenerate({ mode: "live", model: tool.id, prompt: tool.prompt.shown ? draft.prompt.trim() : "", aspectRatio: typeof ratio === "string" ? ratio : "", cloud: { tool: tool.id, values: draft.values, files } }, count);
+    onGenerate({ mode: mine ? "local" : "live", model: tool.id, prompt: tool.prompt.shown ? draft.prompt.trim() : "", aspectRatio: typeof ratio === "string" ? ratio : "", cloud: { tool: tool.id, values: draft.values, files } }, count);
   };
   const main = tool.fields.filter(({ key, required }) => required || ["aspect_ratio", "duration", "resolution", "quality"].includes(key));
   const rest = tool.fields.filter((field) => !main.includes(field));
 
   return (
-    <form aria-label="Cloud settings" className="flex flex-col gap-5" noValidate onSubmit={(event) => {
+    <form aria-label={mine ? "Wan2GP settings" : "Cloud settings"} className="flex flex-col gap-5" noValidate onSubmit={(event) => {
       event.preventDefault();
       generate();
     }}>
@@ -152,7 +156,7 @@ export function CloudForm({ kinds, draft: saved, liveSetup, busy, onDraft, onGen
           <div className="mt-3 grid grid-cols-2 gap-3">{rest.map((field) => <Setting key={`${tool.id}:${field.key}`} field={field} value={draft.values[field.key]} onChange={(value) => setValue(field.key, value)} />)}</div>
         </details>
       )}
-      <Presets kind={`cloud-${kinds[0]}`} value={{ tool: draft.tool, values: draft.values, prompt: draft.prompt }} onUse={(saved) => {
+      <Presets kind={`${mine ? "wan2gp" : "cloud"}-${kinds[0]}`} value={{ tool: draft.tool, values: draft.values, prompt: draft.prompt }} onUse={(saved) => {
         const next = tools.find(({ id }) => id === (saved as CloudDraft).tool);
         if (!next) return setProblem("That preset’s model isn’t in the catalogue anymore.");
         setSearch("");
@@ -168,10 +172,10 @@ export function CloudForm({ kinds, draft: saved, liveSetup, busy, onDraft, onGen
         </label>
         {problem && <p role="alert" className="mt-3 text-sm font-medium text-clay">{problem}</p>}
         <button type="submit" disabled={busy || liveSetup !== null} className="btn btn-main mt-3 min-h-12 w-full text-base">
-          {busy ? "Sending…" : count > 1 ? `Generate ${count} (uses credits for each)` : "Generate (uses credits)"}
+          {busy ? "Sending…" : mine ? (count > 1 ? `Generate ${count}` : "Generate") : count > 1 ? `Generate ${count} (uses credits for each)` : "Generate (uses credits)"}
         </button>
         <p className="mt-1.5 text-sm text-soft">
-          {liveSetup ?? `Your prompt and files are sent to MuAPI, which charges your account.${balance === null ? "" : ` It has ${balance.toLocaleString("en")} left.`}`}
+          {mine ? "Made by Wan2GP. It costs nothing, but a video can take many minutes." : liveSetup ?? `Your prompt and files are sent to MuAPI, which charges your account.${balance === null ? "" : ` It has ${balance.toLocaleString("en")} left.`}`}
         </p>
       </div>
     </form>

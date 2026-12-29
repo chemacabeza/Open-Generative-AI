@@ -3,10 +3,13 @@
 ```
 page (React) ── /api ──> Next.js server ──> JobService ──> demo | local | live
                               │                 │            │       └─ MuAPI over HTTPS
-                              │                 │            └─ sd-cli, one at a time
+                              │                 │            ├─ sd-cli, one at a time
+                              │                 │            └─ Wan2GP: a folder, or an MCP server
                               │                 └─ SQLite, images/, uploads/
                               └─ Model Library: scans, Hugging Face, Civitai, downloads
 ```
+
+The cloud studios take a second way: their pages call `/api/v1`, `/api/app`, `/api/agents` or `/api/workflow` on this server, which adds the key and passes the request on to MuAPI.
 
 The same server runs in the browser version, inside Electron (`desktop/`) and in Docker (`docker/`).
 
@@ -18,13 +21,18 @@ The same server runs in the browser version, inside Electron (`desktop/`) and in
 | `src/lib/server/uploads.ts`, `media.ts` | Chosen files, recognized by content and never by name |
 | `src/lib/server/local/` | The local engine, models and LoRAs |
 | `src/lib/server/training/` | LoRA training: import, datasets, the queue, and the lock that keeps two apps from working in one folder |
+| `src/lib/server/wan2gp/` | Wan2GP: its models, whether their files are there, and one run at a time |
+| `src/cloud-studios/` | The studios of the original Open Generative AI, with their licences. `studio-css.mjs` in `scripts/` keeps their styles inside their own frame |
+| `src/lib/server/cloudProxy.ts` | The only way from those studios to MuAPI. It allows the paths that they use |
+| `src/app/studio`, `workflow`, `agents`, `canvas`, `assistant` | Their pages, in the shared frame `src/components/cloud/CloudStudio.tsx` |
+| `docker/adopt.py` | Copies albums, people, favorites and combinations from an Azulejo Studio, which it only reads |
 | `src/lib/women.ts` | Women Studio's choices, prompt and automatic settings, shared by page and server |
 | `src/lib/server/women/` | Finds the women in the LoRA library, and remembers names, favorites and settings |
 | `src/lib/server/photos/` | Google Photos links, imported pictures stored once by SHA-256, and the official Photos Picker |
 | `src/lib/server/previews/` | Pictures of published LoRAs: synchronization, one folder per model, matching by SHA-256 |
 | `docker/trainer.cjs` | The training service in Docker. The studio runs `tool.py` and `run.py` in it through a socket file, and nothing else |
 | `training/` | What runs in the trainer's own Python: `setup.sh` installs it, `tool.py` prepares and measures pictures, `run.py` starts sd-scripts |
-| `src/components/Studio.tsx` | The one page. `useRoute.ts` keeps the section in the address |
+| `src/components/Studio.tsx` | The main page. `useRoute.ts` keeps the section in the address |
 
 ## Rules that hold everywhere
 
@@ -38,3 +46,7 @@ The same server runs in the browser version, inside Electron (`desktop/`) and in
 - Files are named by the server. A request can only name an ID.
 - The server answers `localhost` and `127.0.0.1` only, and refuses other sites.
 - Electron runs with the sandbox, context isolation and no Node.js in the page.
+
+## Names from before
+
+The app was called Azulejo Studio. These names stay, so that existing data, settings and scripts go on working: variables that start with `AZULEJO_`, the database file `azulejo.db`, backups called `azulejo-…`, and the secret `azulejo_keys`. Settings for Docker start with `OGA_`, and the older names are still read.

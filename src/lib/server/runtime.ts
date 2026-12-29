@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { CloudProxy } from "./cloudProxy";
 import { Combinations } from "./combinations";
 import { openDb } from "./db";
 import { JobService } from "./jobService";
@@ -20,6 +21,7 @@ import { Uploads } from "./uploads";
 import { Prompts } from "./prompts/prompts";
 import { Vision } from "./prompts/vision";
 import { readGpu } from "./local/gpu";
+import { localProviders, Wan2gp } from "./wan2gp/wan2gp";
 import { Women } from "./women/women";
 
 const TICK_MS = 250;
@@ -27,7 +29,11 @@ const TICK_MS = 250;
 interface Runtime {
   jobs: JobService;
   live: { available: boolean; balance?: () => Promise<number | null> };
+  /** What the cloud studios ask of MuAPI goes through here. */
+  cloud: CloudProxy;
   uploads: Uploads;
+  /** Videos made on the user's own computer. */
+  wan2gp: Wan2gp;
   presets: Presets;
   /** Only the desktop app bundles the engine. */
   local: LocalAi | null;
@@ -55,6 +61,16 @@ export function getRuntime(): Runtime {
   return (holder.__azulejo ??= start());
 }
 
+/** Where SDXL Base is: in the app's own folder, or in one that is only read. */
+function trainingBase(own: string) {
+  let others: string[] = [];
+  try {
+    others = JSON.parse(process.env.AZULEJO_FOLDERS || "[]") as string[];
+  } catch {}
+  const places = [own, ...others].map((folder) => path.join(/* turbopackIgnore: true */ folder, "sd_xl_base_1.0.safetensors"));
+  return places.find((file) => existsSync(/* turbopackIgnore: true */ file)) ?? places[0];
+}
+
 function start(): Runtime {
   const dataDir = path.resolve(/* turbopackIgnore: true */ process.env.AZULEJO_DATA_DIR || "data");
   const folders = studioFolders();
@@ -64,28 +80,39 @@ function start(): Runtime {
   const engine = process.env.AZULEJO_ENGINE_DIR;
   const local: LocalAi | null = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, oneStorage: Boolean(process.env.AZULEJO_STORAGE), loraFolder: folders.loras, modelFolder: folders.models, uploads, creator: () => previews.creator, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
   if (local && process.env.AZULEJO_EXECUTION === "demo") local.engine.off = DEMO_ONLY;
+  const wan2gp: Wan2gp = new Wan2gp({
+    dataDir,
+    uploads,
+    off: process.env.AZULEJO_EXECUTION === "demo" ? DEMO_ONLY : null,
+    busy: () => local?.engine.working === true || training.usesCard(),
+    onIdle: () => local?.engine.wake(),
+  });
   const jobs = new JobService({
     db,
     storage: new ImageStorage(dataDir),
     uploads,
     providers: {
       demo: createDemoProvider(db, Number(process.env.AZULEJO_DEMO_DELAY_MS) || 5000),
-      ...(local && { local: local.engine }),
+      local: localProviders(local?.engine ?? null, wan2gp),
       ...(apiKey && { live: createMuapiProvider(apiKey, process.env.MUAPI_BASE_URL || undefined, uploads) }),
     },
   });
 
-  const training = new Training({
+  const training: Training = new Training({
     folder: folders.training,
     scripts: process.env.AZULEJO_TRAINING_SCRIPTS || path.join(/* turbopackIgnore: true */ process.cwd(), "training"),
     ...(process.env.AZULEJO_TRAINER_SOCKET && process.env.AZULEJO_TRAINER_CLIENT && { service: { socket: process.env.AZULEJO_TRAINER_SOCKET, client: process.env.AZULEJO_TRAINER_CLIENT } }),
     loraFolder: folders.loras,
-    base: path.join(folders.models, "sd_xl_base_1.0.safetensors"),
+    base: trainingBase(folders.models),
     local,
     others: process.env.AZULEJO_TRAINED_FOLDER || undefined,
     civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
   });
   training.connect(jobs);
+  if (local) {
+    const trains = local.engine.hold;
+    local.engine.hold = () => trains() || wan2gp.working;
+  }
   const previews: Previews = new Previews({
     db,
     trained: () => training.trained(),
@@ -172,7 +199,9 @@ function start(): Runtime {
   return {
     jobs,
     live: { available: Boolean(apiKey), ...(apiKey && { balance: () => readBalance(apiKey, process.env.MUAPI_BASE_URL || undefined) }) },
+    cloud: new CloudProxy({ key: apiKey || null, base: process.env.MUAPI_BASE_URL || undefined, accepted: (what) => jobs.adopt(what) }),
     uploads,
+    wan2gp,
     presets: new Presets(db),
     local,
     training,
@@ -183,6 +212,7 @@ function start(): Runtime {
     offers,
     combinations: new Combinations({ db, picture: (id) => jobs.image(id) !== null }),
     close: async () => {
+      wan2gp.close();
       clearInterval(trainingTimer);
       clearInterval(previewTimer);
       clearInterval(photosTimer);

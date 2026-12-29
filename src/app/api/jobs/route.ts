@@ -24,7 +24,7 @@ export function POST(request: NextRequest) {
     const find = (model: string) => findModel(model) ?? local?.registry.list().filter((each) => each.id === model).map(localModelInfo)[0];
     const { id, input, modelName } = parseCreateRequest(await request.json().catch(() => null), find, (value, prompt) => parseCloud(value, prompt, uploads));
     // Answer once the request is recorded; the submission continues on the server.
-    const { job, created } = jobs.create(id, input.mode === "local" && local ? local.prepare(input) : input, input.cloud ? toolName(input.cloud.tool) : modelName, input.cloud ? toolOutput(input.cloud.tool) : "image");
+    const { job, created } = jobs.create(id, input.mode === "local" && !input.cloud && local ? local.prepare(input) : input, input.cloud ? toolName(input.cloud.tool) : modelName, input.cloud ? toolOutput(input.cloud.tool) : "image");
     return Response.json(job, { status: created ? 201 : 200 });
   });
 }

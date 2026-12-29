@@ -35,6 +35,8 @@ export async function startFakeMuapi() {
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url!, "http://fake");
     const key = request.headers["x-api-key"] as string | undefined;
+    // What the cloud studios read: nothing has been made there yet.
+    if (request.method === "GET" && /^\/(agents|workflow|app)(\/|$)|^\/api\/v1\/(?!predictions\/|account\/)/.test(pathname)) return json(response, 200, pathname.endsWith("/profile") ? { agent: { agent_id: "a1", name: "Helper", description: "Answers questions" }, stats: {}, recent_chats: [] } : pathname.includes("by-slug") ? { id: "a1", agent_id: "a1", slug: "helper", name: "Helper", description: "Answers questions", messages: [] } : []);
     if (pathname === "/api/v1/account/balance") return json(response, 200, { balance: 42 });
     if (request.method === "POST" && pathname === "/api/v1/upload_file") {
       const form = await new Response(request as unknown as ReadableStream, { headers: { "Content-Type": request.headers["content-type"]! } }).formData();

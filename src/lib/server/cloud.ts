@@ -1,10 +1,12 @@
-import { buildRequest, findTool } from "../cloud/catalog/payloads";
+import { buildRequest, findTool as findCloudTool } from "../cloud/catalog/payloads";
 import type { CloudField, CloudRequest, CloudValue, CloudValues } from "../cloud/tools";
+import { wan2gpTool } from "./wan2gp/wan2gp";
 import type { Uploads } from "./uploads";
 import { ValidationError } from "./validation";
 
 const MAX_TEXT = 5000;
 const MAX_ENTRIES = 50;
+const findTool = (id: string) => findCloudTool(id) ?? wan2gpTool(id);
 
 /** Checks a cloud request against the catalogue. Whatever isn't in the form's own fields is refused. */
 export function parseCloud(value: unknown, prompt: string, uploads: Uploads): CloudRequest {

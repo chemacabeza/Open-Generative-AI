@@ -1,5 +1,6 @@
 import type { CloudKind } from "./cloud/tools";
 import type { JobInput, JobView } from "./jobs";
+import { isStudio, type StudioId } from "./studios";
 import type { Tab } from "@/components/library/ModelLibrary";
 
 export type Section = "dashboard" | "women" | "mixer" | "image" | "editing" | "video" | "audio" | "training" | "photos" | "queue" | "history";
@@ -29,10 +30,17 @@ export const KINDS: Record<Making, CloudKind[]> = {
   audio: ["audio"],
 };
 
+/** The cloud studio that a job came from, if one did. */
+export const madeInStudio = ({ cloud }: Pick<JobInput, "cloud">): StudioId | null => {
+  const [kind, id] = cloud?.tool.split("/") ?? [];
+  return kind === "studio" && isStudio(id) ? id : null;
+};
+
 /** Where a job was made, and so where it can be made again. */
-export function sectionOf({ cloud, settings }: Pick<JobInput, "cloud" | "settings">): Making {
+export function sectionOf({ cloud, settings, media }: Pick<JobInput, "cloud" | "settings"> & Partial<Pick<JobView, "media">>): Making {
   if (settings?.edit) return "editing";
   if (!cloud) return "image";
+  if (madeInStudio({ cloud })) return media ?? "image";
   const kind = cloud.tool.split("/")[0] as CloudKind;
   return (Object.keys(KINDS) as Making[]).find((section) => KINDS[section].includes(kind)) ?? "image";
 }

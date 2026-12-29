@@ -40,16 +40,16 @@ describe("local requests only", () => {
   const check = (headers: Record<string, string>) => isLocalRequest(new Headers(headers));
 
   it("allows this computer's own pages", () => {
-    expect(check({ host: "localhost:4310" })).toBe(true);
-    expect(check({ host: "127.0.0.1:4310", origin: "http://127.0.0.1:4310" })).toBe(true);
+    expect(check({ host: "localhost:4320" })).toBe(true);
+    expect(check({ host: "127.0.0.1:4320", origin: "http://127.0.0.1:4320" })).toBe(true);
   });
 
   it("refuses other sites, other ports and rebound hosts", () => {
-    expect(check({ host: "localhost:4310", origin: "https://evil.example" })).toBe(false);
-    expect(check({ host: "localhost:4310", origin: "http://localhost:9999" })).toBe(false);
-    expect(check({ host: "evil.example:4310" })).toBe(false);
+    expect(check({ host: "localhost:4320", origin: "https://evil.example" })).toBe(false);
+    expect(check({ host: "localhost:4320", origin: "http://localhost:9999" })).toBe(false);
+    expect(check({ host: "evil.example:4320" })).toBe(false);
     expect(check({ host: "localhost.evil.example" })).toBe(false);
-    expect(check({ host: "localhost:4310", origin: "null" })).toBe(false);
+    expect(check({ host: "localhost:4320", origin: "null" })).toBe(false);
     expect(check({})).toBe(false);
   });
 });

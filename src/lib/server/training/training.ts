@@ -110,7 +110,7 @@ export class Training {
     return {
       folder,
       free: problem ? 0 : freeAt(folder),
-      problem: problem ?? (this.elsewhere() ? "Another Azulejo Studio is working in the training folder. You can look, but not change anything." : null),
+      problem: problem ?? (this.elsewhere() ? "Another Open Generative AI is working in the training folder. You can look, but not change anything." : null),
       engine: this.engine.view(),
       base: { path: base, ready: existsSync(base) },
       gpu: this.gpu,
@@ -203,7 +203,7 @@ export class Training {
     const problem = this.problem();
     if (problem) throw new TrainingError(problem, 409);
     this.claim();
-    if (!this.owned) throw new TrainingError("Another Azulejo Studio is using the training folder. Close it to work here.", 409);
+    if (!this.owned) throw new TrainingError("Another Open Generative AI is using the training folder. Close it to work here.", 409);
   }
 
   /** Takes the folder while there is work. An app that is only open doesn't keep others out. */

@@ -4,6 +4,7 @@ import type { CloudRequest } from "../cloud/tools";
 import type { JobInput } from "../jobs";
 import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type LocalEdit, type LocalSettings, type MixPerson, type ModelInfo } from "../models";
 import { MOST_PASSES, readMix } from "../mixer";
+import { isWan2gp } from "../wan2gp";
 import { readLook, readReference } from "../women";
 
 /** The IDs that Women Studio makes. */
@@ -25,9 +26,10 @@ export function parseCreateRequest(
   if (!isRequestId(requestId)) throw new ValidationError("The request ID is missing or malformed.");
   if (mode !== "demo" && mode !== "local" && mode !== "live") throw new ValidationError("Choose Demo, Local AI or MuAPI Cloud.");
   if (cloud !== undefined && cloud !== null) {
-    if (mode !== "live" || !readCloud) throw new ValidationError("Cloud models need MuAPI Cloud.");
+    if (mode === "demo" || !readCloud) throw new ValidationError("Cloud models need MuAPI Cloud.");
     if (typeof prompt !== "string" || prompt.trim().length > MAX_CLOUD_PROMPT) throw new ValidationError(`Keep the prompt under ${MAX_CLOUD_PROMPT} characters.`);
     const request = readCloud(cloud, prompt.trim());
+    if (isWan2gp(request.tool) !== (mode === "local")) throw new ValidationError(mode === "local" ? "That model needs MuAPI Cloud." : "That model only runs on your own computer.");
     const ratio = request.values.aspect_ratio;
     return { id: requestId, input: { mode, model: request.tool, prompt: prompt.trim(), aspectRatio: typeof ratio === "string" ? ratio : "", cloud: request }, modelName: null };
   }

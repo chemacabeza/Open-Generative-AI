@@ -1,7 +1,7 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-const APP = "azulejo-studio";
+const APP = "open-generative-ai";
 
 export interface Profile {
   /** The library: azulejo.db and images/. */
@@ -17,8 +17,8 @@ export interface Profile {
 export function resolveProfile(env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platform = process.platform): Profile {
   if (platform === "darwin") {
     const library = path.join(home, "Library");
-    const config = path.join(library, "Application Support", "Azulejo Studio");
-    return { data: path.join(config, "Library"), config, state: path.join(config, "State"), cache: path.join(library, "Caches", "Azulejo Studio"), settingsFile: path.join(config, "config.env"), logFile: path.join(library, "Logs", "Azulejo Studio", "studio.log") };
+    const config = path.join(library, "Application Support", "Open Generative AI");
+    return { data: path.join(config, "Library"), config, state: path.join(config, "State"), cache: path.join(library, "Caches", "Open Generative AI"), settingsFile: path.join(config, "config.env"), logFile: path.join(library, "Logs", "Open Generative AI", "studio.log") };
   }
   const base = (name: string, fallback: string) => {
     const value = env[name];
@@ -36,10 +36,10 @@ export function resolveProfile(env: NodeJS.ProcessEnv, home: string, platform: N
   };
 }
 
-const HEADER = "# Azulejo Studio settings. Only your user account can read this file.\n";
+const HEADER = "# Open Generative AI settings. Only your user account can read this file.\n";
 const SECTIONS = {
   MUAPI_API_KEY: `# MuAPI Cloud: put your MuAPI key after the equals sign, save this file, then
-# quit and reopen Azulejo Studio. Each cloud image uses your MuAPI credits.
+# quit and reopen Open Generative AI. Each cloud image uses your MuAPI credits.
 # Demo and Local AI don't need a key.`,
   HF_TOKEN: `# Hugging Face (optional): the app asks for this token itself and keeps it
 # encrypted, so leave this empty. A token written here is used instead. It is only

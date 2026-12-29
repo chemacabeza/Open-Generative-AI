@@ -390,7 +390,7 @@ export class LocalAi {
     const { path: folder, problem: unusable } = this.modelDestination();
     const identity = { repo: repo.id, revision: repo.revision, file: file.path, size: file.size, sha256: file.sha256 ?? "" };
     const special = this.worker.supports(identity);
-    const unfit = file.state === "blocked" || file.state === "unchecked" ? file.note : !file.sha256 || !file.size ? "Hugging Face doesn't publish a size and checksum for this file, so it can't be verified." : !special && this.worker.isNamed(repo.id, file.path) ? "Hugging Face now publishes a different file under this name than the one this app knows, so it isn't installed. Look for a newer version of Azulejo Studio." : null;
+    const unfit = file.state === "blocked" || file.state === "unchecked" ? file.note : !file.sha256 || !file.size ? "Hugging Face doesn't publish a size and checksum for this file, so it can't be verified." : !special && this.worker.isNamed(repo.id, file.path) ? "Hugging Face now publishes a different file under this name than the one this app knows, so it isn't installed. Look for a newer version of Open Generative AI." : null;
     const existing = unfit ? null : await this.sameFile(file.size, file.sha256!);
     const { target, conflict, taken } = unfit || existing ? { target: this.usualPlace(folder, identity), conflict: null, taken: null } : this.placeFor(folder, identity);
     const started = this.downloads.unfinished().some(({ sha256 }) => sha256 === file.sha256);
@@ -540,7 +540,7 @@ export class LocalAi {
       if (!known) throw new ModelError("That model isn't in the list anymore. Nothing was started. Review the models again.");
       if (known.revision !== each.revision || known.sha256 !== each.sha256 || known.size !== each.size) throw new ModelError(`${known.name} changed on Hugging Face in the meantime. Nothing was started. Review the models again.`);
       if ((known.state !== "ready" && known.state !== "untested") || !known.sha256) throw new ModelError(`${known.name} can't be downloaded. ${known.reason ?? ""} Nothing was started.`);
-      if (this.worker.isNamed(known.repo, known.file) && !this.worker.supports({ ...known, sha256: known.sha256 })) throw new ModelError(`Hugging Face now publishes a different file for ${known.name} than the one this app knows. Nothing was started. Look for a newer version of Azulejo Studio.`);
+      if (this.worker.isNamed(known.repo, known.file) && !this.worker.supports({ ...known, sha256: known.sha256 })) throw new ModelError(`Hugging Face now publishes a different file for ${known.name} than the one this app knows. Nothing was started. Look for a newer version of Open Generative AI.`);
       if (!chosen.has(known.sha256)) chosen.set(known.sha256, known);
     }
     const started = new Set(this.downloads.unfinished().map(({ sha256 }) => sha256));

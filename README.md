@@ -1,35 +1,54 @@
-# Azulejo Studio
+# Open Generative AI
 
-A single-user studio for images, video and sound that runs on your computer. Type a prompt, generate, and close or reload the page whenever you like: the result still arrives in your history, and the same request is never paid for twice.
+One studio for pictures, video and sound, made on your own computer where that is possible. It brings together what used to be separate programs: local pictures with Stable Diffusion, LoRAs and characters, LoRA training, private photo albums, and the cloud studios of the original Open Generative AI.
 
-Three ways to make an image, always chosen by you and never swapped for one another:
+```bash
+./run.sh
+```
 
-- **Local AI** runs a Stable Diffusion model on your computer. In the desktop app and [Docker](README-DOCKER.md). Nothing leaves the computer.
-- **MuAPI Cloud** sends your prompt to MuAPI and uses your MuAPI credits.
-- **Demo** draws simple artwork with a small program. It is free and is not AI.
+That checks the computer, builds the app the first time, starts it and opens <http://localhost:4321>. It needs Docker, and uses an NVIDIA card if there is one. See [INSTALLATION.md](INSTALLATION.md) ([en español](INSTALLATION.md#instalación-en-español)).
 
-The studio runs as an [Ubuntu desktop app](#ubuntu-desktop-app), a [Mac app](README-macOS.md) for Apple silicon, or a [web version](#web-version) that you start from a terminal. Each has its own library.
+| Guide | About |
+|---|---|
+| [INSTALLATION.md](INSTALLATION.md) | First installation, in English and Spanish |
+| [DOCKER.md](DOCKER.md) | Commands, folders, keys, backups, security |
+| [GPU-SETUP.md](GPU-SETUP.md) | NVIDIA cards, memory, training, local video |
+| [MACOS-SETUP.md](MACOS-SETUP.md) | The Mac app for Apple silicon |
+| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | When something doesn't work |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How it is built |
+| [MERGE-REPORT.md](MERGE-REPORT.md), [MIGRATION.md](MIGRATION.md), [CHANGELOG.md](CHANGELOG.md) | Where the parts came from, the database, and what changed |
+
+## Where things are made
+
+You always choose, and one is never swapped for another:
+
+- **Local** uses a Stable Diffusion model on this computer. Nothing leaves it.
+- **Wan2GP** makes videos on your own graphics card, if you have installed that program.
+- **MuAPI Cloud** sends your prompt and files to MuAPI, and uses your MuAPI credits.
+- **Demo** draws simple artwork with a small program. It is free, and it isn't AI.
 
 ## Sections
 
 | Section | What it does | Where it runs |
 |---|---|---|
-| Dashboard | Shows what is running, the graphics card, free space and the latest results | |
-| Image Generation | Text to image, with LoRAs, presets, prompt help and batches of up to 4 | Local, MuAPI, Demo |
-| Image Editing | Changes a whole picture, a painted part, or extends it. Cloud models also upscale, remove backgrounds and combine reference pictures | Local, MuAPI |
-| Video Generation | Video from text, pictures or video, recasting, motion control and lip sync | MuAPI |
+| Dashboard | What is running, the graphics card, free space and the latest results | |
+| Women Studio | Photographs of the characters in your LoRAs, with one click, and a prompt gallery | Local |
+| LoRA Mixer | One or two characters with clothing, style, place and light, from LoRAs or prompt presets | Local |
+| Image Generation | Text to image with LoRAs, presets, prompt help and batches of up to 4 | Local, MuAPI, Demo |
+| Image Editing | Changes a whole picture, a painted part, or extends it. Cloud models also upscale, remove backgrounds and combine references | Local, MuAPI |
+| Video Generation | From text, pictures or video, recasting, motion control and lip sync | Wan2GP, MuAPI |
 | Audio Generation | Music, speech and sound | MuAPI |
-| LoRA Training Studio | Imports your pictures, prepares and reviews datasets, trains SDXL LoRAs, tests and installs them | Local, NVIDIA |
-| Civitai images | Your published LoRAs with their pictures: covers, a full-size gallery, prompts, and datasets made from them | Local; downloads need no key |
 | Local Models, Hugging Face, Civitai, LoRA Manager, Downloads | The Model Library | Local |
-| Generation Queue | What waits or runs, and cloud requests that were never confirmed | |
-| History | Everything you made | |
+| Layers, Cinema, Marketing, AI Influencer, AI Clipping, Vibe Motion, Design Agent, Agents, Workflows, Explore Apps, MCP and CLI | The cloud studios of the original Open Generative AI | MuAPI |
+| Google Photos | A private library for your shared albums and pictures | Local |
+| LoRA Training Studio | Imports your pictures, prepares datasets, trains SDXL LoRAs, tests and installs them | Local, NVIDIA |
+| Generation Queue, History, Settings | What waits, everything you made, and your choices | |
 
-Video and sound need a MuAPI key and use credits. There is no local video engine. Local editing needs a Stable Diffusion 1.x or SDXL checkpoint. It re-encodes the whole picture, so unpainted parts can change very slightly, and seams can show where new meets old.
+Things to know:
 
-A file that you choose stays in the `uploads` folder of your library until you start a cloud model with it. Only then is it sent to MuAPI. Files that no history entry uses are deleted after a day.
-
-The cloud catalogue comes from Open Generative AI (MIT). See [MERGE-REPORT.md](MERGE-REPORT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [MIGRATION.md](MIGRATION.md) and [CHANGELOG.md](CHANGELOG.md).
+- Sound, and all cloud studios, need a MuAPI key and use credits. Without a key you can look around. The example pictures in those studios come from MuAPI's servers.
+- Local editing re-encodes the whole picture, so unpainted parts can change very slightly, and seams can show where new meets old.
+- A file that you choose in Image Editing, Video or Audio stays here until you start a cloud model with it. The cloud studios send a file as soon as you add it.
 
 ## Ubuntu desktop app
 
@@ -37,14 +56,14 @@ For Ubuntu 24.04 on 64-bit Intel or AMD (`amd64`). The installed app needs no te
 
 ```bash
 npm install
-npm run desktop:deb                                             # writes release/azulejo-studio_0.5.0_amd64.deb
-sudo apt install ./release/azulejo-studio_0.5.0_amd64.deb       # install or upgrade
-sudo apt remove azulejo-studio                                  # uninstall; your images stay
+npm run desktop:deb                                             # writes release/open-generative-ai_3.0.0_amd64.deb
+sudo apt install ./release/open-generative-ai_3.0.0_amd64.deb       # install or upgrade
+sudo apt remove open-generative-ai                                  # uninstall; your images stay
 ```
 
-Open **Azulejo Studio** from the application menu (press the Super key and type "azulejo"), or run `azulejo-studio`. **Download** opens a normal Save dialog.
+Open **Open Generative AI** from the application menu (press the Super key and type "generative"), or run `open-generative-ai`. **Download** opens a normal Save dialog.
 
-Installing also adds an AppArmor profile, `/etc/apparmor.d/azulejo-studio`, which Ubuntu 24.04 needs before Chromium's sandbox can work. Uninstalling removes it.
+Installing also adds an AppArmor profile, `/etc/apparmor.d/open-generative-ai`, which Ubuntu 24.04 needs before Chromium's sandbox can work. Uninstalling removes it.
 
 ### Local AI
 
@@ -53,7 +72,7 @@ Choose **Local AI**, then **Model Library**. It has five views:
 - **Installed** lists checkpoints and LoRAs on this computer. **Scan local models** looks in the app's own folder, `~/Fooocus/models`, `~/Fooocus/LoRAs`, and the checkpoint and LoRA folders of ComfyUI, Stable Diffusion WebUI and Forge. Add other places with **Add a folder**, or type the path if the file window gives trouble. Files are used where they are. Nothing is copied, a file that appears twice is listed once, and removing one from a list never deletes it.
 - **Hugging Face** lists models that can run on this computer. It starts with a few suggested ones and the most used of each family, and **Discover more models** looks further, for whatever the filters ask for. Nothing is taken for granted from a name: one file per model is chosen, and its first bytes decide whether it can run here. Stable Diffusion 2.x, Playground v2.5, SSD-1B, v-prediction models and models in parts are listed as incompatible, with the reason. **Download all compatible models** asks once, for one file per distinct model that the filters show, with the total size, the free space, the estimated time and the licenses. More can be added while others download, and nothing is downloaded twice. If one fails, the others go on, and after a restart they continue where they stopped. You choose how many run at the same time, from 1 to 4. A model that is already on this computer is used from where it is.
 - **Hugging Face account** is optional. Connect one for models that need access. The token is checked first, kept encrypted with your desktop's keyring, and only sent to Hugging Face. Models without access are left out of every batch.
-  It also searches the Hub by name or author, or opens a repository from `author/name` or its address. Every file says whether it can run here and why. Before a download you see the revision, license, size, destination and free space. If the same file is already on this computer, you can use that one. **Download to Local Models** opens one review, and nothing is transferred before **Confirm download**. Checkpoints go to `/media/Shared/Azulejo-Studio/Models` unless you choose another folder with **Change folder**. If the drive isn't connected, the app says so and never saves somewhere else instead. Checkpoints are kept out of LoRAs folders. A file that has the same name but other content stays, and the new one gets a different place. **Copy download link** and **Download in browser** (under **More** for files that can run) are for the exact revision shown and separate from the app's installer. If you downloaded a checkpoint that way, **Import downloaded file** in the review checks it and uses it where it is or copies it. The original always stays. For models that need access, **Sign in** and **Request access** open Hugging Face in your browser. The app never sees your password.
+  It also searches the Hub by name or author, or opens a repository from `author/name` or its address. Every file says whether it can run here and why. Before a download you see the revision, license, size, destination and free space. If the same file is already on this computer, you can use that one. **Download to Local Models** opens one review, and nothing is transferred before **Confirm download**. Checkpoints go to `~/Open-Generative-AI/Models` unless you choose another folder with **Change folder**. If the drive isn't connected, the app says so and never saves somewhere else instead. Checkpoints are kept out of LoRAs folders. A file that has the same name but other content stays, and the new one gets a different place. **Copy download link** and **Download in browser** (under **More** for files that can run) are for the exact revision shown and separate from the app's installer. If you downloaded a checkpoint that way, **Import downloaded file** in the review checks it and uses it where it is or copies it. The original always stays. For models that need access, **Sign in** and **Request access** open Hugging Face in your browser. The app never sees your password.
 - **Local LoRAs** is described [below](#loras).
 - **My Civitai LoRAs** is described [below](#my-civitai-loras).
 - **Downloads** shows progress, and can pause, resume, retry and cancel. Files only become usable after their size, published SHA-256 and structure are checked. `sd_xl_base_1.0.safetensors` from Stability AI is transferred by a small Python program inside the app's package. It runs in the background with Ubuntu's own Python, and only knows that one file.
@@ -66,7 +85,7 @@ The model you used last is selected the next time you open the app. The panel un
 
 **Add LoRAs…** opens a gallery of the LoRAs that fit the chosen model. Click a picture to select it, set its strength on the card, and open its other pictures with **Preview gallery**. A LoRA without a picture has **Add cover image**. The app keeps its own copy in `LoRAs/Previews/_covers/`, and synchronizing with Civitai never changes it.
 
-**Manage LoRAs…** opens **Local LoRAs**, which shows the LoRAs of every scanned folder as a grid or a list. Until you choose a folder, that includes `/media/Shared/Azulejo-Studio/LoRAs`. Search by name or trigger word, filter by family, folder or favorites, and sort by name, date or size. New, changed, renamed and removed files show up by themselves a few seconds after they are finished, also when a drive is connected again. The app only looks while the library is open. **Refresh** looks right away. A picture with the same name as the LoRA, such as `blue.preview.png` or `blue.jpg`, is shown with it. Trigger words also come from `blue.civitai.info` or `blue.json` next to the file.
+**Manage LoRAs…** opens **Local LoRAs**, which shows the LoRAs of every scanned folder as a grid or a list. Until you choose a folder, that includes `~/Open-Generative-AI/LoRAs`. Search by name or trigger word, filter by family, folder or favorites, and sort by name, date or size. New, changed, renamed and removed files show up by themselves a few seconds after they are finished, also when a drive is connected again. The app only looks while the library is open. **Refresh** looks right away. A picture with the same name as the LoRA, such as `blue.preview.png` or `blue.jpg`, is shown with it. Trigger words also come from `blue.civitai.info` or `blue.json` next to the file.
 
 Add LoRAs to the **Mix**, set their strengths, and save it under a name if you want to use it again. Saved mixes can be renamed. **Copy mix** copies names, file paths, trigger words or LoRA tags for other programs. **Apply to image** checks every file once more and puts the mix into the image settings. It doesn't start an image. In this view, Ctrl+K goes to the search, F5 refreshes the list and Ctrl+S saves the mix. Favorites and mixes are saved for your user and refer to a file's content, so they survive moved files and disconnected drives.
 
@@ -98,14 +117,14 @@ The engine is [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.
 
 ### MuAPI Cloud on the desktop
 
-Choose **Settings > Open settings file**. It opens `~/.config/azulejo-studio/config.env`, which only your user account can read. Put your key after `MUAPI_API_KEY=`, save, then quit and reopen the app. The same file can hold `HF_TOKEN` and `CIVITAI_API_KEY`, but the app asks for those itself, in Model Library. Each is only sent to its own service. Keys set in a terminal are ignored on purpose, so the app behaves the same however you open it.
+Choose **Settings > Open settings file**. It opens `~/.config/open-generative-ai/config.env`, which only your user account can read. Put your key after `MUAPI_API_KEY=`, save, then quit and reopen the app. The same file can hold `HF_TOKEN` and `CIVITAI_API_KEY`, but the app asks for those itself, in Model Library. Each is only sent to its own service. Keys set in a terminal are ignored on purpose, so the app behaves the same however you open it.
 
 ### Bring in images from the web version
 
 This works only while the desktop history is still empty, before you make the first image. Models you added are kept. Choose **File > Import Web Library** and pick this project's `data` folder, or quit the app and run:
 
 ```bash
-azulejo-studio --import-library="$PWD/data"
+open-generative-ai --import-library="$PWD/data"
 ```
 
 Everything is copied and checked before it is used. If anything is wrong, the partial copy is discarded. The web version's library is never changed, and it can keep running.
@@ -114,10 +133,10 @@ Everything is copied and checked before it is used. If anything is wrong, the pa
 
 | What | Where | Setting it follows |
 |---|---|---|
-| Images, history, model list, LoRA catalog and downloads | `~/.local/share/azulejo-studio/` | `XDG_DATA_HOME` |
-| Settings and API key | `~/.config/azulejo-studio/` | `XDG_CONFIG_HOME` |
-| Log (`studio.log`) and window state | `~/.local/state/azulejo-studio/` | `XDG_STATE_HOME` |
-| Cache | `~/.cache/azulejo-studio/` | `XDG_CACHE_HOME` |
+| Images, history, model list, LoRA catalog and downloads | `~/.local/share/open-generative-ai/` | `XDG_DATA_HOME` |
+| Settings and API key | `~/.config/open-generative-ai/` | `XDG_CONFIG_HOME` |
+| Log (`studio.log`) and window state | `~/.local/state/open-generative-ai/` | `XDG_STATE_HOME` |
+| Cache | `~/.cache/open-generative-ai/` | `XDG_CACHE_HOME` |
 
 Restarting, upgrading and uninstalling keep all of these. To erase everything, uninstall and then delete the folders yourself.
 
@@ -129,9 +148,9 @@ Electron starts the bundled Next.js server on a free port that only this compute
 
 ```bash
 npm run desktop:dev                                             # builds and opens it, with a separate profile in .desktop-dev/
-npm run desktop:smoke -- release/azulejo-studio_0.5.0_amd64.deb              # tests the extracted package offline
-npm run desktop:smoke -- release/azulejo-studio_0.5.0_amd64.deb --installed  # really installs it, in a disposable Ubuntu container
-npm run desktop:smoke -- release/azulejo-studio_0.5.0_amd64.deb --model /path/to/sdxl.safetensors --lora /path/to/lora.safetensors  # also makes real local images
+npm run desktop:smoke -- release/open-generative-ai_3.0.0_amd64.deb              # tests the extracted package offline
+npm run desktop:smoke -- release/open-generative-ai_3.0.0_amd64.deb --installed  # really installs it, in a disposable Ubuntu container
+npm run desktop:smoke -- release/open-generative-ai_3.0.0_amd64.deb --model /path/to/sdxl.safetensors --lora /path/to/lora.safetensors  # also makes real local images
 ```
 
 The build needs `unzip` and, the first time, internet. The smoke tests need `bubblewrap` and `xvfb`, or Docker for `--installed`. `--model` takes an SDXL checkpoint, which is only read. Neither installs anything on this computer or opens your library. For a new release, raise `version` in `package.json` first. The code is in `desktop/`, and the build scripts are in `scripts/`.
@@ -149,7 +168,7 @@ The drawings on the style cards are replaced by your own newest photograph in ea
 
 ## Google Photos
 
-**Google Photos** in the sidebar is a private library on this computer, kept in `Google-Photos` on the shared drive.
+**Google Photos** in the sidebar is a private library on this computer, kept in `Google-Photos` on your storage folder.
 
 - **Links.** Paste one link, or many at once. The studio opens each one like any visitor and keeps its title and cover. A card says whether the link opens, asks for a sign-in or has expired. Repeated links are ignored.
 - **Pictures.** Google lets no app read a shared album, not even your own. Open the album, choose **Download all**, and drop the ZIP file on the album here. You can also drop single pictures. Each picture is stored once, as the unchanged original.
@@ -168,7 +187,7 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:4310>. The app only accepts connections from this computer.
+Open <http://localhost:4320>. The app only accepts connections from this computer.
 
 For the faster production version, run `npm run build` and then `npm start` (same address, so stop `npm run dev` first).
 

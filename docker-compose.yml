@@ -1,0 +1,103 @@
+# Open Generative AI in Docker. Start it with ./run.sh, which checks everything first and makes the folders.
+# The names that start with AZULEJO_ are read by the app itself. They are older than its present name.
+name: open-generative-ai
+
+services:
+  studio:
+    build:
+      context: .
+      target: runtime
+      args:
+        SOURCE_FINGERPRINT: ${OGA_FINGERPRINT:-unknown}
+    image: open-generative-ai:local
+    container_name: open-generative-ai-app
+    # Your own account, so that files on the drive keep belonging to you. Never root.
+    user: "${OGA_UID:-1000}:${OGA_GID:-1000}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 1024
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    ports:
+      - "127.0.0.1:${OGA_PORT:-4321}:4321" # this computer only
+    extra_hosts: ["host.docker.internal:host-gateway"] # a Wan2GP server on this computer
+    environment:
+      AZULEJO_REQUIRE_GPU: "0"
+      AZULEJO_MODEL_FOLDER: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Models
+      AZULEJO_LORA_FOLDER: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRAs
+      AZULEJO_TRAINING_FOLDER: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRA-Training
+      AZULEJO_PHOTOS_FOLDER: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Google-Photos
+      AZULEJO_IMAGES_FOLDER: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/images # only shown, so that you can find them
+      AZULEJO_TRAINER_SOCKET: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/run/trainer.sock
+      AZULEJO_TRAINER_CLIENT: /app/docker/trainer-client.cjs
+      AZULEJO_VISION: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/vision/ollama.sock # the vision model on this computer
+      AZULEJO_KEY_FILE: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/config/keys.env
+      TZ: ${TZ:-UTC}
+    secrets: [azulejo_keys]
+    volumes:
+      # Models and LoRAs have the same path inside as outside. A folder that is
+      # missing is an error, never a new empty folder on the wrong disk.
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Models", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Models", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRAs", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRAs", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRA-Training", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRA-Training", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Google-Photos", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Google-Photos", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/data", target: /data, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/images", target: /data/images, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/downloads", target: /data/models, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/cache", target: /cache, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/run", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/run", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/backups", target: /backups, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/vision", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/vision", bind: { create_host_path: false } }
+    healthcheck:
+      test: ["CMD", "/app/docker/healthcheck.sh"]
+      interval: 10s
+      timeout: 8s
+      start_period: 60s
+      retries: 3
+    stop_grace_period: 100s # a cloud request that was just sent gets to hear its answer
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Optional: ./run.sh training adds it, ./run.sh training-off removes it. It runs what the studio asks for
+  # through a socket file. PyTorch and sd-scripts are on the shared drive, not in the image.
+  trainer:
+    profiles: [training]
+    image: open-generative-ai:local
+    container_name: open-generative-ai-trainer
+    entrypoint: ["node", "/app/docker/trainer.cjs"]
+    user: "${OGA_UID:-1000}:${OGA_GID:-1000}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 1024
+    network_mode: none
+    shm_size: 2g
+    tmpfs: ["/tmp:size=2g,mode=1777"]
+    environment:
+      AZULEJO_TRAINING_FOLDER: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRA-Training
+      AZULEJO_TRAINER_SOCKET: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/run/trainer.sock
+      TZ: ${TZ:-UTC}
+    volumes:
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Models", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Models", read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRA-Training", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRA-Training", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/images", target: /data/images, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/run", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/run", bind: { create_host_path: false } }
+    healthcheck:
+      test: ["CMD", "node", "/app/docker/trainer.cjs", "--check"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    stop_grace_period: 100s # a training that is being saved gets to finish that
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+secrets:
+  azulejo_keys:
+    file: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/config/keys.env

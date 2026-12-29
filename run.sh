@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Azulejo Studio in Docker: ./run.sh starts everything. ./run.sh help lists the rest.
+# Open Generative AI in Docker: ./run.sh starts everything. ./run.sh help lists the rest.
 set -Eeuo pipefail
 
 if [[ "$(uname -s)" == Darwin ]]; then exec /bin/bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/scripts/macos/run.sh" "$@"; fi
 
 ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
-readonly ROOT SERVICE=studio CONTAINER=azulejo-studio-app TRAINER=azulejo-studio-trainer IMAGE=azulejo-studio:local PREVIEW=azulejo-studio-preview PREVIEW_PORT=4312
+readonly ROOT SERVICE=studio CONTAINER=open-generative-ai-app TRAINER=open-generative-ai-trainer IMAGE=open-generative-ai:local PREVIEW=open-generative-ai-preview PREVIEW_PORT=4322
 readonly MIN_BUILD_GB=8 MIN_DATA_GB=5 HEALTH_SECONDS=180
 
-STORAGE=/media/Shared/Azulejo-Studio
-PORT=4311
+STORAGE="${HOME:-}/Open-Generative-AI"
+PORT=4321
 EXTRA=auto
 OPEN=1
 GUI=0
@@ -32,8 +32,8 @@ die() {
   local line text="$message"
   for line in "$@"; do info "$line" >&2; text+=$'\n\n'"$line"; done
   if (( GUI )); then
-    if command -v zenity >/dev/null; then zenity --error --no-markup --width=520 --title="Azulejo Studio Docker" --text="$text" 2>/dev/null || true
-    elif command -v notify-send >/dev/null; then notify-send -u critical "Azulejo Studio Docker" "$text" || true
+    if command -v zenity >/dev/null; then zenity --error --no-markup --width=520 --title="Open Generative AI Docker" --text="$text" 2>/dev/null || true
+    elif command -v notify-send >/dev/null; then notify-send -u critical "Open Generative AI Docker" "$text" || true
     fi
   fi
   trap - ERR
@@ -45,32 +45,40 @@ trap 'unexpected "$LINENO" "$BASH_COMMAND"' ERR
 # ---------- Settings ----------
 # Read as text and never run, so the file can't execute anything.
 load_settings() {
-  local file="$ROOT/.env.docker" line name value
+  local file
+  for file in "$ROOT/.env.docker" "$ROOT/.env"; do read_settings "$file"; done # the first is the older name
+  STORAGE="${OGA_STORAGE:-$STORAGE}" PORT="${OGA_PORT:-$PORT}" # for one command only
+  [[ "$STORAGE" == /?* ]] || die "OGA_STORAGE must be a full path." "Change it in $ROOT/.env."
+  if ! [[ "$PORT" =~ ^[0-9]{4,5}$ ]] || (( PORT < 1024 || PORT > 65535 )); then die "OGA_PORT must be a number from 1024 to 65535." "Change it in $ROOT/.env."; fi
+}
+
+read_settings() {
+  local file="$1" line name value
   [[ -f "$file" ]] || return 0
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" =~ ^[[:space:]]*([A-Z_]+)=(.*)$ ]] || continue
     name="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
     value="${value%"${value##*[![:space:]]}"}"
     [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]] && value="${BASH_REMATCH[1]}"
+    [[ -n "$value" ]] || continue
+    value="${value/#\$HOME/$HOME}"; value="${value/#\~\//$HOME/}"
     case "$name" in
-      AZULEJO_STORAGE) STORAGE="${value%/}" ;;
-      AZULEJO_PORT) PORT="$value" ;;
-      AZULEJO_EXTRA_FOLDERS) EXTRA="$value" ;;
-      AZULEJO_OPEN_BROWSER) OPEN="$value" ;;
-      *KEY*|*TOKEN*|*SECRET*) warn "$name in .env.docker is ignored. Keys belong in $STORAGE/Docker/config/keys.env." ;;
+      OGA_STORAGE|AZULEJO_STORAGE) STORAGE="${value%/}" ;;
+      OGA_PORT|AZULEJO_PORT) PORT="$value" ;;
+      OGA_EXTRA_FOLDERS|AZULEJO_EXTRA_FOLDERS) EXTRA="$value" ;;
+      OGA_OPEN_BROWSER|AZULEJO_OPEN_BROWSER) OPEN="$value" ;;
+      *KEY*|*TOKEN*|*SECRET*) warn "$name in ${file##*/} isn't used by Docker. Put it in $STORAGE/Docker/config/keys.env." ;;
     esac
   done < "$file"
-  [[ "$STORAGE" == /?* ]] || die "AZULEJO_STORAGE must be a full path." "Change it in $file."
-  if ! [[ "$PORT" =~ ^[0-9]{4,5}$ ]] || (( PORT < 1024 || PORT > 65535 )); then die "AZULEJO_PORT must be a number from 1024 to 65535." "Change it in $file."; fi
 }
 
 compose() {
-  local files=(-f "$ROOT/compose.yaml")
+  local files=(-f "$ROOT/docker-compose.yml")
   [[ "$MODE" == gpu ]] && files+=(-f "$ROOT/compose.gpu.yaml")
   [[ -f "$STORAGE/Docker/config/folders.json" ]] && files+=(-f "$STORAGE/Docker/config/folders.json")
   (( TRAINING )) && files+=(--profile training)
-  AZULEJO_STORAGE="$STORAGE" AZULEJO_PORT="$PORT" AZULEJO_UID="$(id -u)" AZULEJO_GID="$(id -g)" \
-    AZULEJO_FINGERPRINT="${FINGERPRINT:-unknown}" TZ="${TZ:-$(cat /etc/timezone 2>/dev/null || echo UTC)}" \
+  OGA_STORAGE="$STORAGE" OGA_PORT="$PORT" OGA_UID="$(id -u)" OGA_GID="$(id -g)" \
+    OGA_FINGERPRINT="${FINGERPRINT:-unknown}" TZ="${TZ:-$(cat /etc/timezone 2>/dev/null || echo UTC)}" \
     docker compose --project-directory "$ROOT" --env-file /dev/null "${files[@]}" "$@"
 }
 
@@ -107,7 +115,7 @@ check_storage() {
   esac
   local folder
   for folder in Models LoRAs; do
-    [[ -d "$STORAGE/$folder" ]] || die "$STORAGE/$folder doesn't exist." "Create it, or set AZULEJO_STORAGE in $ROOT/.env.docker." "It isn't created for you, because it may mean that this is the wrong drive."
+    if [[ ! -d "$STORAGE/$folder" ]]; then mkdir -p -- "$STORAGE/$folder" || die "$STORAGE/$folder couldn't be created." "Choose another folder with OGA_STORAGE in $ROOT/.env."; info "Created $STORAGE/$folder"; fi
     [[ -r "$STORAGE/$folder" && -w "$STORAGE/$folder" ]] || die "You may not write to $STORAGE/$folder." "Check who owns it: ls -ld '$STORAGE/$folder'"
   done
   [[ -w "$STORAGE" || -w "$STORAGE/Docker" ]] || die "You may not write to $STORAGE." "Check who owns it: ls -ld '$STORAGE'"
@@ -128,7 +136,7 @@ make_folders() {
   local keys="$STORAGE/Docker/config/keys.env"
   if [[ ! -e "$keys" ]]; then
     ( umask 077; cat > "$keys" <<'KEYS'
-# Optional keys for Azulejo Studio in Docker. Only you can read this file.
+# Optional keys for Open Generative AI in Docker. Only you can read this file.
 # Fill in what you use, save, and run: ./run.sh restart
 HF_TOKEN=
 CIVITAI_API_KEY=
@@ -139,25 +147,45 @@ KEYS
   [[ -O "$keys" ]] && chmod 600 -- "$keys"
   # File checksums the desktop app already worked out. They are tied to the exact
   # file and its time, so a changed file is read again. Nothing else is shared.
-  local known="${XDG_DATA_HOME:-$HOME/.local/share}/azulejo-studio/models/hashes.json"
-  if [[ ! -e "$STORAGE/Docker/downloads/hashes.json" && -r "$known" ]]; then cp -- "$known" "$STORAGE/Docker/downloads/hashes.json"; fi
+  local known data="${XDG_DATA_HOME:-$HOME/.local/share}"
+  while read -r known; do
+    if [[ ! -e "$STORAGE/Docker/downloads/hashes.json" && -r "$known" ]]; then cp -- "$known" "$STORAGE/Docker/downloads/hashes.json"; fi
+  done < <(library | sed 's|$|/Docker/downloads/hashes.json|'; printf '%s\n' "$data/open-generative-ai/models/hashes.json" "$data/azulejo-studio/models/hashes.json")
+  # The pictures of LoRAs in an Azulejo Studio library. A copy, because covers are chosen in it.
+  while read -r known; do
+    if [[ ! -e "$STORAGE/LoRAs/Previews" && -d "$known/LoRAs/Previews" ]]; then
+      cp -r -- "$known/LoRAs/Previews" "$STORAGE/LoRAs/.Previews.part"; rm -f -- "$STORAGE/LoRAs/.Previews.part/.owner.json"
+      mv -- "$STORAGE/LoRAs/.Previews.part" "$STORAGE/LoRAs/Previews"; ok "LoRA pictures copied from $known"
+    fi
+  done < <(library)
+}
+
+# Where an Azulejo Studio library is, on a connected drive or in the home folder. It is only ever read.
+library() {
+  [[ "$EXTRA" != none ]] || return 0
+  local place
+  for place in /media/*/Azulejo-Studio /media/*/*/Azulejo-Studio /mnt/*/Azulejo-Studio "$HOME/Azulejo-Studio"; do
+    if [[ -d "$place/Models" && "$place" != "$STORAGE" ]]; then printf '%s\n' "$place"; fi
+  done
 }
 
 # Writes the read-only mounts for other model folders. Compose reads JSON too.
 write_folders() {
-  python3 -I - "$EXTRA" "$STORAGE" "${XDG_DATA_HOME:-$HOME/.local/share}/azulejo-studio/models/models.json" "$HOME" <<'PY' || die "The list of model folders couldn't be made." "Set AZULEJO_EXTRA_FOLDERS=none in .env.docker to go without."
+  python3 -I - "$EXTRA" "$STORAGE" "${XDG_DATA_HOME:-$HOME/.local/share}" "$HOME" "$(library)" <<'PY' || die "The list of model folders couldn't be made." "Set OGA_EXTRA_FOLDERS=none in .env to go without."
 import json, os, sys
-choice, storage, desktop, home = sys.argv[1:]
+choice, storage, data, home, libraries = sys.argv[1:]
 wanted = []
 if choice == "auto":
-    try:
-        with open(desktop) as file:
-            saved = json.load(file)
-        wanted = list(saved.get("folders", [])) + [os.path.dirname(model["path"]) for model in saved.get("models", [])]
-    except FileNotFoundError:
-        pass
-    except (ValueError, KeyError, TypeError, OSError) as error:
-        print(f"     The desktop app's list of folders can't be read ({type(error).__name__}).", file=sys.stderr)
+    wanted = [folder for library in libraries.splitlines() for folder in (library + "/Models", library + "/LoRAs") if os.path.isdir(folder)]
+    for app in ("open-generative-ai", "azulejo-studio"):
+        try:
+            with open(os.path.join(data, app, "models/models.json")) as file:
+                saved = json.load(file)
+            wanted += list(saved.get("folders", [])) + [os.path.dirname(model["path"]) for model in saved.get("models", [])]
+        except FileNotFoundError:
+            pass
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            print(f"     The desktop app's list of folders can't be read ({type(error).__name__}).", file=sys.stderr)
 elif choice != "none":
     wanted = [part for part in choice.split(":") if part]
 folders = []
@@ -178,9 +206,18 @@ folders = [each for each in folders if not any(each != other and each.startswith
 safe = lambda text: text.replace("$", "$$")
 service = {"environment": {"AZULEJO_FOLDERS": safe(json.dumps(folders))}}
 if folders:
-    service["volumes"] = [{"type": "bind", "source": safe(each), "target": safe(each), "read_only": True, "bind": {"create_host_path": False}} for each in folders]
+    mount = lambda each: {"type": "bind", "source": safe(each), "target": safe(each), "read_only": True, "bind": {"create_host_path": False}}
+    service["volumes"] = [mount(each) for each in folders]
+# What an Azulejo Studio trained is shown as trained, with its dataset's name. Nothing is changed there.
+trained = next((library + "/LoRA-Training" for library in libraries.splitlines() if os.path.isdir(library + "/LoRA-Training")), None)
+if choice == "auto" and trained:
+    service["environment"]["AZULEJO_TRAINED_FOLDER"] = safe(trained)
+    service.setdefault("volumes", []).append({"type": "bind", "source": safe(trained), "target": safe(trained), "read_only": True, "bind": {"create_host_path": False}})
+# Training starts from SDXL Base, which may be in one of them.
+base = [each for each in folders if os.path.isfile(os.path.join(each, "sd_xl_base_1.0.safetensors"))]
+services = {"studio": service, **({"trainer": {"volumes": [mount(each) for each in base]}} if base else {})}
 target = os.path.join(storage, "Docker/config/folders.json")
-text = json.dumps({"services": {"studio": service}}, indent=2) + "\n"
+text = json.dumps({"services": services}, indent=2) + "\n"
 try:
     with open(target) as file:
         same = file.read() == text
@@ -304,7 +341,7 @@ show_logs() { info "The last lines of the log:" >&2; docker logs --tail 25 "$CON
 port_is_free() {
   is_running && return 0
   local holder; holder="$(ss -Hltn "sport = :$PORT" 2>/dev/null || true)"
-  [[ -z "$holder" ]] || die "Port $PORT is already used by another program." "See which one: ss -ltnp 'sport = :$PORT'" "Or choose another AZULEJO_PORT in $ROOT/.env.docker."
+  [[ -z "$holder" ]] || die "Port $PORT is already used by another program." "See which one: ss -ltnp 'sport = :$PORT'" "Or choose another OGA_PORT in $ROOT/.env."
 }
 
 wait_healthy() {
@@ -348,7 +385,7 @@ summary() {
 
 start() {
   local wanted="$1" answer
-  printf '%sAzulejo Studio — Docker Launcher%s\n\n' "$B" "$N"
+  printf '%sOpen Generative AI — Docker Launcher%s\n\n' "$B" "$N"
   check_docker
   check_storage
   make_folders
@@ -382,14 +419,14 @@ start() {
   ok "LoRA library ready ($(json 'd["loras"]' <<<"$found") LoRAs)"
   [[ "$(fetch '/api/jobs?limit=1' | json '"total" in d')" == True ]] || die "The backend's answer isn't what was expected." "See the log: $ROOT/run.sh logs"
   ok "Backend healthy"
-  [[ "$(fetch /)" == *"Azulejo Studio"* ]] || die "The page isn't what was expected." "See the log: $ROOT/run.sh logs"
+  [[ "$(fetch /)" == *"Open Generative AI"* ]] || die "The page isn't what was expected." "See the log: $ROOT/run.sh logs"
   ok "Frontend healthy"
   if (( TRAINING )); then
     for _ in $(seq 30); do [[ "$(state "$TRAINER")" != running/healthy ]] || break; sleep 1; done
     [[ "$(state "$TRAINER")" == running/healthy ]] || { docker logs --tail 15 "$TRAINER" >&2 || true; die "The training service didn't start." "The studio itself works. Check the setup with: $ROOT/run.sh doctor"; }
     ok "Training service ready. It trains only what you start in the studio"
   fi
-  printf '\n%sAzulejo Studio is ready.%s\n\nApplication URL:\nhttp://localhost:%s\n\n' "$B" "$N" "$PORT"
+  printf '\n%sOpen Generative AI is ready.%s\n\nApplication URL:\nhttp://localhost:%s\n\n' "$B" "$N" "$PORT"
   open_browser "${OPEN_AT:-}"
   summary "$found"
 }
@@ -446,38 +483,40 @@ backup() {
 FAILED=0
 check() { local what="$1"; shift; local answer; if answer="$("$@" 2>&1)"; then ok "$what"; else bad "$what"; [[ -z "$answer" ]] || tail -n 6 <<<"$answer" | sed 's/^/     | /' >&2; FAILED=$((FAILED + 1)); fi; }
 
-t_config()    { docker compose --project-directory "$ROOT" -f "$ROOT/compose.yaml" config -q && docker compose --project-directory "$ROOT" -f "$ROOT/compose.yaml" -f "$ROOT/compose.gpu.yaml" config -q && compose config -q; }
-t_single()    { [[ "$(docker ps -aq --filter label=com.docker.compose.project=azulejo-studio --filter label=com.docker.compose.service="$SERVICE" --filter label=com.docker.compose.oneoff=False | wc -l)" == 1 ]]; }
+t_config()    { export OGA_STORAGE="$STORAGE"; docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" config -q && docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" -f "$ROOT/compose.gpu.yaml" config -q && compose config -q; }
+t_single()    { [[ "$(docker ps -aq --filter label=com.docker.compose.project=open-generative-ai --filter label=com.docker.compose.service="$SERVICE" --filter label=com.docker.compose.oneoff=False | wc -l)" == 1 ]]; }
 t_user()      { local id; id="$(docker exec "$CONTAINER" id -u)"; [[ "$id" != 0 && "$id" == "$(id -u)" ]]; }
 t_locked()    { [[ "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}}' "$CONTAINER")" == "false true [ALL] [no-new-privileges:true]" ]]; }
 t_socket()    { ! docker inspect --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' "$CONTAINER" | grep -q docker.sock; }
-t_localhost() { [[ "$(docker port "$CONTAINER" 4311/tcp)" == "127.0.0.1:$PORT" ]]; }
+t_localhost() { [[ "$(docker port "$CONTAINER" 4321/tcp)" == "127.0.0.1:$PORT" ]]; }
 t_foreign()   { [[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: example.com' "http://127.0.0.1:$PORT/api/jobs")" == 403 && "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://example.com' "http://localhost:$PORT/api/jobs")" == 403 ]]; }
 t_health()    { docker exec "$CONTAINER" /app/docker/healthcheck.sh; }
-t_page()      { [[ "$(fetch /)" == *"Azulejo Studio"* ]]; }
+t_page()      { [[ "$(fetch /)" == *"Open Generative AI"* ]]; }
 t_database()  { [[ "$(docker exec "$CONTAINER" node -e 'const D=require("/app/server/node_modules/better-sqlite3");console.log(new D("/data/azulejo.db",{readonly:true}).pragma("integrity_check",{simple:true}))')" == ok ]]; }
 t_trainer()   { [[ "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} {{.HostConfig.NetworkMode}}' "$TRAINER")" == "false true [ALL] [no-new-privileges:true] none" && "$(docker exec "$TRAINER" id -u)" == "$(id -u)" ]] && ! docker inspect "$TRAINER" | grep -Eq 'docker.sock|azulejo_keys'; }
 t_cuda()      { docker exec -e HF_HUB_OFFLINE=1 "$TRAINER" "$STORAGE/LoRA-Training/.engine/venv/bin/python" -c 'import torch; assert torch.cuda.is_available(); x = torch.rand(2048, 2048, device="cuda"); assert (x @ x).isfinite().all(); print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0))' > "$STORAGE/Docker/run/cuda" && [[ "$(fetch /api/training | json 'd["engine"]["state"]')" == ready ]]; }
-t_separate()  { ! docker inspect --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' "$CONTAINER" | grep -q '\.local/share/azulejo-studio'; }
+t_separate()  { ! docker inspect --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' "$CONTAINER" | grep -q '\.local/share/open-generative-ai'; }
 t_secrets()   { ! docker inspect "$CONTAINER" "$IMAGE" | grep -Eq '"(HF_TOKEN|CIVITAI_API_KEY|MUAPI_API_KEY)='; }
 t_weights()   { [[ -z "$(docker run --rm --network none --entrypoint find "$IMAGE" /app -name '*.safetensors' -o -name '*.ckpt' -o -name '*.gguf' -o -name '.env*' -o -name '*.db')" ]]; }
 t_models()    { [[ "$(fetch /api/local | json 'sum(1 for m in d["models"] if m["available"]) > 0')" == True ]]; }
 t_loras()     { [[ "$(fetch /api/local | json 'len(d["loras"]) > 0')" == True ]]; }
 t_gpu()       { [[ "$(fetch /api/local | json '"NVIDIA" in d["automatic"] and not any("Intel(R) UHD" in x["name"] or "Graphics (" in x["name"] for x in d["devices"])')" == True ]]; }
-t_unit()      { docker build --quiet --target test -t azulejo-studio:test "$ROOT" >/dev/null && docker run --rm --network none azulejo-studio:test; }
+t_unit()      { docker build --quiet --target test -t open-generative-ai:test "$ROOT" >/dev/null && docker run --rm --init --network none open-generative-ai:test; }
 
 t_image() {
   # A temporary container with an empty library in memory. Models are read-only, and there is no network.
-  local name="azulejo-selftest-$$" args=() folder result
+  local name="azulejo-selftest-$$" args=() result models="$STORAGE/Models" place
+  # Without models of its own, the ones of an Azulejo Studio library.
+  if [[ -z "$(find "$models" -name '*.safetensors' -print -quit)" ]]; then while read -r place; do models="$place/Models"; done < <(library); fi
   [[ "$MODE" == gpu ]] && args+=(--device nvidia.com/gpu=all -e AZULEJO_REQUIRE_GPU=1)
   # A LoRA of yours, if there is one for SDXL that isn't large. It is only read.
   local lora; lora="$(fetch /api/local | json 'min(((x["size"], x["path"]) for x in d["loras"] if x["family"] == "sdxl" and x["size"] > 1e8), default=(0, ""))[1]' 2>/dev/null || true)"
   [[ -f "$lora" && "$MODE" == gpu ]] && args+=(--mount "type=bind,source=$lora,target=/extra/$(basename -- "$lora"),readonly")
   docker run -d --rm --name "$name" --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user "$(id -u):$(id -g)" \
     --tmpfs "/tmp:mode=1777" --tmpfs "/data:mode=1777" --tmpfs "/data/images:mode=1777" --tmpfs "/data/models:mode=1777" --tmpfs "/cache:mode=1777" --tmpfs "/loras:mode=1777" \
-    -v "$STORAGE/Models:$STORAGE/Models:ro" -e "AZULEJO_MODEL_FOLDER=/data/models" -e AZULEJO_LORA_FOLDER=/loras "${args[@]}" "$IMAGE" >/dev/null || return 1
-  result="$(docker exec "$name" sh -c "curl -V >/dev/null 2>&1; node -e 'fetch(\"http://127.0.0.1:4311/\")' 2>/dev/null; for i in \$(seq 60); do /app/docker/healthcheck.sh 2>/dev/null && break; sleep 1; done; node -e '
-    fetch(\"http://127.0.0.1:4311/api/local/folders\",{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify({path:process.argv[1]})}).then((r)=>process.exit(r.ok?0:1))' '$STORAGE/Models' && node /app/docker/selftest.cjs" 2>&1)" || { echo "$result"; docker logs --tail 5 "$name" 2>&1; docker stop -t 5 "$name" >/dev/null; return 1; }
+    -v "$models:$models:ro" -e "AZULEJO_MODEL_FOLDER=/data/models" -e AZULEJO_LORA_FOLDER=/loras "${args[@]}" "$IMAGE" >/dev/null || return 1
+  result="$(docker exec "$name" sh -c "curl -V >/dev/null 2>&1; node -e 'fetch(\"http://127.0.0.1:4321/\")' 2>/dev/null; for i in \$(seq 60); do /app/docker/healthcheck.sh 2>/dev/null && break; sleep 1; done; node -e '
+    fetch(\"http://127.0.0.1:4321/api/local/folders\",{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify({path:process.argv[1]})}).then((r)=>process.exit(r.ok?0:1))' '$models' && node /app/docker/selftest.cjs" 2>&1)" || { echo "$result"; docker logs --tail 5 "$name" 2>&1; docker stop -t 5 "$name" >/dev/null; return 1; }
   docker stop -t 10 "$name" >/dev/null
   grep '^{' <<<"$result" > "$STORAGE/Docker/config/selftest.json"
 }
@@ -567,6 +606,21 @@ for each in active: print("  {}  {}".format(each["status"], each.get("name") or 
   info "Add more in the studio, under Hugging Face or Civitai. This command downloads nothing."
 }
 
+# Brings the album links, people, names, favorites and saved combinations of an Azulejo Studio on this computer.
+# It is only read. What is here already stays as it is, and the history and keys are left out.
+adopt() {
+  local from was=0
+  prepare
+  from="$(library | while read -r place; do if [[ -f "$place/Docker/data/azulejo.db" ]]; then echo "$place"; fi; done | head -n 1)"
+  [[ -n "$from" ]] || die "No Azulejo Studio library with a database was found." "Nothing was changed."
+  [[ -f "$STORAGE/Docker/data/azulejo.db" ]] || die "Start the studio once first." "Run: $ROOT/run.sh"
+  if is_running; then was=1; [[ -z "$(training_job active)" ]] || die "A LoRA is being trained." "Save and stop it first with: $ROOT/run.sh training-stop"; fi
+  backup
+  if (( was )); then quiet compose stop "$SERVICE"; fi
+  python3 -I "$ROOT/docker/adopt.py" "$from" "$STORAGE" || { if (( was )); then quiet compose start "$SERVICE"; fi; die "Nothing was brought over." "The reason is above."; }
+  if (( was )); then quiet compose start "$SERVICE"; wait_healthy; ok "The studio is running again"; fi
+}
+
 # Puts a backup back. What is there now is backed up first, so this can be undone too.
 restore() {
   local name="$1" was=0
@@ -593,23 +647,23 @@ restore() {
 
 # Only for this account, and only when asked. Without it, Docker itself brings back a studio that was running.
 autostart() {
-  local file="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/azulejo-studio-docker.desktop"
+  local file="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/open-generative-ai-docker.desktop"
   case "$1" in
-    on) launcher "$file" "Azulejo Studio opens after you sign in. Undo it with: $ROOT/run.sh autostart off" ;;
-    off) rm -f -- "$file"; ok "Azulejo Studio no longer opens after you sign in" ;;
+    on) launcher "$file" "Open Generative AI opens after you sign in. Undo it with: $ROOT/run.sh autostart off" ;;
+    off) rm -f -- "$file"; ok "Open Generative AI no longer opens after you sign in" ;;
     *) if [[ -f "$file" ]]; then echo "On: it opens after you sign in."; else echo "Off. Turn it on with: ./run.sh autostart on"; fi ;;
   esac
 }
 
 launcher() {
-  local file="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/applications/azulejo-studio-docker.desktop}" icon="$ROOT/desktop/icon.svg" run="$ROOT/run.sh"
+  local file="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/applications/open-generative-ai-docker.desktop}" icon="$ROOT/desktop/icon.svg" run="$ROOT/run.sh"
   [[ "$run" != *[\"\`\$\\%]* ]] || die "The project's path has characters that a launcher can't use."
   mkdir -p -- "$(dirname -- "$file")"
   cat > "$file" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Azulejo Studio Docker
-Comment=Start Azulejo Studio in Docker and open it in the browser
+Name=Open Generative AI Docker
+Comment=Start Open Generative AI in Docker and open it in the browser
 Exec="$run" --gui start
 Icon=$icon
 Terminal=false
@@ -618,13 +672,13 @@ Keywords=image;art;AI;docker;
 StartupNotify=false
 DESKTOP
   if (( $# > 1 )); then ok "$2"; return; fi
-  ok "Launcher added: Azulejo Studio Docker"
+  ok "Launcher added: Open Generative AI Docker"
   info "Remove it with: rm '$file'"
 }
 
 usage() {
   cat <<TEXT
-Azulejo Studio in Docker
+Open Generative AI in Docker
 
   ./run.sh            find the GPU, start everything and open the browser
   ./run.sh start      the same
@@ -640,6 +694,7 @@ Azulejo Studio in Docker
   ./run.sh models     list the installed models, LoRAs and downloads
   ./run.sh backup     save the history, images and settings
   ./run.sh restore    list the backups; with a name, put that one back
+  ./run.sh adopt      copy albums, people, favorites and combinations from an Azulejo Studio here
   ./run.sh test       test the application and its container
   ./run.sh doctor     look for problems
 
@@ -658,26 +713,62 @@ Azulejo Studio in Docker
 
   ./run.sh vision           connect the vision models of Ollama, for the Prompt Gallery
 
-  ./run.sh preview          run this version separately on port 4312, without touching the main studio
+  ./run.sh preview          run this version separately on port 4322, without touching the main studio
   ./run.sh preview-stop     stop that copy; the next update of the main studio takes over its library
 
-  ./run.sh launcher   add "Azulejo Studio Docker" to the applications menu
+  ./run.sh launcher   add "Open Generative AI Docker" to the applications menu
   ./run.sh autostart on|off open the studio after you sign in, or not
   ./run.sh help       this text
 
-Settings: copy .env.docker.example to .env.docker
+Settings: copy .env.example to .env
 Keys:     $STORAGE/Docker/config/keys.env
 TEXT
 }
 
 # ---------- LoRA training ----------
+trainer_version() { sed -n 's/^readonly VERSION=//p' "$ROOT/training/setup.sh"; }
+
+# An Azulejo Studio library may have the same trainer already. Then it is copied, so nothing is downloaded.
+copy_trainer() {
+  local from to="$STORAGE/LoRA-Training/.engine" part="$STORAGE/LoRA-Training/.engine.part"
+  [[ ! -e "$to" ]] || return 0
+  while read -r from; do
+    from+=/LoRA-Training/.engine
+    [[ "$(cat "$from/version" 2>/dev/null)" == "$(trainer_version)" ]] || continue
+    info "Copying the trainer from $from (about 9 GB)."
+    rm -rf -- "$part"
+    cp -a --reflink=auto -- "$from" "$part" || die "The trainer couldn't be copied." "Nothing was changed in $from."
+    # A Python environment knows its own place.
+    python3 -I - "$from" "$to" "$part" <<'PY' || die "The copied trainer couldn't be set up."
+import os, sys
+old, new, part = sys.argv[1:]
+for base in ("venv", "home", "python"):
+    for folder, folders, names in os.walk(os.path.join(part, base)):
+        for name in names + folders:
+            file = os.path.join(folder, name)
+            if os.path.islink(file):
+                target = os.readlink(file)
+                if target.startswith(old + "/"): os.unlink(file); os.symlink(new + target[len(old):], file)
+            elif os.path.isdir(file): continue
+            elif folder.endswith("/bin") or name == "pyvenv.cfg" or name.endswith((".pth", ".egg-link")) or name == "direct_url.json" or name.startswith("__editable__"):
+                with open(file, "rb") as source: data = source.read()
+                if old.encode() in data:
+                    with open(file, "wb") as target: target.write(data.replace(old.encode(), new.encode()))
+PY
+    mv -- "$part" "$to"
+    ok "Trainer copied"
+    return
+  done < <(library)
+}
+
 training() {
   check_docker
   check_storage
   make_folders
   detect_gpu || die "LoRA training needs the NVIDIA card. $GPU_PROBLEM" "It never runs on the processor."
   ok "$GPU_NAME detected"
-  if [[ "$(cat "$STORAGE/LoRA-Training/.engine/version" 2>/dev/null)" != "$(sed -n 's/^readonly VERSION=//p' "$ROOT/training/setup.sh")" ]]; then
+  copy_trainer
+  if [[ "$(cat "$STORAGE/LoRA-Training/.engine/version" 2>/dev/null)" != "$(trainer_version)" ]]; then
     info "Installing the trainer on the shared drive. This happens once and downloads about 6 GB."
     "$ROOT/training/setup.sh" "$STORAGE/LoRA-Training" || die "The trainer couldn't be installed." "The reason is above. Run this again to continue where it stopped."
   fi
@@ -788,7 +879,7 @@ PY
 preview_compose() {
   local files=(-f "$ROOT/compose.preview.yaml")
   [[ -f "$STORAGE/Docker/preview/folders.json" ]] && files+=(-f "$STORAGE/Docker/preview/folders.json")
-  AZULEJO_STORAGE="$STORAGE" AZULEJO_PREVIEW_PORT="$PREVIEW_PORT" AZULEJO_UID="$(id -u)" AZULEJO_GID="$(id -g)" TZ="${TZ:-$(cat /etc/timezone 2>/dev/null || echo UTC)}" \
+  OGA_STORAGE="$STORAGE" OGA_PREVIEW_PORT="$PREVIEW_PORT" OGA_UID="$(id -u)" OGA_GID="$(id -g)" TZ="${TZ:-$(cat /etc/timezone 2>/dev/null || echo UTC)}" \
     docker compose --project-directory "$ROOT" --env-file /dev/null "${files[@]}" "$@"
 }
 
@@ -940,6 +1031,7 @@ main() {
     restart) prepare; local mode="$MODE"; [[ "$(state)" == missing ]] && mode=auto; if is_running; then stop; fi; start "$mode" ;;
     status) status || exit 1 ;;
     logs) quiet check_docker; [[ "$(state)" != missing ]] || die "There is no container yet." "Start it with: $ROOT/run.sh"; exec docker logs --follow --tail 100 "$CONTAINER" ;;
+    adopt) adopt ;;
     build) prepare; lock; build_if_needed ;;
     rebuild) prepare; lock; build --no-cache ;;
     update) prepare; local mode="$MODE"; [[ "$(state)" == missing ]] && mode=auto; start "$mode" ;;
