@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { spawnBound } from "../platform";
 import { TrainingError } from "./store";
@@ -117,16 +117,13 @@ export class TrainerEngine {
   train(script: string, args: string[], log: string): ChildProcess {
     mkdirSync(path.dirname(log), { recursive: true });
     const [program, ...rest] = this.command("-u", path.join(this.scripts, "run.py"), path.join(this.folder, "sd-scripts", script), ...args);
-    const child = spawnBound("TERM", program, rest, {
-      cwd: path.join(this.folder, "sd-scripts"),
-      env: this.environment(true),
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    const file = createWriteStream(log, { flags: "a" });
-    child.stdout!.pipe(file, { end: false });
-    child.stderr!.pipe(file, { end: false });
-    child.once("close", () => file.end());
-    return child;
+    // It writes there itself, so the reason for a failure is in the file when it ends.
+    const file = openSync(log, "a");
+    try {
+      return spawnBound("TERM", program, rest, { cwd: path.join(this.folder, "sd-scripts"), env: this.environment(true), stdio: ["ignore", file, file] });
+    } finally {
+      closeSync(file);
+    }
   }
 
   close() {

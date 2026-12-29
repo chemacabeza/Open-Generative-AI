@@ -13,7 +13,7 @@ export const LINK_STATE: Record<LinkState, string> = {
 /** What an album can be used for now. */
 export type AlbumStatus = "training" | "trained" | "ready" | "dataset" | "import" | "association";
 export const ALBUM_STATUS: Record<AlbumStatus, string> = { training: "Training", trained: "Trained", ready: "Ready to use", dataset: "Dataset ready", import: "Import required", association: "Needs association" };
-/** "Hildur" for an album that is called "Example: Hildur". */
+/** "Ana" for an album that is called "Example: Ana". */
 export const personOf = (name: string) => name.split(":").at(-1)!.trim() || name;
 
 export interface PhotoAlbum {

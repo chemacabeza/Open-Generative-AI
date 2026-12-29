@@ -61,7 +61,7 @@ Six real pictures in a row, with changing LoRAs: 40.4 GB free before, 38.9 at th
 | Real pictures on an RTX 4090 Laptop | | One woman in 40 s, two together in 132 s |
 | History after a restart | | The same entries and the same picture |
 
-The launcher, database and real pictures were checked just before the original project's 11 commits were joined. Those change only the cloud studios and their models. Everything else was checked with them.
+The launcher's checks, with two pictures of their own, passed again after the original project's 11 commits were joined. The database copies and the LoRA Mixer pictures were checked just before. Those commits change only the cloud studios and their models.
 
 ## Limits
 
