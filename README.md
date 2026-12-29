@@ -33,7 +33,7 @@ You always choose, and one is never swapped for another:
 |---|---|---|
 | Dashboard | What is running, the graphics card, free space and the latest results | |
 | Women Studio | Photographs of the characters in your LoRAs, with one click, and a prompt gallery | Local |
-| LoRA Mixer | One or two characters with clothing, style, place and light, from LoRAs or prompt presets | Local |
+| LoRA Mixer | One or several characters with clothing, style, place, light, poses and accessories, chosen by pictures. Presets, recommendations and warnings | Local |
 | Image Generation | Text to image with LoRAs, presets, prompt help and batches of up to 4 | Local, MuAPI, Demo |
 | Image Editing | Changes a whole picture, a painted part, or extends it. Cloud models also upscale, remove backgrounds and combine references | Local, MuAPI |
 | Video Generation | From text, pictures or video, recasting, motion control and lip sync | Wan2GP, MuAPI |

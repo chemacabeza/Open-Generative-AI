@@ -316,7 +316,7 @@ it("finds whom other LoRAs show by their training and their weights, never by th
   previews.sync("maker");
   await idle();
   const kin = () => previews.view().kin;
-  await expect.poll(() => (kin(), previews.view().comparing || Object.keys(kin()).length < 2)).toBe(false);
+  await expect.poll(() => (kin(), previews.view().comparing || Object.keys(kin()).length < 2), { timeout: 5000 }).toBe(false);
   // Its name says Emma, and its weights say Sofia. The stranger is called Sofia, and is nobody known.
   expect(kin()).toEqual({ [again.sha]: { model: 11, by: "likeness" }, [own.sha]: { model: 12, by: "training" } });
   expect(coverUrl({ sha256: again.sha, preview: false }, previews.view())).toMatch(/model=11&image=501/);

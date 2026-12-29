@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { OFFER_FOLDERS, type OffersView } from "../../src/lib/offers";
+import { type OffersView } from "../../src/lib/offers";
 import { LocalAi } from "../../src/lib/server/local/localAi";
 import { Offers, type Listed } from "../../src/lib/server/mixer/offers";
 import known from "../../src/lib/server/mixer/offers.json";
@@ -55,7 +55,7 @@ it("lists only complete, compatible files from the two services, each once", () 
   const all = known as Listed[];
   expect(new Set(all.map(({ sha256 }) => sha256)).size).toBe(all.length);
   expect(new Set(all.map(({ title }) => title.toLowerCase())).size).toBe(all.length);
-  for (const slot of Object.keys(OFFER_FOLDERS)) expect(all.filter((each) => each.slot === slot).length).toBeGreaterThanOrEqual(5);
+  for (const slot of ["clothing", "photography", "background", "lighting", "other"]) expect(all.filter((each) => each.slot === slot).length).toBeGreaterThanOrEqual(5);
   for (const each of all) {
     expect(each.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(each.file).toMatch(/\.safetensors$/);

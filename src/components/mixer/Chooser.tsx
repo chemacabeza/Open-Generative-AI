@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- small pictures that come with the app, or the user's own */
 import { useState, type ReactNode } from "react";
-import { COLORS, DIRECTIONS, FABRICS, FOCUS, LENSES, LIGHTS, NO_TUNING, OUTFITS, PHOTOGRAPHY, PLACES, TUNES, type Tune } from "@/lib/looks";
-import { buildMix, KIND_LABEL, partnerOf, placeOf, slotOf, suggested, withExtra, type Built, type Kind, type MixContext, type MixState, type Slot } from "@/lib/mixer";
+import { ACCESSORIES, COLORS, DIRECTIONS, FABRICS, FOCUS, LENSES, LIGHTS, NO_TUNING, OUTFITS, PHOTOGRAPHY, PLACES, POSES, TUNES, type Tune } from "@/lib/looks";
+import { buildMix, EMPHASIS, isPersonal, KIND_LABEL, KIND_OF, PERSONAL, partnerOf, placeOf, slotOf, suggested, withExtra, type Built, type Kind, type MixContext, type MixState, type Slot } from "@/lib/mixer";
 import { FAMILY_LABEL, LORA_LIMITS } from "@/lib/models";
 import { pictureUrl, type PreviewGallery } from "@/lib/previews";
 import { DEFAULT_STRENGTH } from "@/lib/women";
@@ -14,7 +14,8 @@ import { Heart } from "./parts";
 import type { MixerShelf } from "./useShelf";
 
 export type OtherLora = { lora: Shown; kind: Kind };
-export const nameOfLora = (lora: Shown) => lora.published ?? lora.label;
+/** A name that can be read. The file keeps its own, which is shown with the technical details. */
+export const nameOfLora = (lora: Shown) => lora.published ?? (sentence(lora.label.replace(/\.safetensors$/i, "").replace(/[_-]+/g, " ").replace(/\b(sdxl|xl|sd ?1\.?5|lora|loha|v1(\.0)?)\b/gi, " ").replace(/\s+/g, " ").trim()) || lora.label);
 type Catalog = Record<string, { label: string; group: string }>;
 /** What each gallery shows, and which of the pictures that come with the app. */
 export const GALLERY: Record<Exclude<Slot, "other">, { title: string; folder: string; all: Catalog; own: string }> = {
@@ -22,6 +23,8 @@ export const GALLERY: Record<Exclude<Slot, "other">, { title: string; folder: st
   photography: { title: "Choose a photography style", folder: "photo", all: PHOTOGRAPHY, own: "dreamy pastel photograph on expired film" },
   background: { title: "Choose a background", folder: "place", all: PLACES, own: "in a small bookshop in Lisbon" },
   lighting: { title: "Choose the lighting", folder: "light", all: LIGHTS, own: "light of a fireplace" },
+  pose: { title: "Choose a pose", folder: "pose", all: POSES, own: "kneeling to tie her shoe" },
+  accessories: { title: "Choose accessories", folder: "accessory", all: ACCESSORIES, own: "a red leather belt" },
 };
 /** Categories of the additional LoRAs, in the order they are offered. */
 const KINDS: Kind[] = ["clothing", "hair", "makeup", "accessories", "photography", "poses", "expressions", "style", "background", "architecture", "lighting", "details", "realism", "effects", "other"];
@@ -59,7 +62,8 @@ export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, p
   const family = built?.model.family ?? "sdxl";
   const gallery = slot === "other" ? null : GALLERY[slot];
   const wearer = who === null ? null : draft.people[who];
-  const chosen = slot === "clothing" ? (wearer ?? draft.people[0])?.clothing ?? "auto" : slot === "photography" ? draft.photo : slot === "background" ? draft.background : slot === "lighting" ? draft.lighting : "";
+  const personal = isPersonal(slot) ? PERSONAL[slot] : null;
+  const chosen = personal ? (wearer ?? draft.people[0])?.[personal] ?? "auto" : slot === "photography" ? draft.photo : slot === "background" ? draft.background : slot === "lighting" ? draft.lighting : "";
   const partner = (id: string) => partnerOf(slot, id, loras.filter(({ lora }) => lora.family === family).map(({ lora }) => ({ sha256: lora.sha256, name: nameOfLora(lora) })));
 
   const set = (part: Partial<MixState>) => setDraft((now) => ({ ...now, ...part }));
@@ -67,7 +71,7 @@ export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, p
   const choose = (id: string) => {
     setSaid(null);
     let next = draft;
-    if (slot === "clothing") next = { ...draft, people: draft.people.map((each, seat) => (who === null || seat === who ? { ...each, clothing: id, color: null, fabric: null } : each)) };
+    if (personal) next = { ...draft, people: draft.people.map((each, seat) => (who === null || seat === who ? { ...each, [personal]: id, ...(slot === "clothing" && { color: null, fabric: null }) } : each)) };
     else if (slot === "photography") next = { ...draft, photo: id };
     // A place of its own replaces the place of a scene. A simple backdrop goes behind it.
     else if (slot === "background") next = { ...draft, background: id, ...((PLACES[id] ? PLACES[id].place : id !== "auto") && { scene: "auto" }) };
@@ -81,7 +85,7 @@ export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, p
   const toggle = (sha256: string, kind: Kind) => {
     setSaid(null);
     if (draft.extras.some((each) => each.sha256 === sha256)) return set({ extras: draft.extras.filter((each) => each.sha256 !== sha256) });
-    const next = withExtra(draft, sha256, slot === "other" ? "other" : slotOf(kind), slot === "clothing" && draft.people.length > 1 ? (wearer?.id ?? null) : null);
+    const next = withExtra(draft, sha256, slot === "other" ? "other" : slotOf(kind), personal && draft.people.length > 1 ? (wearer?.id ?? null) : null);
     if (next === draft) return setSaid(`Up to ${LORA_LIMITS.count} LoRAs work together, characters included. Remove one first.`);
     setDraft(next);
   };
@@ -101,12 +105,12 @@ export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, p
   const shownCards = (list ? list.flatMap((id) => cards.find((each) => each.id === id) ?? []) : cards.filter(({ id, group }) => filter === "all" || filter === group || (filter === "favorites" && shelf.favorites.has(key(id))))).filter(({ label, group }) => matches(`${label} ${group}`));
   const shownLoras = mine.filter(({ lora, kind }) => (filter === "all" || filter === "loras" || (!gallery && filter === KIND_LABEL[kind]) || (filter === "favorites" && loved.includes(lora.sha256)) || (filter === "recent" && recent[slot].includes(lora.sha256))) && matches([nameOfLora(lora), KIND_LABEL[kind], ...lora.allWords].join(" ")));
   const own = gallery !== null && chosen !== "auto" && !cards.some(({ id }) => id === chosen);
-  const label = (id: string) => (id === "auto" ? "Automatic" : cards.find((each) => each.id === id)?.label ?? id);
+  const label = (id: string) => (id === "auto" ? (slot === "accessories" ? "None" : "Automatic") : cards.find((each) => each.id === id)?.label ?? id);
   const count = draft.extras.filter((extra) => slot === "other" || extra.slot === slot).length;
-  const summary = slot === "clothing" ? draft.people.map(({ id, clothing }) => `${context.women.find((each) => each.id === id)?.name ?? "She"}: ${label(clothing)}`).join(", ") : slot === "other" ? "" : label(chosen);
-  const grid = slot === "clothing" ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-5" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4";
+  const summary = personal ? draft.people.map((each) => `${context.women.find(({ id }) => id === each.id)?.name ?? "She"}: ${label(each[personal])}`).join(", ") : slot === "other" ? "" : label(chosen);
+  const grid = personal ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-5" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4";
   const card = (each: (typeof cards)[number]) => (
-    <Card key={each.id} label={each.label} picture={each.picture} tall={slot === "clothing"} on={chosen === each.id} type={partner(each.id) ? "Combined preset" : "Prompt preset"} loved={shelf.favorites.has(key(each.id))} onLove={() => void shelf.favor(key(each.id))} onChoose={() => choose(each.id)}>
+    <Card key={each.id} label={each.label} picture={each.picture} tall={personal !== null} on={chosen === each.id} type={partner(each.id) ? "Combined preset" : "Prompt preset"} loved={shelf.favorites.has(key(each.id))} onLove={() => void shelf.favor(key(each.id))} onChoose={() => choose(each.id)}>
       {each.saved && <button type="button" className="px-2.5 pb-2 text-left text-sm text-cobalt underline underline-offset-4" onClick={() => void shelf.removePlace(each.saved!)}>Remove place</button>}
     </Card>
   );
@@ -122,8 +126,8 @@ export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, p
     <Dialog wide="full" title={gallery?.title ?? "Add LoRAs"} onClose={onClose}>
       {(close) => (
         <div className="mt-3 grid gap-4">
-          {slot === "clothing" && draft.people.length > 1 && (
-            <div role="group" aria-label="Whose clothing" className="flex flex-wrap gap-1.5">
+          {personal && draft.people.length > 1 && (
+            <div role="group" aria-label={`Whose ${personal}`} className="flex flex-wrap gap-1.5">
               {[...draft.people.map((_, seat) => seat), null].map((seat) => {
                 const name = seat === null ? "Everyone" : (context.women.find(({ id }) => id === draft.people[seat].id)?.name ?? `Character ${seat + 1}`);
                 return <button key={seat ?? "all"} type="button" aria-pressed={who === seat} aria-label={name} className={`btn rounded-xl ${who === seat ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setWho(seat)}>{name}{seat !== null && <span className="ml-1 text-sm font-normal text-soft">{placeOf(seat, draft.people.length)}</span>}</button>;
@@ -141,8 +145,8 @@ export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, p
           <div className={`grid items-start gap-5 ${gallery ? "lg:grid-cols-[minmax(0,1fr)_20rem]" : ""}`}>
           <div className="grid min-w-0 gap-4">
           {gallery && filter === "all" && words.length === 0 && (
-            <button type="button" aria-pressed={chosen === "auto"} aria-label="Automatic" className={`rounded-xl border px-4 py-3 text-left hover:border-cobalt ${chosen === "auto" ? "border-cobalt bg-wash ring-2 ring-cobalt" : "border-line"}`} onClick={() => choose("auto")}>
-              <span className="block font-semibold">Automatic</span>
+            <button type="button" aria-pressed={chosen === "auto"} aria-label={slot === "accessories" ? "No accessory" : "Automatic"} className={`rounded-xl border px-4 py-3 text-left hover:border-cobalt ${chosen === "auto" ? "border-cobalt bg-wash ring-2 ring-cobalt" : "border-line"}`} onClick={() => choose("auto")}>
+              <span className="block font-semibold">{slot === "accessories" ? "No accessory" : "Automatic"}</span>
               <span className="block text-sm text-soft">{(chosen === "auto" && built && nowOf(slot, built)) || "Suits the people, the place and your other choices."}</span>
             </button>
           )}
@@ -150,7 +154,7 @@ export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, p
             <>
               {filter === "all" && words.length === 0 ? (
                 <>
-                  {own && <ul aria-label="Your own" className={`grid gap-3 ${grid}`}><Card label={chosen} picture={slot === "background" ? pictureOf(chosen) : null} tall={slot === "clothing"} on type="Your own words" onChoose={() => undefined} /></ul>}
+                  {own && <ul aria-label="Your own" className={`grid gap-3 ${grid}`}><Card label={chosen} picture={slot === "background" ? pictureOf(chosen) : null} tall={personal !== null} on type="Your own words" onChoose={() => undefined} /></ul>}
                   {groups.map((group) => (
                     <section key={group} aria-label={group}>
                       <h3 className="mb-2 font-display text-lg font-semibold">{group}</h3>
@@ -165,7 +169,7 @@ export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, p
           {(slot === "other" || shownLoras.length > 0 || filter === "loras") && (
             <section aria-label="Installed LoRAs">
               {gallery && <h3 className="mb-2 font-display text-lg font-semibold">Installed LoRAs</h3>}
-              {shownLoras.length === 0 ? <p className="rounded-xl bg-wash p-4 text-sm leading-relaxed">{words.length > 0 ? "No LoRA has that name." : `No LoRA for ${(gallery ? KIND_LABEL[slot as Kind] : (special[filter] ?? filter)).toLowerCase()} is installed. ${gallery ? "Every choice above works without one, through the prompt." : "You can add one under LoRA Manager. Nothing is downloaded by itself."}`}</p> : (
+              {shownLoras.length === 0 ? <p className="rounded-xl bg-wash p-4 text-sm leading-relaxed">{words.length > 0 ? "No LoRA has that name." : `No LoRA for ${(gallery ? KIND_LABEL[KIND_OF[slot]] : (special[filter] ?? filter)).toLowerCase()} is installed. ${gallery ? "Every choice above works without one, through the prompt." : "You can add one under LoRA Manager. Nothing is downloaded by itself."}`}</p> : (
                 <ul className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${gallery ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
                   {shownLoras.map(({ lora, kind }) => {
                     const extra = draft.extras.find(({ sha256 }) => sha256 === lora.sha256);
@@ -204,6 +208,12 @@ export function Chooser({ slot, at, mix, context, loras, loved, shelf, recent, p
           {slot === "clothing" && <Clothes person={wearer ?? draft.people[0]} everyone={who === null} onChange={dress} />}
           {slot === "photography" && <Camera draft={draft} lens={built?.lens ?? null} onChange={set} />}
           {slot === "lighting" && <Lamps draft={draft} onChange={set} />}
+          {slot !== "other" && chosen !== "auto" && (
+            <label className={PANEL}><span className="flex justify-between gap-2 font-semibold">How strongly<output className="font-normal tabular-nums">{Math.round(draft.emphasis[slot] * 100)}%</output></span>
+              <input type="range" className="w-full accent-cobalt" aria-label="How strongly" min={EMPHASIS[0]} max={EMPHASIS[1]} step={0.05} value={draft.emphasis[slot]} onChange={({ target }) => set({ emphasis: { ...draft.emphasis, [slot]: target.valueAsNumber } })} />
+              <span className="text-sm text-soft">100% suits nearly every picture.</span>
+            </label>
+          )}
           {gallery && <Own key={`${slot}-${who}`} example={gallery.own} value={own ? chosen : ""} onUse={choose} onSave={slot === "background" ? shelf.addPlace : null} />}
           <p className="text-sm text-soft">The pictures are examples that were made on this computer, with somebody who doesn’t exist. Real places can look different.</p>
           </aside>}
@@ -238,9 +248,10 @@ function Card({ label, picture, tall, on, type, loved, onLove, onChoose, childre
 /** What Automatic stands for right now. */
 function nowOf(slot: Slot, built: Built): string {
   const camera = [LENSES[built.lens].label, ...built.focus.map((each) => FOCUS[each].label.toLowerCase())].join(", ");
-  return `Now: ${slot === "clothing" ? built.people.map(({ name, clothing }) => `${name}, ${clothing}`).join("; ") : slot === "photography" ? `${built.photo.label}, ${camera}` : slot === "background" ? built.scene.label : built.light}`;
+  return `Now: ${slot === "clothing" ? built.people.map(({ name, clothing }) => `${name}, ${clothing}`).join("; ") : slot === "photography" ? `${built.photo.label}, ${camera}` : slot === "background" ? built.scene.label : slot === "pose" ? "what suits the scene" : slot === "accessories" ? "none" : built.light}`;
 }
 
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const PANEL = "grid gap-3 rounded-xl border border-line p-4";
 const chip = (on: boolean) => `btn min-h-9 rounded-lg px-3 text-sm ${on ? "border-cobalt bg-wash text-cobalt-deep" : ""}`;
 

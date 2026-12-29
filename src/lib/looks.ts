@@ -313,17 +313,101 @@ export function tuned(tuning: Tuning, direction: string): { text: string[]; avoi
   return { text, avoid };
 }
 
+// ---------- Poses and accessories ----------
+
+/** A choice for each person. */
+export interface Extra {
+  label: string;
+  group: string;
+  text: string;
+  /** Stays visible in the close pass over her face. */
+  face?: true;
+  moods: readonly Mood[];
+}
+const ALL: readonly Mood[] = ["everyday", "summer", "work", "evening", "winter", "outdoor", "wedding", "spanish", "fashion"];
+const extras = (group: string, all: Record<string, [label: string, text: string, moods: readonly Mood[], face?: true]>) => Object.fromEntries(Object.entries(all).map(([id, [label, text, moods, face]]) => [id, { label, group, text, moods, ...(face && { face }) }]));
+export const POSES: Record<string, Extra> = from<Extra>({
+  ...extras("Standing", {
+    standing: ["Standing", "standing", ALL],
+    "hand-on-hip": ["Hand on hip", "standing confidently with one hand resting on her hip and her elbow pointing out", ["fashion", "summer", "evening"]],
+    "arms-crossed": ["Arms crossed", "standing with her arms crossed", ["work"]],
+    leaning: ["Leaning on a wall", "leaning casually with one shoulder against a wall", ["everyday", "fashion"]],
+    pockets: ["Hands in pockets", "standing relaxed with her hands in her pockets", ["everyday", "winter", "work"]],
+    fashion: ["Fashion pose", "posing like a fashion model", ["fashion", "evening"]],
+  }),
+  ...extras("Sitting", {
+    sitting: ["Sitting", "sitting", ALL],
+    chair: ["On a chair, legs crossed", "sitting on a chair with her legs crossed", ["work", "fashion", "evening"]],
+    steps: ["On stone steps", "sitting on stone steps", ["everyday", "summer", "spanish"]],
+  }),
+  ...extras("Moving", {
+    walking: ["Walking", "walking towards the camera", ["everyday", "summer", "outdoor", "work", "fashion"]],
+    turning: ["Turning around", "turning around with her dress in motion", ["summer", "evening", "wedding", "spanish"]],
+    hair: ["Arm raised to her hair", "standing with one arm raised and her hand in her hair", ["summer", "everyday"]],
+  }),
+  ...extras("Looking", {
+    "at-camera": ["Looking at camera", "looking at the camera", ALL],
+    away: ["Looking away", "turning her head to the side and looking away from the camera", ["everyday", "outdoor", "evening"]],
+    shoulder: ["Over the shoulder", "seen from behind and looking back over her shoulder at the camera", ["evening", "fashion", "wedding"]],
+  }),
+});
+export const ACCESSORIES: Record<string, Extra> = from<Extra>({
+  ...extras("Jewelry", {
+    earrings: ["Gold earrings", "elegant gold earrings", ["evening", "fashion", "spanish", "summer"], true],
+    pearls: ["Pearl necklace", "a pearl necklace", ["evening", "wedding", "work"], true],
+    statement: ["Statement necklace", "a large statement necklace", ["fashion", "evening"], true],
+    watch: ["Wristwatch", "an elegant wristwatch", ["work", "everyday"]],
+  }),
+  ...extras("Eyewear", {
+    sunglasses: ["Sunglasses", "stylish sunglasses", ["summer", "everyday", "fashion"], true],
+    glasses: ["Glasses", "elegant thin-framed eyeglasses", ["work"], true],
+  }),
+  ...extras("Hats and hair", {
+    "straw-hat": ["Straw hat", "a wide-brimmed straw hat", ["summer"], true],
+    beret: ["Beret", "a wool beret", ["winter", "fashion"], true],
+    "hair-flower": ["Flower in her hair", "a flower in her hair", ["spanish", "wedding", "summer"], true],
+    headband: ["Headband", "a satin headband", ["everyday"], true],
+  }),
+  ...extras("Bags and more", {
+    handbag: ["Handbag", "a leather handbag", ["everyday", "fashion", "work"]],
+    clutch: ["Evening clutch", "a small satin clutch bag", ["evening", "wedding"]],
+    scarf: ["Silk scarf", "a patterned silk scarf around her neck", ["everyday", "winter", "fashion"], true],
+    fan: ["Spanish fan", "a hand fan in her hand", ["spanish"]],
+    umbrella: ["Umbrella", "a transparent umbrella", ["everyday"]],
+  }),
+});
+
 // ---------- Complete looks ----------
 
 export interface Look {
   title: string;
-  outfits: readonly { clothing: string; color?: string }[];
+  outfits: readonly { clothing: string; color?: string; pose?: string; accessory?: string }[];
   photo: string;
   background: string;
   lighting: string;
   lens: string;
+  /** What it is made for, when that isn't one. */
+  people?: 2;
 }
 export const LOOKS: Record<string, Look> = {
+  business: { title: "Professional business portrait", outfits: [{ clothing: "grey-suit", pose: "arms-crossed" }, { clothing: "navy-suit", pose: "standing" }], photo: "headshot", background: "studio", lighting: "soft-studio", lens: "85" },
+  "evening-dress": { title: "Elegant evening dress", outfits: [{ clothing: "black-evening", pose: "standing", accessory: "earrings" }, { clothing: "red-evening", color: "burgundy", accessory: "pearls" }], photo: "luxury", background: "ballroom", lighting: "warm-indoor", lens: "85" },
+  street: { title: "Casual street photography", outfits: [{ clothing: "leather", pose: "walking" }, { clothing: "denim", pose: "walking" }], photo: "street", background: "shopping", lighting: "daylight", lens: "35" },
+  editorial: { title: "Luxury fashion editorial", outfits: [{ clothing: "designer", pose: "fashion", accessory: "statement" }, { clothing: "editorial", pose: "fashion" }], photo: "fashion", background: "studio", lighting: "butterfly", lens: "85" },
+  "beach-sunset": { title: "Beach at sunset", outfits: [{ clothing: "summer", color: "white", pose: "hair" }, { clothing: "summer", color: "light blue" }], photo: "golden", background: "tropical-beach", lighting: "sunset", lens: "50" },
+  "plaza-espana": { title: "Seville Plaza de España", outfits: [{ clothing: "summer", color: "yellow", accessory: "earrings" }, { clothing: "white-elegant" }], photo: "photorealistic", background: "plaza", lighting: "bright-summer", lens: "35" },
+  "paris-street": { title: "Paris street photography", outfits: [{ clothing: "parisian", pose: "walking", accessory: "beret" }, { clothing: "winter", color: "black", pose: "walking" }], photo: "street", background: "paris", lighting: "overcast", lens: "35" },
+  "modern-office": { title: "Modern office", outfits: [{ clothing: "white-blazer", accessory: "glasses" }, { clothing: "pencil" }], photo: "dslr", background: "office", lighting: "window", lens: "50" },
+  "luxury-hotel": { title: "Luxury hotel", outfits: [{ clothing: "silk", accessory: "clutch" }, { clothing: "cocktail" }], photo: "luxury", background: "hotel", lighting: "warm-indoor", lens: "50" },
+  terrace: { title: "Mediterranean terrace", outfits: [{ clothing: "beachwear" }, { clothing: "summer", color: "turquoise" }], photo: "lifestyle", background: "villa", lighting: "golden-hour", lens: "50" },
+  cinematic: { title: "Cinematic photography", outfits: [{ clothing: "leather", pose: "away" }, { clothing: "winter", color: "black" }], photo: "cinematic", background: "rooftop", lighting: "blue-hour", lens: "50" },
+  "vintage-film": { title: "Vintage film", outfits: [{ clothing: "fifties", accessory: "headband" }, { clothing: "fifties", color: "navy blue" }], photo: "vintage", background: "cafe", lighting: "window", lens: "50" },
+  "studio-portrait": { title: "Professional studio", outfits: [{ clothing: "white-elegant" }, { clothing: "black-evening" }], photo: "studio", background: "studio", lighting: "beauty", lens: "85" },
+  "golden-hour": { title: "Golden hour", outfits: [{ clothing: "spring", pose: "shoulder" }, { clothing: "summer", color: "white" }], photo: "golden", background: "lavender", lighting: "golden-hour", lens: "85" },
+  "black-white": { title: "Black and white portrait", outfits: [{ clothing: "black-suit" }, { clothing: "white-blazer" }], photo: "mono", background: "studio", lighting: "rembrandt", lens: "85" },
+  "two-women": { title: "Two women together", outfits: [{ clothing: "sweater" }, { clothing: "denim" }], photo: "lifestyle", background: "cafe", lighting: "window", lens: "50", people: 2 },
+  "full-body": { title: "Full-body fashion photography", outfits: [{ clothing: "italian", pose: "hand-on-hip", accessory: "handbag" }, { clothing: "designer", pose: "standing" }], photo: "full", background: "mansion", lighting: "golden-hour", lens: "35" },
+  wedding: { title: "Wedding photography", outfits: [{ clothing: "wedding", accessory: "pearls" }, { clothing: "silk", color: "pastel pink" }], photo: "wedding", background: "garden", lighting: "daylight", lens: "85" },
   "seville-golden-hour": { title: "Seville Golden Hour", outfits: [{ clothing: "red-evening" }, { clothing: "white-elegant" }], photo: "cinematic", background: "plaza", lighting: "golden-hour", lens: "85" },
   "business-women": { title: "Business Women", outfits: [{ clothing: "grey-suit" }, { clothing: "black-suit" }], photo: "headshot", background: "office", lighting: "window", lens: "50" },
   "paris-fashion": { title: "Paris Fashion", outfits: [{ clothing: "black-evening" }], photo: "luxury", background: "paris", lighting: "sunset", lens: "85" },

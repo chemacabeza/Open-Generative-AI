@@ -38,4 +38,4 @@ export interface OffersView {
 }
 export const offerPicture = (id: string, at: number) => `/api/mixer/offers/${id}/${at}`;
 /** Where each category is stored, inside the LoRA folder. */
-export const OFFER_FOLDERS: Record<Slot, string> = { clothing: "Clothing", photography: "Photography-Style", background: "Background", lighting: "Lighting", other: "Additional" };
+export const OFFER_FOLDERS: Record<Slot, string> = { clothing: "Clothing", photography: "Photography-Style", background: "Background", lighting: "Lighting", pose: "Poses", accessories: "Accessories", other: "Additional" };

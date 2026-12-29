@@ -42,7 +42,7 @@ export function Offers({ view, active, working, start, problem, onApprove, onCon
   const toggle = (id: string) => setWithout((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
 
   return (
-    <Dialog wide="full" title="LoRAs for the five boxes" onClose={onClose}>
+    <Dialog wide="full" title="More LoRAs" onClose={onClose}>
       {(close) => (
         <div className="mt-2 grid gap-4">
           <p className="max-w-[75ch] text-soft">{plural(items.length, "LoRA")} for clothing, photography style, background, lighting and extras. All are made for SDXL 1.0, so they fit RealVisXL, Juggernaut XL and your other SDXL models. Nothing is downloaded before you approve it.</p>
@@ -68,7 +68,7 @@ export function Offers({ view, active, working, start, problem, onApprove, onCon
           )}
           <div className="flex flex-wrap items-center gap-2">
             <div role="group" aria-label="Categories" className="flex flex-wrap gap-1.5">
-              {([null, ...Object.keys(SLOTS)] as (Slot | null)[]).map((each) => (
+              {([null, ...Object.keys(SLOTS)] as (Slot | null)[]).filter((each) => each === null || items.some((one) => one.slot === each)).map((each) => (
                 <button key={each ?? "all"} type="button" aria-pressed={slot === each} className={`btn min-h-9 rounded-full px-3 text-sm ${slot === each ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setSlot(each)}>
                   {each ? SLOTS[each] : "All"} <span className="ml-1 text-soft tabular-nums">{items.filter((one) => each === null || one.slot === each).length}</span>
                 </button>

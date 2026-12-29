@@ -126,7 +126,7 @@ async function fetchEngine() {
   }
   if (forMac) return void execFileSync("unzip", ["-q", archive, "sd-cli", "libstable-diffusion.dylib", "*.txt", "-d", engineDir]);
   // Every library is in the archive under several names. These are the ones that get loaded.
-  execFileSync("unzip", ["-q", archive, "sd-cli", "libstable-diffusion.so", "libggml.so.1", "libggml-base.so.1", "libggml-cpu-*.so", "libggml-vulkan.so", "libweb*.so*", "libsharpyuv.so.0", "*.txt", "-d", engineDir]);
+  execFileSync("unzip", ["-q", archive, "sd-cli", "sd-server", "libstable-diffusion.so", "libggml.so.1", "libggml-base.so.1", "libggml-cpu-*.so", "libggml-vulkan.so", "libweb*.so*", "libsharpyuv.so.0", "*.txt", "-d", engineDir]);
   for (const file of ["libwebp.so", "libwebp.so.7.2.0", "libwebpmux.so", "libwebpmux.so.3.1.2", "libwebpdemux.so", "libwebpdemux.so.2.0.17"]) rmSync(path.join(engineDir, file));
 }
 
@@ -169,7 +169,7 @@ for (const entry of readdirSync(stage, { recursive: true, withFileTypes: true })
     continue;
   }
   if (/^\.env|\.(db|db-wal|db-shm|sqlite|log|safetensors|ckpt|gguf)$/.test(entry.name)) throw new Error(`Private or unexpected file in the package: ${shown}`);
-  chmodSync(file, entry.isDirectory() || entry.name === "sd-cli" ? 0o755 : 0o644); // readable by every user, writable only by root once installed
+  chmodSync(file, entry.isDirectory() || /^sd-(cli|server)$/.test(entry.name) ? 0o755 : 0o644); // readable by every user, writable only by root once installed
   if (!entry.isFile()) continue;
   const bytes = readFileSync(file);
   if (secrets.some((secret) => bytes.includes(secret))) throw new Error(`A key from your .env files is in the package: ${shown}`);

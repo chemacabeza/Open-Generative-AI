@@ -16,6 +16,8 @@ import type { LoraLibrary } from "./loras";
 import { macOptions, macProfile, macSize, type MacProfile } from "./mac";
 import { BODY_CHANGE, bodyChange, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, isClose, JOIN_CHANGE, maskFile, maskOf, putBack, SCENES, type Box } from "./people";
 import type { Entry, ModelRegistry } from "./registry";
+import { type Ram, readRam, sizeOf, toStart, watchRam } from "./ram";
+import { Resident } from "./resident";
 
 export interface Device {
   id: string;
@@ -27,7 +29,15 @@ interface Run {
   needs: { device: string; bytes: number } | null;
   /** What to start for one pass. Most pictures need only one. */
   args: (pass: Pass) => string[];
+  /** The same for the server that keeps its model loaded, or null when this picture can't use it. */
+  server: { key: string; args: string[]; body: (pass: Pass) => Promise<object> } | null;
+  /** Whether there is room to keep the model loaded, or so little that the engine has to save memory. */
+  room: "plenty" | "enough" | "little";
+  /** How often it had to wait for memory. */
+  waited: number;
   passes: Pass[];
+  /** Black and white, without a trace of color. */
+  mono: boolean;
   size: readonly [number, number];
   result: CheckResult;
   model: string;
@@ -58,12 +68,38 @@ interface Active {
   stopped: boolean;
 }
 
+interface Said {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  log: string;
+  backend: string | null;
+}
+
+/**
+ * How long a model stays loaded after the last picture. It is off unless AZULEJO_KEEP_MODEL is set: this release of
+ * sd-server never gives back all of its memory, and once grew to 54 GB with LoRAs until the computer froze.
+ */
+const keepSeconds = () => { const chosen = Number(process.env.AZULEJO_KEEP_MODEL || 0); return Number.isFinite(chosen) ? Math.min(Math.max(chosen, 0), 3600) : 0; };
+/** Above the first size, a server that keeps its model is replaced after a picture. Above the second it is stopped at once. */
+const REPLACE = 8e9, MOST = 12e9;
+
 const CHANGE = { body: BODY_CHANGE, join: JOIN_CHANGE, face: FACE_CHANGE };
 const MAX_LOG = 64 * 1024;
 const HASH_LIMIT_MS = 30_000;
 const LOOK_AGAIN_MS = 5000;
 /** Memory that the engine works in, besides the model itself. */
 const ROOM = 1.5e9;
+/**
+ * What the engine needs besides the model while it keeps it loaded. Without a limit it also keeps copies that it
+ * doesn't need, up to 15 GB. With this one, an RTX 4090 Laptop made the same pictures in the same time in 10.3 GiB.
+ */
+const KEEP_ROOM = 4e9;
+const budget = (bytes: number) => ["--max-vram", String(Math.ceil((bytes + KEEP_ROOM - 1e9) / 1024 ** 3))];
+/** With SAVING, pictures of SDXL's sizes were made in 4.2 GiB, and took about 8 seconds more. */
+const LITTLE_ROOM = 5e9;
+const SAVING = ["--max-vram", "4", "--vae-tiling"];
+const PATIENCE = 3;
+const OUT_OF_MEMORY = /out of memory|failed to allocate|OutOf(Device|Host)Memory|bad_alloc|kIOGPUCommandBufferCallbackErrorOutOfMemory|memory precheck|workspace allocation/i;
 const gigabytes = (bytes: number) => (bytes / 1e9).toFixed(1);
 export const HELD = "Waiting for the graphics card: a LoRA is being trained. This image starts by itself afterwards.";
 
@@ -74,8 +110,8 @@ export const LORA_TAG_PROBLEM = "The prompt contains a <lora:…> tag, which isn
 export const INTERRUPTED = "Open Generative AI closed before this image was finished. You can generate it again.";
 
 /**
- * Runs stable-diffusion.cpp's sd-cli, one image at a time. Its options were
- * checked against the bundled build (see desktop/engine.json).
+ * Runs stable-diffusion.cpp, one image at a time: its server while there is memory to
+ * keep the model loaded, and otherwise sd-cli, once per pass. Its options were checked against the bundled build (see desktop/engine.json).
  */
 export class LocalEngine implements ImageProvider {
   private readonly runs = new Map<string, Run>();
@@ -84,6 +120,9 @@ export class LocalEngine implements ImageProvider {
   private devices: Promise<Device[]> | null = null;
   /** Holds the image being made. Private, and empty whenever nothing is running. */
   private readonly work: string;
+  /** Keeps the last model in the graphics memory for a while, so that the next picture doesn't have to load it. */
+  private readonly resident: Resident;
+  private rest: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly folder: string,
@@ -96,6 +135,7 @@ export class LocalEngine implements ImageProvider {
   ) {
     this.work = path.join(registry.folder, ".work");
     rmSync(this.work, { recursive: true, force: true }); // left by a crash
+    this.resident = new Resident(path.join(folder, "sd-server"), path.join(this.work, "loaded"), environment, (child) => watchRam(child, () => this.ram(), MOST, (pid) => this.size(pid)));
   }
 
   /** What this computer can run on. The CPU is always there. */
@@ -108,6 +148,8 @@ export class LocalEngine implements ImageProvider {
           return id && id !== "BLAS" && !/llvmpipe/i.test(name) ? [{ id, name }] : [];
         }),
       )
+      // Built-in Intel graphics draw the desktop, which froze when the engine kept them busy. Next to a real card they aren't offered.
+      .then((found) => (found.some(isDedicated) ? found.filter((each) => !isBuiltIn(each)) : found))
       .catch(() => [])
       .then((found) => (found.some(({ id }) => id === "CPU") ? found : [...found, { id: "CPU", name: "Processor" }])));
   }
@@ -115,7 +157,7 @@ export class LocalEngine implements ImageProvider {
   /** The first dedicated graphics card, otherwise the CPU. Built-in Intel graphics share memory and are often slower. */
   async automaticDevice(): Promise<Device> {
     const devices = await this.listDevices();
-    return devices.find(({ id, name }) => id !== "CPU" && !/intel/i.test(name)) ?? devices.find(({ id }) => id === "CPU")!;
+    return devices.find(isDedicated) ?? devices.find(({ id }) => id === "CPU")!;
   }
 
   async submit(_requestId: string, input: Parameters<ImageProvider["submit"]>[1]) {
@@ -170,6 +212,21 @@ export class LocalEngine implements ImageProvider {
       "--disable-image-metadata",
       "-o", "output.png",
     ];
+    const keeps = keepSeconds() > 0 && !mac && device.id !== "CPU" && !model.parts && this.resident.available;
+    const server: Run["server"] = keeps ? {
+      key: `${device.id} ${model.path}`,
+      args: ["--backend", device.id, ...budget(model.size), ...weights(model)],
+      body: async ({ prompt, loras, size, steps, seed, from }) => ({
+        prompt,
+        negative_prompt: settings.negativePrompt && PRESETS[variant].negative ? settings.negativePrompt : "",
+        width: size[0], height: size[1], seed,
+        ...(from && { init_image: readFileSync(from.file).toString("base64"), strength: from.change }),
+        ...(from?.mask && { mask_image: readFileSync(from.mask).toString("base64") }),
+        lora: await Promise.all(loras.map(async ({ sha256, file, strength }) => ({ path: await this.resident.lora(sha256, file), multiplier: Number(strength.toFixed(3)) }))),
+        sample_params: { sample_steps: steps, ...(settings.sampler && { sample_method: settings.sampler }), ...(PRESETS[variant].scheduler && { scheduler: PRESETS[variant].scheduler }), guidance: { txt_cfg: settings.guidance } },
+        embed_image_metadata: false, output_format: "png",
+      }),
+    } : null;
     const provenance: Provenance = {
       file: model.path,
       sha256: this.hashes.peek(model.path),
@@ -197,7 +254,7 @@ export class LocalEngine implements ImageProvider {
       }))),
     ];
     const needs = device.id === "CPU" ? null : { device: device.name, bytes: model.size + ROOM };
-    this.runs.set(id, { needs, args, passes, size, model: model.path, provenance, loras: adapters, result: { state: "queued" } });
+    this.runs.set(id, { needs, args, server, room: "enough", waited: 0, mono: settings.mono === true, passes, size, model: model.path, provenance, loras: adapters, result: { state: "queued" } });
     this.queue.push(id);
     this.next();
     return { providerJobId: id, device: device.name, provenance };
@@ -224,6 +281,7 @@ export class LocalEngine implements ImageProvider {
   close() {
     this.queue.length = 0;
     this.stop();
+    void this.letGo();
     rmSync(this.work, { recursive: true, force: true });
   }
 
@@ -255,8 +313,18 @@ export class LocalEngine implements ImageProvider {
     this.next();
   }
 
+  /** Gives back the memory of a model that is only kept for the next picture. */
+  async letGo() {
+    if (this.rest) clearTimeout(this.rest);
+    this.rest = null;
+    await this.resident.stop();
+  }
+
   /** The memory of a graphics card in bytes, or null when that can't be known. */
   memory: (device: string) => Promise<{ free: number; total: number } | null> = async () => null;
+  /** The computer's own memory, and what a process uses of it. */
+  ram: () => Ram | null = () => readRam();
+  size: (pid: number) => number = sizeOf;
   private looking = false;
 
   /** Finds the faces in a picture, or answers null when this computer can't. */
@@ -265,14 +333,35 @@ export class LocalEngine implements ImageProvider {
   private next() {
     if (this.active || this.looking || this.hold() || this.queue.length === 0) return;
     const first = this.runs.get(this.queue[0])!;
+    const ram = this.ram();
+    if (ram && ram.available < toStart(ram)) {
+      first.result = { state: "queued", message: `Waiting for memory: ${gigabytes(ram.available)} GB of this computer's memory are free, and ${gigabytes(toStart(ram))} GB are needed so that it doesn't freeze. Close other programs.` };
+      void this.letGo().then(() => setTimeout(() => this.next(), LOOK_AGAIN_MS).unref());
+      return;
+    }
     if (!first.needs) return this.start();
     const { device, bytes } = first.needs;
     this.looking = true;
-    void this.memory(device).catch(() => null).then((found) => {
+    if (this.rest) clearTimeout(this.rest);
+    this.rest = null;
+    const loaded = this.resident.key !== null && this.resident.key === first.server?.key;
+    const look = async () => {
+      if (loaded) return null;
+      await this.resident.stop(); // another model needs its place
+      return this.memory(device).catch(() => null);
+    };
+    void look().then((found) => {
       this.looking = false;
+      if (this.hold()) return; // whoever holds the card wakes this up again
+      first.room = loaded || (found && found.free >= bytes - ROOM + KEEP_ROOM + 0.5e9) ? "plenty" : "enough";
       // Another program can take the memory at any time, but starting without enough of it always fails.
       // A model that never fits is the engine's to refuse, not something to wait for.
       if (!found || found.free >= Math.min(bytes, found.total * 0.9)) return this.runs.get(this.queue[0]) === first ? this.start() : this.next();
+      // Slowly is better than never. A Mac's options save memory already.
+      if (!this.mac && ++first.waited > PATIENCE && found.free >= LITTLE_ROOM && this.runs.get(this.queue[0]) === first) {
+        first.room = "little";
+        return this.start();
+      }
       first.result = { state: "queued", message: `Waiting for graphics memory: ${gigabytes(found.free)} GB are free, and this model needs about ${gigabytes(bytes)} GB. Another program is using the rest.` };
       setTimeout(() => this.next(), LOOK_AGAIN_MS).unref();
     });
@@ -288,10 +377,17 @@ export class LocalEngine implements ImageProvider {
     this.active = active;
     run.result = { state: "processing", message: "Loading the model." };
     const done = (result: CheckResult | null) => {
-      if (result) run.result = result;
+      if (result) run.result = result.state === "completed" && run.mono ? { ...result, load: async () => grey(await result.load()) } : result;
       rmSync(work, { recursive: true, force: true });
       this.active = null;
+      const pid = this.resident.child?.pid;
+      if (pid !== undefined && this.size(pid) > REPLACE) void this.letGo(); // whatever it kept is gone with it
       this.next();
+      if (!this.active && this.resident.key !== null) {
+        if (this.rest) clearTimeout(this.rest);
+        this.rest = setTimeout(() => void (this.active || this.letGo()), keepSeconds() * 1000);
+        this.rest.unref();
+      }
     };
     const used = new LoraReport();
     if (run.passes.length > 1) {
@@ -377,41 +473,101 @@ export class LocalEngine implements ImageProvider {
     return { state: "completed", load: async () => bytes, identify: () => this.identify(run, backend, used) };
   }
 
-  /** Starts the engine once, and answers when it has ended. */
-  private once(run: Run, active: Active, work: string, pass: Pass, used: LoraReport, say: (step: number, steps: number) => string): Promise<{ code: number | null; signal: NodeJS.Signals | null; log: string; backend: string | null }> {
+  /** Makes one pass in the way that suits the memory, and in a more careful way when that didn't work. */
+  private async once(run: Run, active: Active, work: string, pass: Pass, used: LoraReport, say: (step: number, steps: number) => string): Promise<Said> {
+    if (run.room === "plenty" && run.server) {
+      const said = await this.withLoaded(run, run.server, active, work, pass, used, say);
+      if (said || active.stopped) return said ?? { code: null, signal: null, log: "", backend: null };
+      await this.resident.stop();
+      run.room = "enough";
+    }
+    const said = await this.alone(run, active, work, pass, used, say);
+    if (active.stopped || said.code === 0 || run.room === "little" || this.mac || !run.needs || !OUT_OF_MEMORY.test(said.log)) return said;
+    console.error("[azulejo] the graphics memory ran out, so the same picture is made again in a way that needs less");
+    run.room = "little";
+    run.result = { state: "processing", message: "The graphics memory ran out. Trying again in a slower way that needs less." };
+    return this.alone(run, active, work, pass, used, say);
+  }
+
+  /** One pass by the server that keeps its model. Null when sd-cli has to do it. */
+  private async withLoaded(run: Run, server: NonNullable<Run["server"]>, active: Active, work: string, pass: Pass, used: LoraReport, say: (step: number, steps: number) => string): Promise<Said | null> {
+    const output = path.join(work, "output.png");
+    rmSync(output, { force: true });
+    mkdirSync(work, { recursive: true, mode: 0o700 });
+    const heard = this.reader(run, say, this.toldBy);
+    try {
+      if (this.resident.key !== server.key) this.toldBy = new LoraReport();
+      heard.used = this.toldBy;
+      const opened = this.resident.open(server.key, server.args, heard.read);
+      active.child = this.resident.child;
+      if (!(await opened) || active.stopped) return null;
+      active.child = this.resident.child;
+      const files = new Map(pass.loras.map(({ sha256, file }) => [sha256, file]));
+      const { bytes } = await this.resident.paint(await server.body(pass));
+      if (!bytes || active.stopped) return null;
+      // It mentions a LoRA only when it reads it, and its words can arrive after the picture.
+      const known = () => [...files].map(([sha256, file]) => [file, [...this.toldBy.applied].find(([name]) => name.includes(sha256))?.[1]] as const);
+      for (let at = 0; at < 20 && known().some(([, tensors]) => !tensors); at++) await new Promise((resolve) => setTimeout(resolve, 50));
+      if (this.toldBy.details.length > 0 || known().some(([, tensors]) => !tensors)) return null;
+      for (const [file, tensors] of known()) used.applied.set(file, tensors!);
+      writeFileSync(output, bytes, { mode: 0o600 });
+      return { code: 0, signal: null, log: heard.log, backend: (this.backend = heard.backend ?? this.backend) };
+    } catch (error) {
+      if (!active.stopped) console.error("[azulejo] the loaded engine couldn't be used:", error instanceof Error ? error.message : "unknown error");
+      return null;
+    }
+  }
+  /** What the running server has said about its LoRAs, and which way of computing it chose. */
+  private toldBy = new LoraReport();
+  private backend: string | null = null;
+
+  /** Follows what the engine says. */
+  private reader(run: Run, say: (step: number, steps: number) => string, used: LoraReport) {
+    let line = "";
+    const heard = {
+      log: "", backend: null as string | null, used,
+      read: (chunk: Buffer) => {
+        const text = chunk.toString();
+        heard.log = (heard.log + text).slice(-MAX_LOG);
+        const lines = (line + text).split(/[\r\n]+/);
+        line = lines.pop()!.slice(-MAX_LOG);
+        lines.forEach((each) => heard.used.read(each));
+        heard.backend ??= /attention auto: (\w+) ->/.exec(heard.log)?.[1] ?? null; // what the engine says it is using
+        // Sampling steps are measured in iterations; loading, which looks alike, in megabytes.
+        const step = [...text.matchAll(/(\d+)\/(\d+) -\s+[\d.]+(?:it\/s|s\/it)/g)].at(-1);
+        if (step && run.result.state === "processing") run.result = { state: "processing", message: say(Number(step[1]), Number(step[2])) };
+      },
+      end: () => {
+        heard.used.read(line);
+        line = "";
+      },
+    };
+    return heard;
+  }
+
+  /** Starts sd-cli, and answers when it has ended. */
+  private alone(run: Run, active: Active, work: string, pass: Pass, used: LoraReport, say: (step: number, steps: number) => string): Promise<Said> {
     const folder = path.join(work, "loras");
     rmSync(folder, { recursive: true, force: true });
     rmSync(path.join(work, "output.png"), { force: true });
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     pass.loras.forEach(({ file }, index) => symlinkSync(file, path.join(folder, `${alias(index)}.safetensors`)));
-    const child = spawnBound("KILL", path.join(this.folder, "sd-cli"), run.args(pass), {
+    const child = spawnBound("KILL", path.join(this.folder, "sd-cli"), [...(run.room === "little" ? SAVING : []), ...run.args(pass)], {
       cwd: work,
       env: environment(),
       stdio: ["ignore", "pipe", "pipe"],
     });
     active.child = child;
+    watchRam(child, () => this.ram());
 
-    let log = "";
-    let line = "";
-    let backend: string | null = null;
-    const read = (chunk: Buffer) => {
-      log = (log + chunk.toString()).slice(-MAX_LOG);
-      const lines = (line + chunk.toString()).split(/[\r\n]+/);
-      line = lines.pop()!.slice(-MAX_LOG);
-      lines.forEach((each) => used.read(each));
-      backend ??= /attention auto: (\w+) ->/.exec(log)?.[1] ?? null; // what the engine says it is using
-      // Sampling steps are measured in iterations; loading, which looks alike, in megabytes.
-      const step = [...chunk.toString().matchAll(/(\d+)\/(\d+) -\s+[\d.]+(?:it\/s|s\/it)/g)].at(-1);
-      if (step && run.result.state === "processing") run.result = { state: "processing", message: say(Number(step[1]), Number(step[2])) };
-    };
-    child.stdout!.on("data", read);
-    child.stderr!.on("data", read);
+    const heard = this.reader(run, say, used);
+    child.stdout!.on("data", heard.read);
+    child.stderr!.on("data", heard.read);
 
     return new Promise((resolve) => {
       const finish = (code: number | null, signal: NodeJS.Signals | null) => {
-        used.read(line);
-        line = "";
-        resolve({ code, signal, log, backend });
+        heard.end();
+        resolve({ code, signal, log: heard.log, backend: heard.backend });
       };
       child.once("error", () => finish(null, null));
       child.once("close", finish); // after all of its output has arrived
@@ -420,6 +576,13 @@ export class LocalEngine implements ImageProvider {
   }
 }
 
+async function grey(picture: Buffer): Promise<Buffer> {
+  const { default: sharp } = await import("sharp");
+  return sharp(picture).greyscale().toColourspace("srgb").png().toBuffer();
+}
+
+const isBuiltIn = ({ name }: Device) => /intel/i.test(name) && !/\barc\b/i.test(name);
+const isDedicated = (device: Device) => device.id !== "CPU" && !isBuiltIn(device);
 const alias = (index: number) => `a${String(index + 1).padStart(2, "0")}`;
 
 /**
@@ -459,7 +622,7 @@ function conclude(file: string, size: readonly [number, number], log: string, co
 }
 
 function explain(log: string, signal: NodeJS.Signals | null) {
-  if (signal === "SIGKILL" || /out of memory|failed to allocate|OutOf(Device|Host)Memory|bad_alloc|kIOGPUCommandBufferCallbackErrorOutOfMemory|memory precheck|workspace allocation/i.test(log)) {
+  if (signal === "SIGKILL" || OUT_OF_MEMORY.test(log)) {
     return "There wasn't enough memory for this image. Close other programs, choose a smaller model, or change the device in Settings.";
   }
   if (/LoRA '.*' has no matching model weights/.test(log)) return "A LoRA doesn't fit this model. Remove it, or choose another model.";

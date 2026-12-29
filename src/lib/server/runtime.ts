@@ -85,6 +85,7 @@ function start(): Runtime {
     uploads,
     off: process.env.AZULEJO_EXECUTION === "demo" ? DEMO_ONLY : null,
     busy: () => local?.engine.working === true || training.usesCard(),
+    onStart: async () => local?.engine.letGo(),
     onIdle: () => local?.engine.wake(),
   });
   const jobs = new JobService({

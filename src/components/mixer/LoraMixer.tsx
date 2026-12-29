@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JobInput, JobView } from "@/lib/jobs";
 import {
-  buildMix, EMPTY_MIX, EXAMPLES, EXPRESSIONS, followed, freeze, HAIRSTYLES, kindByName, lookOf, mixFrom, mixName, mixOf, movePerson, named, placeOf, POSES, QUICK, randomMix, readMix, KIND_OF, SCENE_CARDS,
-  SLOTS, slotOf, surprise, thaw, withExtra, withLook, withoutPerson, withPerson, type Built, type Combination, type Kind, type MixCharacter, type MixContext, type MixState, type Parts, type Slot,
+  ACCESSORIES, buildMix, EMPTY_MIX, EXAMPLES, expectedTime, EXPRESSIONS, followed, freeze, HAIRSTYLES, isPersonal, kindByName, lookOf, mixFrom, mixName, mixOf, movePerson, named, placeOf, POSES, QUICK, randomMix, readMix, recommend, review, KIND_OF, SCENE_CARDS,
+  SLOTS, slotOf, surprise, thaw, withExtra, withLook, withoutPerson, withPerson, withSaved, type Built, type Combination, type Kind, type MixCharacter, type MixContext, type MixState, type Parts, type Slot,
 } from "@/lib/mixer";
 import { LORA_LIMITS, PRESETS, sizesFor, type CatalogView, type LocalState } from "@/lib/models";
+import { LOOKS } from "@/lib/looks";
+import { TESTED } from "@/lib/tested";
 import { DEFAULT_STRENGTH, type Woman } from "@/lib/women";
 import type { Confirmation } from "../ConfirmDialog";
 import { describe, type Shown } from "../library/describe";
@@ -25,7 +27,8 @@ import { Cards, Choice, Drop, type Dragged } from "./parts";
 import { useOffers } from "./useOffers";
 import { useShelf } from "./useShelf";
 
-const LAST = "azulejo.mix";
+const LAST = "azulejo.mix", TECHNICAL = "azulejo.mixer.technical";
+const minutes = (seconds: number) => (seconds < 90 ? `${Math.max(5, Math.round(seconds / 5) * 5)} seconds` : `${Math.round(seconds / 60)} minutes`);
 const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 
 interface Props {
@@ -55,6 +58,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
       return EMPTY_MIX; // the server, or a browser that keeps nothing
     }
   });
+  const [technical, setTechnical] = useState(() => { try { return localStorage.getItem(TECHNICAL) === "on"; } catch { return false; } });
   const [seats, setSeats] = useState(2);
   /** Whose place the next click in the library fills. */
   const [target, setTarget] = useState<number | Slot | null>(null);
@@ -114,9 +118,10 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
     });
   }, [all, women, pictures.previews, offers]);
   const kind = useCallback((sha256: string) => others.find(({ lora }) => lora.sha256 === sha256)?.kind ?? "other", [others]);
-  const context = useMemo<MixContext>(() => ({ women, models: local.models, extras: others.map(({ lora }) => ({ sha256: lora.sha256, name: lora.person ?? lora.label, family: lora.family, words: lora.allWords, strength: local.loraPrefs.strengths[lora.sha256] ?? lora.advised })) }), [women, local, others]);
+  const context = useMemo<MixContext>(() => ({ women, models: local.models, extras: others.map(({ lora }) => ({ sha256: lora.sha256, name: lora.person ?? nameOfLora(lora), family: lora.family, words: lora.allWords, strength: local.loraPrefs.strengths[lora.sha256] ?? TESTED.find(({ sha256 }) => sha256 === lora.sha256)?.strength ?? lora.advised })) }), [women, local, others]);
   const mixed = useMemo(() => buildMix(mix, context), [mix, context]);
   const built = mixed.built;
+  const advice = useMemo(() => (built ? review(mix, built, context) : []), [mix, built, context]);
   const mine = useMemo(() => jobs.filter(({ settings }) => settings?.mixer), [jobs]);
   const job = mine.find(({ id }) => id === shown) ?? mine[0] ?? null;
   /** What the user's own prompt was last in step with, while nobody is selected. */
@@ -131,7 +136,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
   const recents = useMemo(() => {
     const all = mine.flatMap(({ settings }) => settings!.mixer ?? []);
     const list = (pick: (each: MixState) => readonly string[]) => [...new Set(all.flatMap(pick))].filter((each) => each && each !== "auto").slice(0, 24);
-    return { clothing: list((each) => (each.people ?? []).map(({ clothing }) => clothing)), photography: list((each) => [each.photo]), background: list((each) => [each.background]), lighting: list((each) => [each.lighting]), other: list((each) => (each.extras ?? []).map(({ sha256 }) => sha256)) };
+    return { clothing: list((each) => (each.people ?? []).map(({ clothing }) => clothing)), photography: list((each) => [each.photo]), background: list((each) => [each.background]), lighting: list((each) => [each.lighting]), pose: list((each) => (each.people ?? []).map(({ pose }) => pose)), accessories: list((each) => (each.people ?? []).map(({ accessory }) => accessory)), other: list((each) => (each.extras ?? []).map(({ sha256 }) => sha256)) };
   }, [mine]);
   /** The latest photograph that was made at one of the user's own places. */
   const pictureOf = (place: string) => { const found = mine.find((each) => each.status === "completed" && each.settings?.mixer?.background === place); return found ? imageOf(found) : null; };
@@ -234,6 +239,21 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
     setShelf("all");
     setNotice(found.filter(({ all }) => all.length !== 1).map(({ name, all }) => (all.length > 1 ? `There are ${all.length} women named ${name}. Click the one you mean.` : `${name} isn’t in Women Studio yet. Click the photograph in the library to add her.`)).join(" "));
   };
+  const look = (id: string) => {
+    edit(withLook(mix, id));
+    if ((LOOKS[id].people ?? 1) <= mix.people.length) return setNotice(null);
+    setSeats((now) => Math.max(now, LOOKS[id].people ?? 1));
+    if (LOOKS[id].people === 2) aim(mix.people.length, "women");
+    setNotice(LOOKS[id].people === 2 ? (mix.people.length === 1 ? "Now click the photograph of the second woman." : "Click the photographs of two women.") : "The preset is set. Now click a woman’s photograph.");
+  };
+  const advise = () => {
+    if (mix.people.length === 0) return setNotice("Select a woman’s photograph first. Then the studio finds what suits her.");
+    const { state: next, why } = recommend(mix, context, TESTED);
+    edit(next);
+    setNotice(why.length > 0 ? `Recommended: ${why.join(", ")}. What you had chosen yourself stays.` : "Everything is chosen already, and it goes together.");
+  };
+  const last = mine.find(({ status }) => status === "completed") ?? null;
+  const reuse = (each: JobView, seed: boolean) => { const next = mixOf(each, women, kind); if (next) load(thaw({ ...next, seed: seed ? next.seed : null }, { prompt: each.prompt, negative: each.settings!.negativePrompt }, context), seed ? "These are the settings of that picture, with its seed." : "These are the settings of your last picture. The next one will be a new variation of it."); };
   const generate = () => built && !busy && (setShown(null), onGenerate(built.input));
   const again = (each: JobView) => {
     if (busy || !each.settings) return;
@@ -254,6 +274,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
 
   if (!state) return <p role="status" className="p-6 text-soft">{notice ?? "Looking for the women in your LoRA library."}</p>;
 
+  const takes = built ? expectedTime(built, mine) : null;
   const places = Math.max(seats, mix.people.length, 1);
   const names = built?.people.map(({ name }) => name).join(" and ") ?? "";
   const small = "btn min-h-9 rounded-lg px-2.5 text-sm";
@@ -264,19 +285,21 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
       <div ref={top} className="mb-4 flex flex-wrap items-end justify-between gap-3 scroll-mt-4">
         <div>
           <h2 className="font-display text-3xl font-semibold">LoRA Mixer</h2>
-          <p className="mt-1 text-soft">Click one or two photographs, choose the rest by its picture if you like, then press Generate Image.</p>
+          <p className="mt-1 text-soft">Click a photograph, choose what you like by its picture, then press Generate Image. The rest is set by itself.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {offers && <button type="button" className="btn rounded-xl border-cobalt text-cobalt" onClick={() => setOpen({ what: "offers", slot: null })}>{shop.active ? "Installing LoRAs…" : "Get more LoRAs"}</button>}
-          <button type="button" className="btn rounded-xl" disabled={women.length < 2} onClick={() => load(randomMix(women))}>Random Combination</button>
-          <button type="button" className="btn rounded-xl" onClick={() => load(EMPTY_MIX, null, 2)}>Reset Settings</button>
         </div>
       </div>
-      <Looks chosen={lookOf(mix)} onLook={(id) => edit(withLook(mix, id))} onSurprise={() => (mix.people.length === 0 ? load(surprise(randomMix(women)), "Two women and a look that suits them. Nothing is made until you press Generate Image.") : edit(surprise(mix)))} onScenes={() => setOpen({ what: "scene" })} />
-      <div className="mb-4 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Quick start">
-        {EXAMPLES.map((each) => <button key={each.title} type="button" className="btn shrink-0 rounded-full border-cobalt px-4 text-cobalt" onClick={() => example(each)}>{each.names.join(" and ")} — {each.title}</button>)}
-        {QUICK.map((each) => <button key={each.label} type="button" className="btn shrink-0 rounded-full px-4" onClick={() => quick(each)}>{each.label}</button>)}
-      </div>
+      <Looks chosen={lookOf(mix)} saved={saved} onLook={look} onSaved={(each) => (mix.people.length === 0 ? load(thaw(each.mix, each, context), `“${each.name}” is loaded with everybody in it.`) : (edit(withSaved(mix, each.mix)), setNotice(`The look of “${each.name}” is set for ${mix.people.map(({ id }) => nameOf(id)).join(" and ")}.`)))} onScenes={() => setOpen({ what: "scene" })} />
+      <details className="mb-4">
+        <summary className="flex min-h-10 w-fit cursor-pointer items-center font-medium text-cobalt">Examples and quick starts</summary>
+        <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label="Quick start">
+          <button type="button" className="btn rounded-full px-4" disabled={women.length < 2} onClick={() => load(randomMix(women))}>Random Combination</button>
+          {EXAMPLES.map((each) => <button key={each.title} type="button" className="btn rounded-full border-cobalt px-4 text-cobalt" onClick={() => example(each)}>{each.names.join(" and ")} — {each.title}</button>)}
+          {QUICK.map((each) => <button key={each.label} type="button" className="btn rounded-full px-4" onClick={() => quick(each)}>{each.label}</button>)}
+        </div>
+      </details>
       {notice && <p role="alert" className="mb-4 rounded-xl border border-line bg-wash px-4 py-3">{notice}</p>}
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[18rem_minmax(0,1fr)_22rem]">
@@ -285,6 +308,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
             women={women} others={others} favorites={local.loraPrefs.favorites} recent={recent} people={mix.people.map(({ id }) => id)} extras={mix.extras.map(({ sha256 }) => sha256)}
             versions={Object.fromEntries(mix.people.map(({ id, lora }) => [id, lora]))} shelf={shelf} query={query} onShelf={setShelf} onQuery={setQuery} onWoman={clickWoman} onLora={clickLora}
             onVersion={(woman, lora) => { const next = mix.people.some(({ id }) => id === woman.id) ? mix : withPerson(mix, woman.id); edit({ ...next, people: next.people.map((each) => (each.id === woman.id ? { ...each, lora, strength: null } : each)) }); }}
+            technical={technical}
             hint={typeof target === "number" ? `Click whom you want as Character ${target + 1}.` : target ? `Click a LoRA for “${SLOTS[target]}”.` : null}
           />
         </div>
@@ -319,7 +343,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
                       <button type="button" className={small} aria-label={`Remove ${nameOf(each.id)}`} onClick={() => edit(withoutPerson(mix, each.id))}>Remove</button>
                       <button type="button" className={small} aria-label={`Choose clothing for ${nameOf(each.id)}`} onClick={() => setOpen({ what: "gallery", slot: "clothing", at })}>Clothing…</button>
                     </div>
-                    <p className="text-sm leading-snug"><span className="text-soft">Wears </span>{its?.clothing ?? "what suits the scene"}</p>
+                    <p className="text-sm leading-snug"><span className="text-soft">Wears </span>{its?.clothing ?? "what suits the scene"}{its?.accessory && `, with ${its.accessory}`}</p>
                     <label className="flex items-center gap-2 text-sm">
                       <span className="text-soft">Strength</span>
                       <input type="range" className="min-w-0 flex-1 accent-cobalt" aria-label={`Strength of ${nameOf(each.id)}`} min={LORA_LIMITS.strength[0]} max={1.5} step={LORA_LIMITS.step} value={its?.strength ?? each.strength ?? 0.7} onChange={({ target }) => person(each.id, { strength: target.valueAsNumber })} />
@@ -327,11 +351,12 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
                       {each.strength === null ? <span className="text-xs text-soft">Automatic</span> : <button type="button" className="text-xs text-cobalt underline underline-offset-4" onClick={() => person(each.id, { strength: null })}>Automatic</button>}
                     </label>
                     <details>
-                      <summary className="flex min-h-9 w-fit cursor-pointer items-center text-sm font-medium text-cobalt">Hair, expression, pose, position</summary>
+                      <summary className="flex min-h-9 w-fit cursor-pointer items-center text-sm font-medium text-cobalt">Hair, expression, pose, accessory, position</summary>
                       <div className="grid grid-cols-2 gap-2 pt-1">
                         <Choice label={`Hairstyle of ${nameOf(each.id)}`} all={HAIRSTYLES} value={each.hair} automatic="Her own" onChange={(hair) => person(each.id, { hair })} />
                         <Choice label={`Expression of ${nameOf(each.id)}`} all={EXPRESSIONS} value={each.expression} automatic="Natural" onChange={(expression) => person(each.id, { expression })} />
                         <Choice label={`Pose of ${nameOf(each.id)}`} all={POSES} value={each.pose} automatic="From the scene" onChange={(pose) => person(each.id, { pose })} />
+                        <Choice label={`Accessory of ${nameOf(each.id)}`} all={ACCESSORIES} value={each.accessory} automatic="None" onChange={(accessory) => person(each.id, { accessory })} />
                         {mix.people.length > 1 && (
                           <label className="text-sm"><span className="text-soft">Position</span>
                             <select aria-label={`Position of ${nameOf(each.id)}`} className={`${FIELD} mt-0.5 rounded-lg px-2`} value={at} onChange={({ target }) => edit(movePerson(mix, at, Number(target.value)))}>
@@ -339,7 +364,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
                             </select>
                           </label>
                         )}
-                        {woman && its && <p className="col-span-2 text-xs break-words text-soft">{its.lora.name}. {its.lora.why}</p>}
+                        {technical && woman && its && <p className="col-span-2 text-xs break-words text-soft">{its.lora.name}. {its.lora.why}</p>}
                       </div>
                     </details>
                   </div>
@@ -352,8 +377,10 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
             <button type="button" className="btn rounded-xl" disabled={mix.people.length + mix.extras.length >= LORA_LIMITS.count} onClick={() => { const at = Math.max(places, mix.people.length + 1); setSeats(mix.people.length < places ? places : at); aim(mix.people.length, "women"); }}>Add Another Character</button>
           </div>
 
-          <h3 className="mt-2 font-display text-xl font-semibold">2–6. The photograph</h3>
-          <Boxes mix={mix} built={built} loras={others} shelf={shelfOf} target={target} nameOf={nameOf} pictureOf={pictureOf} onOpen={(slot) => (slot === "clothing" && mix.people.length === 0 ? setNotice("Select a woman’s photograph first. Then you can choose what she wears.") : setOpen({ what: "gallery", slot, at: 0 }))} onChange={change} onDrop={drop} />
+          {mix.people.length > 1 && <Several />}
+
+          <h3 className="mt-2 font-display text-xl font-semibold">2–8. The photograph</h3>
+          <Boxes mix={mix} built={built} loras={others} shelf={shelfOf} target={target} nameOf={nameOf} pictureOf={pictureOf} onOpen={(slot) => (isPersonal(slot) && mix.people.length === 0 ? setNotice("Select a woman’s photograph first. Then you can choose this for her.") : setOpen({ what: "gallery", slot, at: 0 }))} onChange={change} onDrop={drop} />
           {mix.extras.length > 0 && (
             <ul aria-label="LoRAs in this picture" className="divide-y divide-line rounded-2xl border border-line bg-card px-4">
               {mix.extras.map((extra) => {
@@ -362,7 +389,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
                 const name = lora ? nameOfLora(lora) : "A missing LoRA";
                 return (
                   <li key={extra.sha256} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
-                    <span className="min-w-40 flex-1"><span className="block font-semibold break-words">{name}</span><span className="text-soft">{SLOTS[extra.slot]}</span></span>
+                    <span className="min-w-40 flex-1"><span className="block font-semibold break-words">{name}</span><span className="text-soft">{SLOTS[extra.slot]}, recommended {(context.extras.find(({ sha256 }) => sha256 === extra.sha256)?.strength ?? DEFAULT_STRENGTH).toFixed(2)}</span>{technical && lora && <span className="block text-xs break-all text-soft">{lora.name}</span>}</span>
                     <label className="flex min-w-48 flex-1 items-center gap-2"><input type="range" className="min-w-0 flex-1 accent-cobalt" aria-label={`Strength of ${name}`} min={LORA_LIMITS.strength[0]} max={1.5} step={LORA_LIMITS.step} value={strength} onChange={({ target }) => change({ extras: mix.extras.map((each) => (each === extra ? { ...each, strength: target.valueAsNumber } : each)) })} /><output className="tabular-nums">{strength.toFixed(2)}</output></label>
                     {mix.people.length > 1 && (
                       <select aria-label={`For whom: ${name}`} className="min-h-9 rounded-lg border border-edge bg-card px-2" value={extra.person ?? ""} onChange={({ target }) => change({ extras: mix.extras.map((each) => (each === extra ? { ...each, person: target.value || null } : each)) })}>
@@ -377,7 +404,21 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
             </ul>
           )}
 
-          <div className="rounded-2xl border border-line bg-card p-4">
+          {(advice.length > 0 || (mixed.fix && mix.people.length > 0)) && (
+            <section aria-label="Do these go together?" className="grid gap-2 rounded-2xl border border-line bg-card p-4">
+              <h4 className="font-semibold">Do these go together?</h4>
+              <ul className="grid gap-2">
+                {[...(mixed.problem && mixed.fix ? [{ id: "problem", tone: "warning" as const, text: mixed.problem, fix: mixed.fix }] : []), ...advice].map(({ id, tone, text, fix }) => (
+                  <li key={id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-3 py-2.5 text-sm ${tone === "warning" ? "bg-clay-wash" : "bg-wash"}`}>
+                    <span className="min-w-0 flex-1 basis-60 leading-relaxed"><span className="font-semibold">{tone === "warning" ? "Please check. " : "Good to know. "}</span>{text}</span>
+                    {fix && <button type="button" className={small} onClick={() => edit(fix.state)}>{fix.label}</button>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {technical && <div className="rounded-2xl border border-line bg-card p-4">
             <label htmlFor="mix-prompt" className="font-semibold">Prompt</label>
             <span className="ml-2 text-sm text-soft">{mix.prompt === null ? "Written by itself from your choices" : "Your own text. New choices only replace the words that belong to them."}</span>
             <textarea id="mix-prompt" ref={text} rows={6} maxLength={2000} className={`${FIELD} mt-2 rounded-xl py-2 text-sm leading-relaxed`} placeholder="Select somebody, and the prompt is written here." value={mix.prompt ?? built?.automatic ?? ""} onChange={({ target }) => change({ prompt: target.value || null })} />
@@ -389,8 +430,8 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
               <button type="button" className={small} disabled={!built} onClick={() => void navigator.clipboard.writeText(built!.prompt).then(() => (setCopied(true), setTimeout(() => setCopied(false), 2000)), () => setNotice("The browser blocked copying. Select the text to copy it yourself."))}>{copied ? "Copied" : "Copy Prompt"}</button>
               <button type="button" className={small} onClick={() => change({ prompt: null, negative: null, improved: false })}>Reset Prompt</button>
             </div>
-          </div>
-          {built && <Advanced mix={mix} built={built} onChange={change} />}
+          </div>}
+          {technical && built && <Advanced mix={mix} built={built} onChange={change} />}
         </section>
 
         <div className="grid min-w-0 gap-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
@@ -400,15 +441,22 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
                 {([["high", "High Quality"], ["fast", "Fast"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={mix.mode === id} className={`btn rounded-xl px-2 ${mix.mode === id ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => change({ mode: id })}>{label}</button>)}
               </div>
             )}
-            <h3 className="font-display text-xl font-semibold">7. Generate</h3>
+            <h3 className="font-display text-xl font-semibold">9. Generate</h3>
             <button type="button" className="btn btn-main min-h-14 rounded-xl text-lg" disabled={!built || busy} aria-describedby="mix-why" onClick={generate}>Generate Image</button>
-            <p id="mix-why" className={`text-sm leading-relaxed ${mixed.problem && mix.people.length > 0 ? "font-medium text-clay" : "text-soft"}`}>{why ?? built?.notes.join(" ") ?? ""}{!why && built?.notes.length === 0 && "Made on this computer, with everything set by itself."}</p>
-            <button type="button" className="btn rounded-xl max-lg:hidden" disabled={!built} onClick={() => setOpen({ what: "save", job: null })}>{editing ? "Save Changes" : "Save Combination"}</button>
+            <p id="mix-why" className={`text-sm leading-relaxed ${mixed.problem && mix.people.length > 0 ? "font-medium text-clay" : "text-soft"}`}>{why ?? built?.notes.join(" ") ?? ""}{!why && built?.notes.length === 0 && "Made on this computer, with everything set by itself."}{takes !== null && ` Takes about ${minutes(takes)}.`}</p>
+          </div>
+          <div role="group" aria-label="Combination" className="grid grid-cols-2 gap-2 rounded-2xl border border-line bg-card p-3 *:rounded-xl *:px-2 *:leading-tight">
+            <button type="button" className="btn" disabled={women.length === 0} onClick={() => (mix.people.length === 0 ? load(surprise(randomMix(women)), "Two women and a look that suits them. Nothing is made until you press Generate Image.") : (setNotice(null), edit(surprise(mix))))}>Surprise Me</button>
+            <button type="button" className="btn" onClick={advise}>Recommend Combination</button>
+            <button type="button" className="btn" disabled={!built} onClick={() => setOpen({ what: "save", job: null })}>{editing ? "Save Changes" : "Save Combination"}</button>
+            <button type="button" className="btn" onClick={() => load(EMPTY_MIX, null, 2)}>Reset Combination</button>
+            <button type="button" className="btn col-span-2" disabled={!last} onClick={() => last && reuse(last, false)}>Reuse Previous Settings</button>
+            <label className="col-span-2 flex min-h-9 cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="size-5 accent-cobalt" checked={technical} onChange={({ target }) => { setTechnical(target.checked); try { localStorage.setItem(TECHNICAL, target.checked ? "on" : "off"); } catch {} }} />Show technical details</label>
           </div>
           <Output
-            job={job} jobs={mine} busy={busy} model={built?.model.name ?? null} names={names} onShow={setShown} onCancel={onCancel} onAgain={again} onEdit={onEdit} onDelete={onDelete}
+            job={job} jobs={mine} busy={busy} model={built?.model.name ?? null} names={names} technical={technical} onShow={setShown} onCancel={onCancel} onAgain={again} onEdit={onEdit} onDelete={onDelete}
             onSave={(each) => setOpen({ what: "save", job: each })}
-            onReuse={(each) => { const next = mixOf(each, women, kind); if (next) load(thaw(next, { prompt: each.prompt, negative: each.settings!.negativePrompt }, context), "These are the settings of that picture, with its seed."); }}
+            onReuse={(each) => reuse(each, true)}
           />
         </div>
       </div>
@@ -443,6 +491,16 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
   );
 }
 
+const Several = () => (
+  <details className="rounded-2xl border border-line bg-card px-4 py-2 text-sm leading-relaxed">
+    <summary className="flex min-h-9 cursor-pointer items-center font-medium text-cobalt">How several women stay themselves</summary>
+    <div className="grid gap-2 pb-2">
+      <p>With High Quality, the studio first makes the scene with as many women as you selected. Then it paints each one on her own, with only her LoRA, her clothes and her pose, and finally each face again. So nobody’s face reaches anybody else.</p>
+      <p>What it can’t promise: the pose follows the scene, so sitting next to standing or people who hold each other often doesn’t come out as chosen. Height and figure come mostly from the scene. Hair can touch and mix where two women stand very close. With three or four women the faces are smaller and look less alike, and above four only Fast is possible, in which faces do mix.</p>
+      <p>If somebody doesn’t look like herself, press Generate Image again, or raise her strength a little.</p>
+    </div>
+  </details>
+);
 const Sheet = ({ close, children }: { close: () => void; children: React.ReactNode }) => <div className="mt-4 grid gap-4">{children}<button type="button" className="btn justify-self-end rounded-xl" onClick={close}>Close</button></div>;
 
 function Advanced({ mix, built, onChange }: { mix: MixState; built: Built; onChange: (part: Partial<MixState>) => void }) {

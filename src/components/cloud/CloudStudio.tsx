@@ -115,7 +115,7 @@ export function CloudStudio({ id, liveSetup, hasLocal, language, agent }: Props)
             {problem ?? liveSetup}
           </p>
         )}
-        <div className={`${frame} studio-frame relative min-h-[36rem] flex-1 overflow-auto lg:min-h-0`} onDragOver={(event) => event.preventDefault()} onDrop={drop}>
+        <div className={`${frame} studio-frame relative overflow-auto max-lg:h-[max(46rem,calc(100dvh-16rem))] lg:min-h-0 lg:flex-1`} onDragOver={(event) => event.preventDefault()} onDrop={drop}>
           <div className="dark h-full">
             <Boundary key={id} copy={COPY[language].studioError}>
               <Page {...props} droppedFiles={dropped} />

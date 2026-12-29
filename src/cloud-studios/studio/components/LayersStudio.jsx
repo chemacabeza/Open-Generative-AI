@@ -167,7 +167,7 @@ export default function LayersStudio({
 
   // Right Inspector Panel State: 'layer-decomposition' | 'upscale' | 'color-grading' | 'remove-bg' | 'expand-crop' | 'menu' | etc.
   const [activeSideTab, setActiveSideTab] = useState("layer-decomposition");
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 1024); // it would cover the canvas on a phone
 
   // Tool Specific Inputs
   const [textEditPrompt, setTextEditPrompt] = useState("");
@@ -2089,9 +2089,18 @@ export default function LayersStudio({
         </div>
       </div>
 
+      {!isSidebarOpen && (
+        <button
+          onClick={() => setIsSidebarOpen(true)}
+          className="absolute top-4 right-4 z-40 h-10 px-4 rounded-full bg-[#242833] hover:bg-white/10 text-white text-xs font-bold border border-white/10 transition-colors"
+        >
+          {copy.panels[activeSideTab] || copy.panels.tools}
+        </button>
+      )}
+
       {/* Right Inspector Panel */}
       {isSidebarOpen && (
-        <div className="w-[380px] h-full bg-[#242833] border-l border-white/10 flex flex-col justify-between z-20 shadow-[-10px_0_30px_rgba(0,0,0,0.5)] animate-fade-in">
+        <div className="w-full sm:w-[380px] h-full max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 bg-[#242833] border-l border-white/10 flex flex-col justify-between z-20 shadow-[-10px_0_30px_rgba(0,0,0,0.5)] animate-fade-in">
           {/* Top Header & Panel Content */}
           <div className="p-5 flex-1 overflow-y-auto custom-scrollbar">
             {/* Header with Back, Title & Close */}

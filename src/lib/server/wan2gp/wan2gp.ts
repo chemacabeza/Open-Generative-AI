@@ -62,6 +62,8 @@ interface Options {
   uploads: Pick<Uploads, "find">;
   /** Whether something else uses the graphics card of this computer. */
   busy?: () => boolean;
+  /** Called before it uses that card. */
+  onStart?: () => Promise<void>;
   /** Called when it is done with that card. */
   onIdle?: () => void;
   connect?: (url: string) => McpClient;
@@ -212,7 +214,8 @@ export class Wan2gp implements ImageProvider {
     this.queue.shift();
     this.active = { id, local };
     run.result = { state: "processing", message: "Starting Wan2GP." };
-    void this.make(id, run, local)
+    void (local ? (this.options.onStart?.() ?? Promise.resolve()) : Promise.resolve())
+      .then(() => this.make(id, run, local))
       .then((file) => (run.result = { state: "completed", load: () => readFile(file) }))
       .catch((error: unknown) => {
         const [first, ...log] = (error instanceof Error ? error.message : "Wan2GP failed.").split("\n");

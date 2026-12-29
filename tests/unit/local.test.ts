@@ -307,7 +307,7 @@ for file in "$dir"/*.safetensors; do
   case "$2" in skips*) ;; *) [ -n "$dir" ] && echo "[I] diffusion: (7 / 9) LoRA tensors have been applied, lora_file_path = $(readlink -f "$file") --- lora.hpp:1" ;; esac
 done
 case "$2" in
-  slow*) sleep 30 ;;
+  slow*) exec sleep 30 ;;
   memory*) echo '[E] ggml: failed to allocate CPU buffer of size 1'; exit 1 ;;
   family*) echo "[E] generate failed: cannot read model family from 'x'"; exit 1 ;;
   empty*) exit 0 ;;
@@ -339,6 +339,40 @@ esac`,
       await jobs.tick();
       expect(jobs.get(uuid(n))!.status).toBe(status);
     }, 5000);
+
+  it("never offers the graphics that draw the desktop next to a real card, not even when they were chosen", async () => {
+    expect((await engine.listDevices()).map(({ id }) => id)).toEqual(["Vulkan2", "CPU"]);
+    registry.device = "Vulkan0";
+    await create(1, "vase");
+    await until(1, "completed");
+    expect(log()[0]).toContain("--backend|Vulkan2|");
+  });
+
+  it("waits while the computer's own memory is nearly full, and starts by itself afterwards", async () => {
+    let available = 5e9;
+    engine.ram = () => ({ available, total: 64e9 });
+    vi.useFakeTimers({ toFake: ["setTimeout"], shouldAdvanceTime: true, advanceTimeDelta: 50 });
+    await create(1, "vase");
+    await vi.waitFor(async () => { db.prepare("UPDATE jobs SET next_check_at = 0 WHERE next_check_at IS NOT NULL").run(); await jobs.tick(); expect(jobs.get(uuid(1))).toMatchObject({ status: "queued", message: expect.stringMatching(/^Waiting for memory: 5\.0 GB/) }); });
+    expect(log()).toEqual([]);
+    available = 20e9;
+    await vi.advanceTimersByTimeAsync(5500);
+    vi.useRealTimers();
+    await until(1, "completed");
+  });
+
+  it("stops the engine before the computer runs out of memory, and says so", async () => {
+    let available = 20e9;
+    engine.ram = () => ({ available, total: 64e9 });
+    await create(1, "slow");
+    await until(1, "processing");
+    available = 2e9;
+    await until(1, "failed");
+    expect(jobs.get(uuid(1))!.message).toMatch(/enough memory/);
+    available = 20e9;
+    await create(2, "vase");
+    await until(2, "completed");
+  });
 
   it("passes a prompt as one plain argument, on the graphics card, and records the settings", async () => {
     const prompt = `--help "; touch ${root}/hacked; $(touch ${root}/hacked) %d`;

@@ -54,7 +54,7 @@ export function parseCreateRequest(
 }
 
 function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): LocalSettings {
-  const { negativePrompt, steps, guidance, seed, sampler, loras, edit, people, mixer } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
+  const { negativePrompt, steps, guidance, seed, sampler, loras, edit, people, mono, mixer } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
   const within = (name: keyof typeof LOCAL_LIMITS, number: unknown, whole: boolean): number => {
     const [low, high] = LOCAL_LIMITS[name];
     if (typeof number !== "number" || !(number >= low && number <= high) || (whole && !Number.isInteger(number))) {
@@ -75,6 +75,7 @@ function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): Loc
     seed: seed === null ? null : within("seed", seed, true),
     ...(edit !== undefined && edit !== null && { edit: parseEdit(edit, within) }),
     ...(passes.length > 0 && { people: passes }),
+    ...(mono === true && { mono: true as const }),
     ...(mixer !== undefined && mixer !== null && { mixer: readMix(mixer) }),
   };
 }

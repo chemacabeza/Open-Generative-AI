@@ -6,6 +6,7 @@ import type { Shown } from "../library/describe";
 import { FIELD } from "../library/shared";
 import { LoraPicture } from "../LoraPicture";
 import { Portrait } from "../women/Portraits";
+import { nameOfLora } from "./Chooser";
 import { dragged } from "./parts";
 
 export type Shelf = "all" | Kind | "favorites" | "recent";
@@ -35,10 +36,12 @@ interface Props {
   onVersion: (woman: Woman, sha256: string | null) => void;
   /** Why a click would choose for a certain place, or null. */
   hint: string | null;
+  /** Whether file names and versions are shown. */
+  technical: boolean;
 }
 
 /** One photographic card per person, and one for every other LoRA. */
-export function Library({ women, others, favorites, recent, people, extras, versions, shelf, query, onShelf, onQuery, onWoman, onLora, onVersion, hint }: Props) {
+export function Library({ women, others, favorites, recent, people, extras, versions, shelf, query, onShelf, onQuery, onWoman, onLora, onVersion, hint, technical }: Props) {
   const [tiles, setTiles] = useState<Tiles>("medium");
   const within = (each: Shelf, kind: Kind, files: readonly string[], favorite: boolean) =>
     each === "all" || each === kind || (each === "favorites" && (favorite || files.some((sha256) => favorites.includes(sha256)))) || (each === "recent" && files.some((sha256) => recent.includes(sha256)));
@@ -58,7 +61,7 @@ export function Library({ women, others, favorites, recent, people, extras, vers
           {(Object.keys(TILES) as Tiles[]).map((each) => <button key={each} type="button" aria-pressed={tiles === each} aria-label={`${each} pictures`} className={`btn min-h-8 px-2.5 ${tiles === each ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => setTiles(each)}>{TILES[each][0]}</button>)}
         </div>
       </div>
-      <input type="search" aria-label="Search the library" placeholder="Search by name or trigger word" className={`${FIELD} rounded-xl`} value={query} onChange={({ target }) => onQuery(target.value)} />
+      <input type="search" aria-label="Search the library" placeholder="Search by name" className={`${FIELD} rounded-xl`} value={query} onChange={({ target }) => onQuery(target.value)} />
       <select aria-label="Category" className={`${FIELD} rounded-xl`} value={shelf} onChange={({ target }) => onShelf(target.value as Shelf)}>
         {ORDER.filter((each) => each === "all" || each === shelf || count(each) > 0).map((each) => <option key={each} value={each}>{LABEL[each]} ({count(each)})</option>)}
       </select>
@@ -74,7 +77,7 @@ export function Library({ women, others, favorites, recent, people, extras, vers
                 <span className="absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-black/75 to-transparent px-2.5 pt-8 pb-2 font-display font-semibold text-white">{woman.name}</span>
                 {at >= 0 && badge(at + 1)}
               </button>
-              {woman.loras.length > 1 && tiles !== "small" && (
+              {technical && woman.loras.length > 1 && tiles !== "small" && (
                 <select aria-label={`Version of ${woman.name}`} className="min-h-9 w-full border-t border-line bg-card px-2 text-xs" value={versions[woman.id] ?? ""} onChange={({ target }) => onVersion(woman, target.value || null)}>
                   <option value="">Best version</option>
                   {woman.loras.map(({ sha256, name, family }) => <option key={sha256} value={sha256}>{name} ({FAMILY_LABEL[family]})</option>)}
@@ -85,9 +88,9 @@ export function Library({ women, others, favorites, recent, people, extras, vers
         })}
         {shownOthers.map(({ lora, kind }) => {
           const on = extras.includes(lora.sha256);
-          const name = lora.person ?? lora.published ?? lora.label;
+          const name = lora.person ?? nameOfLora(lora);
           return (
-            <li key={lora.sha256} aria-label={name} className={card(on)}>
+            <li key={lora.sha256} title={technical ? lora.name : undefined} aria-label={name} className={card(on)}>
               <button type="button" draggable={kind !== "characters"} onDragStart={dragged({ lora: lora.sha256 })} aria-pressed={on} aria-label={`${on ? "Remove" : "Select"} ${name}`} className="relative block w-full overflow-hidden text-left" onClick={() => onLora(lora, kind)}>
                 <LoraPicture lora={lora} note className="aspect-[3/4] w-full" />
                 <span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 to-transparent px-2.5 pt-8 pb-2 text-white"><span className="block truncate text-sm font-semibold">{name}</span><span className="block truncate text-xs">{KIND_LABEL[kind]}</span></span>

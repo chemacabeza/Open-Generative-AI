@@ -149,6 +149,12 @@ Training uses CUDA, through PyTorch 2.8. While a LoRA is being trained, local
 images wait. They are made when you pause it or when it has finished. Training
 also waits until the card has enough free memory, whatever is using it.
 
+## Memory
+
+The studio and the training service may each use half of this computer's memory (RAM), and no swap. `OGA_MEMORY` in `.env` changes that, in GB. A program that grows beyond it ends alone, and the page says so.
+
+What the graphics driver holds for the engine may not count towards Docker's limit. That's why the studio also watches the whole computer: no picture starts with less than 6 GB free, and the engine is stopped below 3 GB. Smaller computers have lower limits.
+
 ## Starting by itself
 
 If the studio was running, Docker brings it back after a crash or a restart of

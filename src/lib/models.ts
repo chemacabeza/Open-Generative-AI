@@ -91,6 +91,8 @@ export interface LocalSettings {
   edit?: LocalEdit;
   /** Each of them is painted in a pass of her own, from left to right, after the scene. One alone only gets a pass for her face. */
   people?: MixPerson[];
+  /** Takes the last traces of color out of the finished picture. */
+  mono?: true;
   /** The choices in the LoRA Mixer that led to this, so that it can be opened there again. */
   mixer?: MixState;
 }

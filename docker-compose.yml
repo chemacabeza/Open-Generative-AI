@@ -18,12 +18,17 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 1024
+    # Without swap, so that a program that grows too much ends alone, and before anything of the desktop.
+    mem_limit: "${OGA_MEMORY:-16}g"
+    memswap_limit: "${OGA_MEMORY:-16}g"
+    oom_score_adj: 500
     tmpfs: ["/tmp:size=1g,mode=1777"]
     ports:
       - "127.0.0.1:${OGA_PORT:-4321}:4321" # this computer only
     extra_hosts: ["host.docker.internal:host-gateway"] # a Wan2GP server on this computer
     environment:
       AZULEJO_REQUIRE_GPU: "0"
+      AZULEJO_KEEP_MODEL: "${OGA_KEEP_MODEL:-0}" # experimental, see TROUBLESHOOTING.md
       AZULEJO_MODEL_FOLDER: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Models
       AZULEJO_LORA_FOLDER: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRAs
       AZULEJO_TRAINING_FOLDER: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/LoRA-Training
@@ -74,6 +79,10 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 1024
+    # Without swap, so that a program that grows too much ends alone, and before anything of the desktop.
+    mem_limit: "${OGA_MEMORY:-16}g"
+    memswap_limit: "${OGA_MEMORY:-16}g"
+    oom_score_adj: 500
     network_mode: none
     shm_size: 2g
     tmpfs: ["/tmp:size=2g,mode=1777"]

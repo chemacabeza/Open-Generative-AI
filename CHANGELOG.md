@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.1.0
+
+- LoRA Mixer: eight categories, each with pictures, search, favorites, a strength slider and one-click choice and removal. Poses and Accessories are new, for each person separately.
+- 24 presets with pictures, from “Professional business portrait” to “Two women together”. Saved combinations are presets too: their look can be put on whoever is selected.
+- “Recommend Combination” fills in what is still open. “Do these go together?” explains combinations that would spoil the picture, with a button that solves each one.
+- File names, prompts, versions and engine settings are hidden until “Show technical details” is on. The expected time is shown before you start.
+- Strengths of the additional LoRAs come from their pages, or are the usual one. No test results are included yet.
+- “Black and white” is now free of every trace of color.
+- Protection against running out of memory (RAM): no engine starts with less than 6 GB free, and one that is running is stopped before the computer freezes. The picture waits or says why. Containers have a limit, `OGA_MEMORY`.
+- Built-in Intel graphics are no longer offered next to a dedicated card. They draw the desktop, which could freeze.
+- Experimental and off: the engine can keep a model loaded between pictures (`OGA_KEEP_MODEL`). Its server never gives back all of its memory, so it is limited and replaced when it grows.
+- When the graphics memory runs out or stays nearly full, the picture is made in a slower way that needs 4 GB instead of failing or waiting forever.
+- On phones: Layers no longer covers its canvas, and the prompts of Vibe Motion, Marketing, Cinema and AI Clipping no longer cover the text. AI Influencer fits the screen.
+
 ## 3.0.0
 
 One application from Open Generative AI 2.1, Azulejo Studio 0.5, its Mac version, and its helpers for LoRAs and SDXL. [MERGE-REPORT.md](MERGE-REPORT.md) has the details.

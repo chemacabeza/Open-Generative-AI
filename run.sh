@@ -11,6 +11,8 @@ readonly MIN_BUILD_GB=8 MIN_DATA_GB=5 HEALTH_SECONDS=180
 STORAGE="${HOME:-}/Open-Generative-AI"
 PORT=4321
 EXTRA=auto
+MEMORY=auto
+KEEP=0
 OPEN=1
 GUI=0
 MODE=
@@ -47,9 +49,13 @@ trap 'unexpected "$LINENO" "$BASH_COMMAND"' ERR
 load_settings() {
   local file
   for file in "$ROOT/.env.docker" "$ROOT/.env"; do read_settings "$file"; done # the first is the older name
-  STORAGE="${OGA_STORAGE:-$STORAGE}" PORT="${OGA_PORT:-$PORT}" # for one command only
+  STORAGE="${OGA_STORAGE:-$STORAGE}" PORT="${OGA_PORT:-$PORT}" MEMORY="${OGA_MEMORY:-$MEMORY}" KEEP="${OGA_KEEP_MODEL:-$KEEP}" # for one command only
   [[ "$STORAGE" == /?* ]] || die "OGA_STORAGE must be a full path." "Change it in $ROOT/.env."
   if ! [[ "$PORT" =~ ^[0-9]{4,5}$ ]] || (( PORT < 1024 || PORT > 65535 )); then die "OGA_PORT must be a number from 1024 to 65535." "Change it in $ROOT/.env."; fi
+  # Half of this computer's memory, and never less than an SDXL model needs.
+  if [[ "$MEMORY" == auto ]]; then MEMORY="$(awk '/^MemTotal:/ { half = int($2 / 2097152); print (half < 6 ? 6 : half) }' /proc/meminfo)"; fi
+  if ! [[ "$MEMORY" =~ ^[0-9]{1,4}$ ]] || (( 10#$MEMORY < 2 )); then die "OGA_MEMORY must be auto, or a number of gigabytes from 2." "Change it in $ROOT/.env."; fi
+  [[ "$KEEP" =~ ^[0-9]{1,4}$ ]] || die "OGA_KEEP_MODEL must be a number of seconds. 0 turns it off." "Change it in $ROOT/.env."
 }
 
 read_settings() {
@@ -66,6 +72,8 @@ read_settings() {
       OGA_STORAGE|AZULEJO_STORAGE) STORAGE="${value%/}" ;;
       OGA_PORT|AZULEJO_PORT) PORT="$value" ;;
       OGA_EXTRA_FOLDERS|AZULEJO_EXTRA_FOLDERS) EXTRA="$value" ;;
+      OGA_MEMORY) MEMORY="$value" ;;
+      OGA_KEEP_MODEL) KEEP="$value" ;;
       OGA_OPEN_BROWSER|AZULEJO_OPEN_BROWSER) OPEN="$value" ;;
       *KEY*|*TOKEN*|*SECRET*) warn "$name in ${file##*/} isn't used by Docker. Put it in $STORAGE/Docker/config/keys.env." ;;
     esac
@@ -77,7 +85,7 @@ compose() {
   [[ "$MODE" == gpu ]] && files+=(-f "$ROOT/compose.gpu.yaml")
   [[ -f "$STORAGE/Docker/config/folders.json" ]] && files+=(-f "$STORAGE/Docker/config/folders.json")
   (( TRAINING )) && files+=(--profile training)
-  OGA_STORAGE="$STORAGE" OGA_PORT="$PORT" OGA_UID="$(id -u)" OGA_GID="$(id -g)" \
+  OGA_STORAGE="$STORAGE" OGA_PORT="$PORT" OGA_MEMORY="$MEMORY" OGA_KEEP_MODEL="$KEEP" OGA_UID="$(id -u)" OGA_GID="$(id -g)" \
     OGA_FINGERPRINT="${FINGERPRINT:-unknown}" TZ="${TZ:-$(cat /etc/timezone 2>/dev/null || echo UTC)}" \
     docker compose --project-directory "$ROOT" --env-file /dev/null "${files[@]}" "$@"
 }
@@ -487,6 +495,7 @@ t_config()    { export OGA_STORAGE="$STORAGE"; docker compose --project-director
 t_single()    { [[ "$(docker ps -aq --filter label=com.docker.compose.project=open-generative-ai --filter label=com.docker.compose.service="$SERVICE" --filter label=com.docker.compose.oneoff=False | wc -l)" == 1 ]]; }
 t_user()      { local id; id="$(docker exec "$CONTAINER" id -u)"; [[ "$id" != 0 && "$id" == "$(id -u)" ]]; }
 t_locked()    { [[ "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}}' "$CONTAINER")" == "false true [ALL] [no-new-privileges:true]" ]]; }
+t_memory()    { [[ "$(docker inspect --format '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.OomScoreAdj}}' "$CONTAINER")" == "$((10#$MEMORY * 1073741824)) $((10#$MEMORY * 1073741824)) 500" ]]; }
 t_socket()    { ! docker inspect --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' "$CONTAINER" | grep -q docker.sock; }
 t_localhost() { [[ "$(docker port "$CONTAINER" 4321/tcp)" == "127.0.0.1:$PORT" ]]; }
 t_foreign()   { [[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: example.com' "http://127.0.0.1:$PORT/api/jobs")" == 403 && "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://example.com' "http://localhost:$PORT/api/jobs")" == 403 ]]; }
@@ -528,6 +537,7 @@ tests() {
   check "There is exactly one studio container" t_single
   check "It runs as you, not as root" t_user
   check "It is unprivileged, with a read-only system" t_locked
+  check "It can't use up this computer's memory" t_memory
   check "It has no access to Docker itself" t_socket
   check "Only this computer can reach it" t_localhost
   check "Requests from other sites are refused" t_foreign

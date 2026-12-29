@@ -737,6 +737,7 @@ export class Training {
     if (!job || this.task) return;
     if (this.engine.off) return this.wait(job, this.engine.off);
     if (this.options.local?.engine.working) return this.wait(job, "Waiting for local images to finish.");
+    await this.options.local?.engine.letGo();
     const gpu = await (this.options.gpu ?? readTrainerGpu)();
     if (!gpu) return this.fail(job, process.platform === "darwin" ? "Training needs an NVIDIA card. Train on your remote computer, in Remote Mode." : "No NVIDIA card was found. Training never moves to the processor.");
     if (gpu.totalMb - gpu.usedMb < NEEDED_MB) return this.wait(job, `Waiting for ${Math.round(NEEDED_MB / 1000)} GB of free graphics memory. Another program is using ${Math.round(gpu.usedMb / 1000)} GB.`);
@@ -783,6 +784,7 @@ export class Training {
     const { job, folder, child, since, stopBy, from, pace } = this.running!;
     if (stopBy !== null && this.now() > stopBy) child.kill("SIGKILL");
     if (job.status === "resuming" && !this.options.local?.engine.working) {
+      void this.options.local?.engine.letGo();
       this.command({ command: "resume" });
       this.set(job, { status: "training", message: "Going on." });
       return;

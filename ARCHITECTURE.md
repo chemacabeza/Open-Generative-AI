@@ -3,7 +3,7 @@
 ```
 page (React) ── /api ──> Next.js server ──> JobService ──> demo | local | live
                               │                 │            │       └─ MuAPI over HTTPS
-                              │                 │            ├─ sd-cli, one at a time
+                              │                 │            ├─ stable-diffusion.cpp, one picture at a time
                               │                 │            └─ Wan2GP: a folder, or an MCP server
                               │                 └─ SQLite, images/, uploads/
                               └─ Model Library: scans, Hugging Face, Civitai, downloads
@@ -18,6 +18,9 @@ The same server runs in the browser version, inside Electron (`desktop/`) and in
 | `src/lib/cloud/catalog/` | Model lists and payload builders from Open Generative AI, unchanged, with its licence. `payloads.js` is ours: it turns them into forms and requests |
 | `src/lib/server/cloud.ts` | Accepts only models, settings, values and files that the catalogue allows |
 | `src/lib/server/jobService.ts` | Every job, whatever made it |
+| `src/lib/server/local/engine.ts` | Local pictures: one pass, or several for several people. Uses `sd-cli`, once per pass. `sd-server` (`resident.ts`) can keep the model loaded, but is experimental and off |
+| `src/lib/server/local/ram.ts` | Watches the computer's memory: no engine starts without enough of it, and a running one is stopped before it runs out |
+| `src/lib/mixer.ts`, `src/lib/looks.ts`, `src/lib/tested.ts` | The LoRA Mixer without its page: choices, presets, prompts, advice, recommendations, and what was tested |
 | `src/lib/server/uploads.ts`, `media.ts` | Chosen files, recognized by content and never by name |
 | `src/lib/server/local/` | The local engine, models and LoRAs |
 | `src/lib/server/training/` | LoRA training: import, datasets, the queue, and the lock that keeps two apps from working in one folder |

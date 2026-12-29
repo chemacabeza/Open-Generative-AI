@@ -1,6 +1,6 @@
 {
   "name": "open-generative-ai",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "description": "A local, single-user AI image studio that never pays for the same request twice.",
   "engines": {

@@ -22,6 +22,10 @@ Start with `./run.sh doctor`. It checks Docker, the storage, the card and the ap
 | Waiting for graphics memory | Another program uses the card. `nvidia-smi` shows which. The picture starts by itself afterwards |
 | A picture failed after a crash or restart | It is marked in History. Press **Generate again**. It is never repeated by itself |
 | A LoRA can't be chosen | It is for another kind of model. SDXL LoRAs need an SDXL model |
+| A picture says the graphics memory ran out | It is made again by itself, more slowly, with about 4 GB. Closing other programs that use the card makes it fast again |
+| Waiting for memory | Less than 6 GB of the computer's memory (RAM) is free. Close other programs. The picture starts by itself afterwards |
+| A picture says there wasn't enough memory | The engine was stopped to protect the computer. `./run.sh logs` says how much was used. Close other programs, or choose a smaller model |
+| The computer freezes or restarts while pictures are made | Update to 3.1.0. Keep `OGA_KEEP_MODEL=0`: with it the engine's server keeps the model loaded, but it grew to 54 GB once. It has limits now, but it stays an experiment |
 | Women Studio or the LoRA Mixer asks which person you mean | Two characters have the same name. Click the photograph. The app doesn't guess |
 | A model is missing | Its folder has to be in the storage folder or in `OGA_EXTRA_FOLDERS`. Then run `./run.sh restart` |
 
