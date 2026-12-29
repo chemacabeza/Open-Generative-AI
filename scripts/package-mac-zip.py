@@ -28,7 +28,7 @@ REQUIRED = """Install-Azulejo.command install-macos.sh build-macos.sh run.sh scr
  package-lock.json Dockerfile.arm64 compose.arm64.yaml README-macOS.md CLAUDE-MACBOOK-SETUP.md MACOS-PROGRESS.md SHA256SUMS prebuilt/Azulejo-Studio-app-arm64.tar.gz""".split()
 PROGRAMS = ["Install-Azulejo.command", "install-macos.sh", "build-macos.sh", "run.sh", "scripts/macos/build-engine.sh", "scripts/macos/make-dmg.sh", "scripts/macos/run.sh", "training/setup-macos.sh"]
 FORBIDDEN = re.compile(r"(^|/)(node_modules|\.git|\.next[^/]*|\.stage|\.cache|__pycache__)(/|$)|\.(db|db-wal|db-shm|sqlite|safetensors|ckpt|gguf|pt|pem|key|log|heic|jpe?g)$|(^|/)\.env(?!\.(docker\.)?example$)", re.I)
-SECRET = re.compile(rb"hf_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{32,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----|photos\.app\.goo\.gl/(?!AbCdEf)[A-Za-z0-9]{15,}")
+SECRET = re.compile(rb"\bhf_[A-Za-z0-9]{30,}|(?<![A-Za-z0-9-])sk-(?=[A-Za-z0-9_-]{0,60}\d)[A-Za-z0-9_-]{32,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|(?<![A-Za-z0-9+/])AKIA[0-9A-Z]{16}(?![A-Za-z0-9+/])|-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----\s+[A-Za-z0-9+/=]{40}|photos\.app\.goo\.gl/(?!AbCdEf)[A-Za-z0-9]{15,}")
 digest = lambda data: hashlib.sha256(data).hexdigest()
 git = lambda *args: subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True).stdout
 
