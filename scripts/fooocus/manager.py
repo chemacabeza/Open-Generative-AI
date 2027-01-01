@@ -17,6 +17,7 @@ import socketserver
 import struct
 import subprocess
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -79,13 +80,23 @@ def write(file, value):
     new.replace(file)
 
 
+held = threading.local()
+
+
 @contextlib.contextmanager
 def alone():
-    """One start, stop or search at a time, whoever asks."""
+    """One start, stop or search at a time, whoever asks. A restart holds it for both of its steps."""
+    if getattr(held, "here", False):
+        yield
+        return
     OWN.mkdir(mode=0o700, exist_ok=True)
     with open(OWN / "lock", "w") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
-        yield
+        held.here = True
+        try:
+            yield
+        finally:
+            held.here = False
 
 
 # ---------- Models ----------
@@ -399,8 +410,9 @@ def stop():
 
 
 def restart():
-    stop()
-    start()
+    with alone():
+        stop()
+        start()
 
 
 def look():

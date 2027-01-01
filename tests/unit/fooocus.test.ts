@@ -177,6 +177,23 @@ describe.skipIf(process.platform !== "linux")("Fooocus", { timeout: 40_000 }, ()
     expect(gave).toEqual(["stopped"]);
   });
 
+  it("finishes a restart before a stop that was asked for meanwhile", async () => {
+    fake.checkpoint("liked.safetensors");
+    const server = spawn("python3", ["-I", "-B", fake.tool, "serve", fake.socket]);
+    try {
+      await vi.waitFor(() => expect(existsSync(fake.socket)).toBe(true), { timeout: 5000 });
+      const fooocus = studio(null, fake.socket);
+      await fooocus.act("start");
+      await until("running", fooocus);
+      const restart = fooocus.act("restart");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await Promise.all([restart, fooocus.act("stop"), fooocus.act("stop")]);
+      expect((await fooocus.view()).state).toBe("stopped");
+    } finally {
+      server.kill();
+    }
+  });
+
   it("says why it stopped, without showing prompts", async () => {
     fake.checkpoint("liked.safetensors");
     writeFileSync(path.join(fake.app, "broken"), "");
