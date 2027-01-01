@@ -603,6 +603,36 @@ esac`,
     }
   });
 
+  it("waits while Fooocus uses the graphics card, and leaves it after each picture", async () => {
+    let fooocus = true;
+    const happened: string[] = [];
+    engine.memory = async () => (happened.push("looked"), { free: 9e9, total: 16e9 });
+    engine.card = { take: async (_who, waiting) => (fooocus ? (waiting?.("Waiting for Fooocus"), false) : (happened.push("took"), true)), leave: () => void happened.push("left") };
+    vi.useFakeTimers({ toFake: ["setTimeout"], shouldAdvanceTime: true });
+    try {
+      await create(1, "a vase");
+      await vi.waitFor(async () => {
+        db.prepare("UPDATE jobs SET next_check_at = 0 WHERE next_check_at IS NOT NULL").run();
+        await jobs.tick();
+        expect(jobs.get(uuid(1))).toMatchObject({ status: "queued", message: "Waiting for Fooocus" });
+      }, 5000);
+      expect(happened).toEqual([]);
+      expect(log()).toEqual([]);
+      fooocus = false;
+      await vi.advanceTimersByTimeAsync(1000);
+      await until(1, "completed");
+      expect(happened).toEqual(["took", "looked", "left"]);
+      engine.memory = async () => ({ free: 1e9, total: 16e9 }); // it isn't kept while another program is in the way
+      await create(2, "another vase");
+      await vi.waitFor(() => expect(happened).toEqual(["took", "looked", "left", "took", "left"]));
+      jobs.cancel(uuid(2));
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(happened.filter((each) => each === "took").length).toBe(happened.filter((each) => each === "left").length);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("only cancels local images", () => {
     const cloud = new JobService({ db, storage: new ImageStorage(root), providers: { live: { submit: () => new Promise(() => undefined), check: async () => ({ state: "queued" }) } } });
     cloud.create(uuid(9), { mode: "live", model: "nano-banana", prompt: "x", aspectRatio: "1:1" });

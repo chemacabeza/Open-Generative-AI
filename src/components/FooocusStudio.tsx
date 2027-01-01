@@ -75,7 +75,7 @@ export function FooocusStudio({ onConfirm }: { onConfirm: (request: Confirmation
     <>
       <h2 className="font-display text-3xl font-semibold">Fooocus</h2>
       <p className="mt-2 max-w-prose leading-relaxed text-soft">
-        A separate program for SDXL pictures, with its own page, styles and picture folder. It runs on this computer’s NVIDIA card and uses the models and LoRAs that are already here.
+        A separate program for SDXL pictures, with its own page, styles and picture folder. It runs on this computer’s NVIDIA card and uses the models and LoRAs that are already here. Fooocus and the studio take turns on the card: whoever comes second waits and starts by itself.
       </p>
       {message && <p role="alert" className="mt-5 rounded-tile border border-clay bg-clay-wash px-4 py-3 leading-relaxed">{message}</p>}
       {!view ? (

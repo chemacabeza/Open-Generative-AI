@@ -1,6 +1,6 @@
 """Starts, stops and looks after Fooocus, a separate program in Fooocus/. ./fooocus.sh is the way to use it.
 
-The studio uses it too. In Docker, the studio can't start programs on this computer, so `serve` answers five kinds of
+The studio uses it too. In Docker, the studio can't start programs on this computer, so `serve` answers six kinds of
 requests through a socket file that only this account can use. Nothing that is asked there can choose a program, a
 path or an option: everything comes from the settings in .env. Only Python's own library is needed."""
 import contextlib
@@ -28,9 +28,11 @@ OWN = APP / ".service"
 PYTHON = APP / "fooocus_env/bin/python"
 LIBRARY = OWN / "library"
 LOG = OWN / "fooocus.log"
+CARD = OWN / "card"  # the locks for the graphics card, see python/oga_card.py
 HOST = "127.0.0.1"
 PORTS = 20  # how many after the wanted one are tried
 START_SECONDS = 240
+TURN_SECONDS = 20  # how long the studio waits for the card before it is told that Fooocus still uses it
 NEEDED_MEMORY = 6_000_000_000  # the same as for the studio's own engine
 WEIGHTS = {".safetensors", ".ckpt", ".pt", ".pth", ".bin"}
 # Folders of Fooocus that it may also download small helpers to. They are found by name in the central folder.
@@ -97,6 +99,34 @@ def alone():
             yield
         finally:
             held.here = False
+
+
+# ---------- The graphics card ----------
+def card_locks():
+    for name in ("card", "turn"):
+        CARD.mkdir(mode=0o700, parents=True, exist_ok=True)
+        (CARD / name).touch(mode=0o600)
+    return CARD
+
+
+def borrow(seconds=TURN_SECONDS):
+    """The card for the studio, as an open file that holds it until it is closed. None while Fooocus uses it."""
+    folder, last, got = card_locks(), time.monotonic() + seconds, []
+    try:
+        for name in ("turn", "card"):  # whoever waits keeps the turn, so the other one can't be faster again
+            got.append(open(folder / name))
+            while True:
+                try:
+                    fcntl.flock(got[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= last:
+                        return None
+                    time.sleep(0.05)
+        return got.pop()
+    finally:
+        for file in got:
+            file.close()
 
 
 # ---------- Models ----------
@@ -383,7 +413,7 @@ def start():
         options = ["--port", str(port), "--disable-in-browser", "--disable-analytics"] + ([] if wanted["downloads"] else ["--disable-preset-download"])
         # Keys of other services are none of its business.
         env = {name: value for name, value in os.environ.items() if not re.search(r"KEY|TOKEN|SECRET|PASSWORD|^(GRADIO_|PYTHON|path_|default_)", name)}
-        env.update(PYTHONNOUSERSITE="1", PYTHONUNBUFFERED="1", PYTHONPATH=str(ROOT / "scripts/fooocus/python"), GRADIO_ANALYTICS_ENABLED="False", TORCH_CUDNN_V8_API_LRU_CACHE_LIMIT="1")
+        env.update(PYTHONNOUSERSITE="1", PYTHONUNBUFFERED="1", PYTHONPATH=str(ROOT / "scripts/fooocus/python"), GRADIO_ANALYTICS_ENABLED="False", TORCH_CUDNN_V8_API_LRU_CACHE_LIMIT="1", OGA_CARD=str(card_locks()))
         with contextlib.suppress(OSError):
             LOG.replace(f"{LOG}.1")
         with open(os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab") as log:
@@ -441,16 +471,31 @@ def perform(action):
 class Answer(BaseHTTPRequestHandler):
     def handle_request(self):
         action = self.path.removeprefix("/")
+        if (self.command, action) == ("POST", "card"):
+            return self.lend()
         if (self.command, action) != ("GET", "status") and not (self.command == "POST" and action in ACTIONS):
             code, answer = 404, {"error": "This isn't offered."}
         else:
             code, answer = perform(action)
+        self.say(code, answer)
+
+    def say(self, code, answer):
         body = json.dumps(answer).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def lend(self):
+        """The studio has the card for as long as it keeps this connection open."""
+        card = borrow()
+        if card is None:
+            return self.say(409, {"error": "Fooocus is using the graphics card."})
+        with card, contextlib.suppress(OSError):
+            self.send_response(200)
+            self.end_headers()  # without a length, so the answer, and with it the connection, doesn't end
+            self.connection.recv(1)
 
     do_GET = do_POST = handle_request
 
@@ -564,6 +609,7 @@ def container():
     # The same paths inside as outside, because the library is made of links. Models can only be read there.
     mounted = [*found["roots"], str(LIBRARY)]
     options += [f"--mount=type=bind,source={place},target={place},readonly" for place in mounted]
+    options += [f"--mount=type=bind,source={card_locks()},target={CARD},readonly", f"--env=OGA_CARD={CARD}"]
     for name, key in FOLDERS.items():  # what Fooocus downloads for itself
         Path(config[key]).mkdir(parents=True, exist_ok=True)
         options += [f"--mount=type=bind,source={config[key]},target={config[key]}", f"--env={key}={config[key]}"]
@@ -580,6 +626,12 @@ def main(arguments):
     if command == "json" and len(arguments) == 2 and (arguments[1] in ACTIONS or arguments[1] == "status"):
         code, answer = perform(arguments[1])  # for the studio without Docker
         print(json.dumps({"code": code, "answer": answer}))
+        return 0
+    if command == "card":  # the same as Answer.lend, until the input ends
+        card = borrow()
+        print(json.dumps({"held": card is not None}), flush=True)
+        if card:
+            sys.stdin.read()
         return 0
     if command in ("start", "restart"):
         ACTIONS[command]()

@@ -35,6 +35,8 @@ The same server runs in the browser version, inside Electron (`desktop/`) and in
 | `src/lib/server/previews/` | Pictures of published LoRAs: synchronization, one folder per model, matching by SHA-256 |
 | `Fooocus/` | The program Fooocus, unchanged, with its own license. Nothing in the studio imports from it |
 | `scripts/fooocus/` | `manager.py` starts, stops and watches it and finds its models, `setup.sh` installs it, `import-history.sh` brings newer versions |
+| `scripts/fooocus/python/` | Loaded by Fooocus' Python before Fooocus. Keeps HTTPS checks on, and has its worker wait for the graphics card |
+| `src/lib/server/card.ts` | Takes the graphics card for pictures, videos and training, and leaves it. The manager holds a lock on a file while the connection is open |
 | `src/lib/server/fooocus.ts` | Asks the manager: through a socket file in Docker, or directly without it |
 | `docker/trainer.cjs` | The training service in Docker. The studio runs `tool.py` and `run.py` in it through a socket file, and nothing else |
 | `training/` | What runs in the trainer's own Python: `setup.sh` installs it, `tool.py` prepares and measures pictures, `run.py` starts sd-scripts |

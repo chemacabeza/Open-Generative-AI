@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { Card } from "./card";
 import { CloudProxy } from "./cloudProxy";
 import { Combinations } from "./combinations";
 import { openDb } from "./db";
@@ -83,8 +84,12 @@ function start(): Runtime {
   const engine = process.env.AZULEJO_ENGINE_DIR;
   const local: LocalAi | null = engine ? new LocalAi(dataDir, path.resolve(/* turbopackIgnore: true */ engine), { token: process.env.HF_TOKEN?.trim() || null, hub: process.env.AZULEJO_HUB_URL || undefined, civitaiKey: process.env.CIVITAI_API_KEY?.trim() || null, civitai: process.env.AZULEJO_CIVITAI_URL || undefined, oneStorage: Boolean(process.env.AZULEJO_STORAGE), loraFolder: folders.loras, modelFolder: folders.models, uploads, creator: () => previews.creator, worker: new SdxlWorker(process.env.AZULEJO_RESOURCES_DIR || null) }) : null;
   if (local && process.env.AZULEJO_EXECUTION === "demo") local.engine.off = DEMO_ONLY;
+  const manager = { socket: process.env.AZULEJO_FOOOCUS || null, tool: path.join(/* turbopackIgnore: true */ process.cwd(), "scripts/fooocus/manager.py") };
+  const card = new Card(manager);
+  if (local) local.engine.card = card;
   const wan2gp: Wan2gp = new Wan2gp({
     dataDir,
+    card,
     uploads,
     off: process.env.AZULEJO_EXECUTION === "demo" ? DEMO_ONLY : null,
     busy: () => local?.engine.working === true || training.usesCard(),
@@ -109,6 +114,8 @@ function start(): Runtime {
     loraFolder: folders.loras,
     base: trainingBase(folders.models),
     local,
+    card,
+    video: () => wan2gp.working,
     others: process.env.AZULEJO_TRAINED_FOLDER || undefined,
     civitai: process.env.AZULEJO_CIVITAI_URL || undefined,
   });
@@ -207,8 +214,8 @@ function start(): Runtime {
     uploads,
     wan2gp,
     fooocus: new Fooocus({
-      socket: process.env.AZULEJO_FOOOCUS || null,
-      tool: path.join(/* turbopackIgnore: true */ process.cwd(), "scripts/fooocus/manager.py"),
+      ...manager,
+      off: separate ? "This copy of the studio can’t see what the main one does with the graphics card. Start Fooocus in the main studio." : null,
       busy: () => (training.usesCard() ? "A LoRA is being trained" : local?.engine.working || wan2gp.working ? "Something is being made" : null),
       onStart: async () => local?.engine.letGo(), // a model that was kept loaded
     }),
@@ -230,6 +237,7 @@ function start(): Runtime {
       clearInterval(promptsTimer);
       await Promise.all([jobs.submissionsSettled(), training.close(), previews.close(), photos.close(), qualities.close(), prompts?.close(), local?.close()]);
       clearInterval(timer);
+      card.close();
       db.close();
     },
   };

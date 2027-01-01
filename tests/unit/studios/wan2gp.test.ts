@@ -70,6 +70,26 @@ describe("Wan2GP in its folder", () => {
     log.mockRestore();
   });
 
+  it("waits for Fooocus, and leaves the card afterwards", async () => {
+    let fooocus = true;
+    const happened: string[] = [];
+    const wan = create({ card: { take: async (_who, waiting) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (fooocus) waiting?.("Waiting for Fooocus");
+      else happened.push("took");
+      return !fooocus;
+    }, leave: () => void happened.push("left") } });
+    wan.configure({ dir: install(), python: process.execPath });
+    const first = await wan.submit("", video("ok"));
+    const second = await wan.submit("", video("ok"));
+    await vi.waitFor(async () => expect(await wan.check(first.providerJobId)).toEqual({ state: "queued", message: "Waiting for Fooocus" }));
+    wan.cancel(first.providerJobId);
+    await vi.waitFor(() => expect(happened).toEqual(["left"]), 5000);
+    fooocus = false;
+    expect((await finished(wan, second.providerJobId)).state).toBe("completed");
+    await vi.waitFor(() => expect(happened).toEqual(["left", "took", "left"]));
+  });
+
   it("waits while something else uses the card, and can be canceled then", async () => {
     let busy = true;
     const wan = create({ busy: () => busy });

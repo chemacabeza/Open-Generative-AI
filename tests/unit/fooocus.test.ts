@@ -261,6 +261,14 @@ print("good")
     expect(existsSync(path.join(fake.app, ".service/run.json"))).toBe(false);
   });
 
+  it("isn't started by a copy of the studio that can't see the graphics card's other work", async () => {
+    fake.checkpoint("liked.safetensors");
+    const copy = new Fooocus({ socket: null, tool: fake.tool, busy: () => null, off: "Use the main studio." });
+    await expect(copy.act("start")).rejects.toMatchObject({ httpStatus: 409, message: "Use the main studio." });
+    await expect(copy.act("restart")).rejects.toMatchObject({ httpStatus: 409 });
+    expect((await copy.view()).state).toBe("stopped");
+  });
+
   it("gives its own Docker container the same models, only to read", async () => {
     fake.checkpoint("liked.safetensors");
     mkdirSync(path.join(fake.models, "helpers/controlnet"), { recursive: true });
@@ -269,6 +277,8 @@ print("good")
     expect(options).toContain(`--publish=127.0.0.1:${port}:7865`); // this computer only
     expect(options).toContain(`--mount=type=bind,source=${fake.models},target=${fake.models},readonly`);
     expect(options).toContain("--env=default_model=liked.safetensors");
+    const locks = path.join(fake.app, ".service/card");
+    expect(options).toEqual(expect.arrayContaining([`--env=OGA_CARD=${locks}`, `--mount=type=bind,source=${locks},target=${locks},readonly`]));
     const writable = options.filter((option) => option.startsWith("--mount") && !option.endsWith(",readonly")).map((option) => /source=([^,]+)/.exec(option)![1]);
     expect(writable).toHaveLength(7);
     expect(writable).toContain(path.join(fake.models, "helpers/controlnet"));
