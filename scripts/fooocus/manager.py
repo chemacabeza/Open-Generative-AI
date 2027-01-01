@@ -523,6 +523,25 @@ def check():
         raise Problem(f"{failed} problems found. FOOOCUS.md explains them.")
 
 
+def container():
+    """What `docker run` needs so that Fooocus' own image uses the same models, one option in each line."""
+    look()
+    found, config, port = read(OWN / "models.json"), read(APP / "config.txt"), free_port(settings()["port"])
+    if not found["usable"]:
+        raise Problem("No SDXL model was found. Set OGA_FOOOCUS_MODELS in .env.")
+    expansion = APP / "models/prompt_expansion/fooocus_expansion"
+    options = [f"--publish={HOST}:{port}:7865"]
+    # The same paths inside as outside, because the library is made of links. Models can only be read there.
+    mounted = [*found["roots"], str(LIBRARY), str(expansion)]
+    options += [f"--mount=type=bind,source={place},target={place},readonly" for place in mounted]
+    for name, key in FOLDERS.items():  # what Fooocus downloads for itself
+        Path(config[key]).mkdir(parents=True, exist_ok=True)
+        options += [f"--mount=type=bind,source={config[key]},target={config[key]}", f"--env={key}={config[key]}"]
+    options += [f"--env=path_{name}={LIBRARY / kind}" for name, kind in (("checkpoints", "checkpoint"), ("loras", "lora"), ("vae", "vae"), ("embeddings", "embedding"))]
+    options += [f"--env=path_fooocus_expansion={expansion}", f"--env=default_model={config['default_model']}"]
+    print(*options, sep="\n")
+
+
 def main(arguments):
     command = arguments[0] if arguments else "status"
     if command == "serve" and len(arguments) == 2:
@@ -546,6 +565,8 @@ def main(arguments):
         return 0 if now["state"] == "running" else 1
     elif command == "models":
         models()
+    elif command == "container":
+        container()
     elif command == "check":
         check()
     elif command == "url":

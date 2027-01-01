@@ -124,6 +124,20 @@ describe.skipIf(process.platform !== "linux")("Fooocus", { timeout: 40_000 }, ()
     expect(existsSync(path.join(fake.app, ".service/run.json"))).toBe(false);
   });
 
+  it("gives its own Docker container the same models, only to read", async () => {
+    fake.checkpoint("liked.safetensors");
+    mkdirSync(path.join(fake.models, "helpers/controlnet"), { recursive: true });
+    const { out } = await fake.run("container");
+    const options = out.trim().split("\n");
+    expect(options).toContain(`--publish=127.0.0.1:${port}:7865`); // this computer only
+    expect(options).toContain(`--mount=type=bind,source=${fake.models},target=${fake.models},readonly`);
+    expect(options).toContain("--env=default_model=liked.safetensors");
+    const writable = options.filter((option) => option.startsWith("--mount") && !option.endsWith(",readonly")).map((option) => /source=([^,]+)/.exec(option)![1]);
+    expect(writable).toHaveLength(6);
+    expect(writable).toContain(path.join(fake.models, "helpers/controlnet"));
+    for (const folder of writable) expect(folder === path.join(fake.models, "helpers/controlnet") || folder.startsWith(path.join(fake.app, "models/"))).toBe(true);
+  });
+
   it("works the same through the socket that Docker uses, and offers nothing else there", async () => {
     fake.checkpoint("liked.safetensors");
     const server = spawn("python3", ["-I", "-B", fake.tool, "serve", fake.socket]);

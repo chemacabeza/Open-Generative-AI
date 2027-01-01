@@ -19,6 +19,7 @@ It needs Linux on a 64-bit Intel or AMD processor, an NVIDIA card with a driver 
 | `./fooocus.sh open` | Open it in the browser, and start it first if needed |
 | `./fooocus.sh models` | Look for models and LoRAs again, and list them |
 | `./fooocus.sh test` | Make one real picture. `--model NAME` and `--lora NAME` choose the files |
+| `./fooocus.sh docker` | Run it [in a container](#in-its-own-docker-container) instead |
 | `./fooocus.sh logs` | Follow the log |
 
 Nothing outside `Fooocus/` is installed. The system's Python, the driver and other programs aren't changed, and no administrator rights are needed.
@@ -73,9 +74,11 @@ Fooocus and the studio share the card. While the studio trains a LoRA or makes s
 | The address has another number than 7865 | That port was in use, so the next free one was taken |
 | A new model isn't listed | `./fooocus.sh models` or **Look again**, and then **Refresh All Files** on Fooocus' **Models** tab |
 | `No module named '_bz2'` or `'_lzma'` | That comes from another Python on the computer that was built without them. `./fooocus.sh` never uses it |
+| Building its Docker image stops with *is not signed* | Use `./fooocus.sh docker build`, see [below](#in-its-own-docker-container) |
+| A container can't use the card | `./run.sh doctor` checks it, and [GPU-SETUP.md](GPU-SETUP.md) says what to do |
 | It stopped by itself | `./fooocus.sh logs`. The log stays on this computer and can contain your prompts |
 
-## On its own, and with its own Docker image
+## On its own
 
 `Fooocus/` is the unchanged program: [its guide](Fooocus/readme.md) is valid, and after `./fooocus.sh install` so is
 
@@ -83,7 +86,26 @@ Fooocus and the studio share the card. While the studio trains a LoRA or makes s
 cd Fooocus && ./fooocus_env/bin/python launch.py
 ```
 
-Started like this, the studio doesn't see it, and presets download their models. It also has its own `Dockerfile` and `docker-compose.yml`, explained in [Fooocus/docker.md](Fooocus/docker.md). They don't belong to the studio's setup, and `Fooocus/` isn't part of the studio's image.
+Started like this, the studio doesn't see it, and presets download their models.
+
+## In its own Docker container
+
+This is optional. `./fooocus.sh start` needs no Docker, and only it can be used from the studio. The container needs the [NVIDIA Container Toolkit](GPU-SETUP.md) and a user with the number 1000, which `id -u` shows.
+
+```bash
+./fooocus.sh docker build   # once; downloads about 3.5 GB, and the image takes about 8 GB where Docker keeps them
+./fooocus.sh docker start   # the same models, a free port, and its address
+./fooocus.sh docker test    # tries CUDA and xFormers, and makes one real picture
+./fooocus.sh docker stop
+```
+
+- The image comes from `Fooocus/Dockerfile`, unchanged, with PyTorch 2.1.0 and CUDA 12.1. Models aren't copied into it. It can only read them, except for the folders of Fooocus' own helpers. Pictures go to `Fooocus/outputs` as always.
+- **Why not `docker build Fooocus`?** Three things are wrong with it today, and `./fooocus.sh docker build` repairs them without changing the files of Fooocus:
+  - In NVIDIA's image `cuda:12.4.1-base-ubuntu22.04`, only root may write to `/tmp`. So `apt-get` stops with *Couldn't create temporary file /tmp/apt.conf…* and *is not signed*. The build starts from a copy of that image with the usual permissions (`chmod 1777 /tmp`).
+  - Fooocus names only its main packages. With the newest versions of the others, its page shows only an error. They get the versions in `scripts/fooocus/requirements.lock`.
+  - It installs xFormers 0.0.23, which is for PyTorch 2.1.1, next to PyTorch 2.1.0. It gets 0.0.22.post7, which is for 2.1.0.
+- The container has no extra privileges, and only this computer can open its page.
+- `Fooocus/docker-compose.yml` is for Fooocus alone. It opens its page to your network and downloads its own models. `Fooocus/` isn't part of the studio's image.
 
 ## Where it came from, and its license
 

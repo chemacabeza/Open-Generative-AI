@@ -16,6 +16,7 @@ case "$command" in
   open) url="$(manager url 2>/dev/null)" || { manager start; url="$(manager url)"; }; xdg-open "$url" >/dev/null 2>&1 || echo "Open $url" ;;
   logs) exec tail -n 60 -F "$ROOT/Fooocus/.service/fooocus.log" ;;
   test) url="$(manager url)"; PYTHONDONTWRITEBYTECODE=1 "$ROOT/Fooocus/fooocus_env/bin/python" "$HERE/picture.py" "$url" "$@" ;;
+  docker) exec "$HERE/docker.sh" "$@" ;;
   help|-h|--help) cat <<'TEXT'
 Fooocus in Open Generative AI
 
@@ -29,6 +30,7 @@ Fooocus in Open Generative AI
   ./fooocus.sh check     try Python, the packages, CUDA, the card, the folders and the port
   ./fooocus.sh test      make one real picture with the running Fooocus
                          options: --model NAME, --lora NAME, --prompt TEXT, --seed NUMBER
+  ./fooocus.sh docker    build, start, test or stop it in a container instead (optional)
   ./fooocus.sh logs      follow the log (Ctrl+C to leave)
 
 Settings: OGA_FOOOCUS_… in .env, see .env.example
