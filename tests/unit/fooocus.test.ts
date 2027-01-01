@@ -97,6 +97,37 @@ describe.skipIf(process.platform !== "linux")("Fooocus", { timeout: 40_000 }, ()
     await expect(studio().act("start")).rejects.toThrow("No SDXL model was found"); // a refiner alone isn't enough
   });
 
+  it("remembers which files are copies, and compares again when one of them changes", async () => {
+    const [one, two] = ["a/mine.safetensors", "b/mine.safetensors"].map((name) => (fake.lora(name, "1"), path.join(fake.models, name)));
+    const cache = path.join(fake.app, ".service/copies.json");
+    await fake.run("models");
+    expect(linked("lora")).toEqual(["mine.safetensors"]);
+    const [[key, answer]] = Object.entries(JSON.parse(readFileSync(cache, "utf8")) as Record<string, boolean>);
+    expect(answer).toBe(true);
+
+    // The remembered answer is used while nothing changes, which a wrong one shows.
+    writeFileSync(cache, JSON.stringify({ [key]: false }));
+    await fake.run("models");
+    expect(linked("lora")).toEqual(["mine (b).safetensors", "mine.safetensors"]);
+
+    // Same name and size, one other byte at the end.
+    writeFileSync(cache, JSON.stringify({ [key]: true }));
+    const bytes = readFileSync(two);
+    bytes[bytes.length - 1] ^= 1;
+    writeFileSync(two, bytes);
+    await fake.run("models");
+    expect(statSync(two).size).toBe(statSync(one).size);
+    expect(linked("lora")).toEqual(["mine (b).safetensors", "mine.safetensors"]);
+
+    writeFileSync(two, readFileSync(one)); // a copy again
+    await fake.run("models");
+    expect(linked("lora")).toEqual(["mine.safetensors"]);
+
+    writeFileSync(cache, "{damaged");
+    await fake.run("models");
+    expect(linked("lora")).toEqual(["mine.safetensors"]);
+  });
+
   it("notices a program that ended at once, and can start again", async () => {
     fake.checkpoint("liked.safetensors");
     writeFileSync(path.join(fake.app, "gone"), "");
