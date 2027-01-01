@@ -5,6 +5,15 @@
 
 const PROTOCOL_VERSION = '2025-06-18';
 const POLL_INTERVAL_MS = 2000;
+// No request may wait forever, because the graphics card may be waiting for it.
+const ANSWER_MS = 60_000;
+const TRANSFER_MS = 600_000;
+const MISSED_POLLS = 5; // in a row, while the server is busy
+
+const limited = (ms, signal) => AbortSignal.any([AbortSignal.timeout(ms), ...(signal ? [signal] : [])]);
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// The server doesn't know the job anymore, or nothing listens there: what it did has ended with it.
+const isGone = (err) => err?.cause?.code === 'ECONNREFUSED' || /Unknown WanGP job_id/.test(err?.message);
 
 function normalizeMcpUrl(url) {
     const trimmed = (url || '').trim().replace(/\/+$/, '');
@@ -68,11 +77,12 @@ function createMcpClient(url, { fetchImpl = fetch } = {}) {
                 ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
             },
             body: JSON.stringify(body),
-            signal,
+            signal: limited(ANSWER_MS, signal),
         });
         const sid = res.headers.get('mcp-session-id');
         if (sid) sessionId = sid;
         const text = await res.text();
+        if (res.status === 404 && sessionId) initialized = sessionId = null; // it was started again
         if (!res.ok) throw new Error(`Wan2GP MCP HTTP ${res.status}: ${text.slice(0, 200)}`);
         if (notify) return null;
         const msg = parseRpcResponse(text, res.headers.get('content-type'), body.id);
@@ -129,21 +139,22 @@ function createMcpClient(url, { fetchImpl = fetch } = {}) {
         return new URL(relative, endpoint).toString();
     }
 
-    async function uploadImage({ name, bytes, mime }) {
-        const slot = await callTool('wangp_create_gallery_upload', { filename: name || 'start.png' });
+    async function uploadImage({ name, bytes, mime }, { signal } = {}) {
+        const slot = await callTool('wangp_create_gallery_upload', { filename: name || 'start.png' }, { signal });
         const res = await fetchImpl(transferUrl(slot.upload_url), {
             method: 'PUT',
             headers: { 'Content-Type': mime || 'application/octet-stream' },
             body: bytes,
+            signal: limited(TRANSFER_MS, signal),
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body.media_id) throw new Error(`Wan2GP upload failed: HTTP ${res.status} ${body.detail || ''}`.trim());
         return body.media_id;
     }
 
-    async function download(mediaId) {
-        const slot = await callTool('wangp_create_gallery_download', { media_id: mediaId });
-        const res = await fetchImpl(transferUrl(slot.download_url));
+    async function download(mediaId, { signal } = {}) {
+        const slot = await callTool('wangp_create_gallery_download', { media_id: mediaId }, { signal });
+        const res = await fetchImpl(transferUrl(slot.download_url), { signal: limited(TRANSFER_MS, signal) });
         if (!res.ok) throw new Error(`Wan2GP download failed: HTTP ${res.status}`);
         return { filename: slot.filename, bytes: Buffer.from(await res.arrayBuffer()) };
     }
@@ -151,7 +162,9 @@ function createMcpClient(url, { fetchImpl = fetch } = {}) {
     // Submit and poll until the job is done. Resolves the first generated
     // gallery item ({ media_id, media_type, filename }).
     async function generate(settings, { onProgress, onJobId, signal } = {}) {
-        const job = await callTool('wangp_generate', { source: settings, wait: false, event_limit: 0 }, { signal });
+        if (signal?.aborted) throw new Error('Generation cancelled');
+        // Not with the signal: the server may have accepted the job already, and only its answer says which one to stop.
+        const job = await callTool('wangp_generate', { source: settings, wait: false, event_limit: 0 });
         const jobId = job.job_id;
         if (!jobId) throw new Error('Wan2GP did not return a job id');
         onJobId?.(jobId);
@@ -159,10 +172,17 @@ function createMcpClient(url, { fetchImpl = fetch } = {}) {
         let snapshot = job;
         let lastKey = '';
         let maxProgress = 0;
+        let missed = 0;
         while (!snapshot.done) {
             if (signal?.aborted) throw new Error('Generation cancelled');
-            await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
-            snapshot = await callTool('wangp_get_job', { job_id: jobId, event_limit: 20 });
+            await pause(POLL_INTERVAL_MS);
+            try {
+                snapshot = await callTool('wangp_get_job', { job_id: jobId, event_limit: 20 }, { signal });
+                missed = 0;
+            } catch (err) {
+                if (signal?.aborted || isGone(err) || ++missed >= MISSED_POLLS) throw err;
+                continue;
+            }
             const latest = (snapshot.events || []).map(toProgressEvent).filter(Boolean).pop();
             // Post-processing phases restart their own percentage; keep the bar monotonic.
             if (latest && latest.progress >= maxProgress) {
@@ -183,8 +203,20 @@ function createMcpClient(url, { fetchImpl = fetch } = {}) {
         return item;
     }
 
-    async function cancel(jobId) {
-        if (jobId) await callTool('wangp_cancel_job', { job_id: jobId });
+    // Asks the server to stop a job, and resolves when that job has really ended:
+    // the server's answer only says that it was asked. `over` says when to stop waiting.
+    async function cancel(jobId, { over = () => false } = {}) {
+        let asked = false;
+        while (jobId && !over()) {
+            try {
+                if (!asked) await callTool('wangp_cancel_job', { job_id: jobId });
+                asked = true;
+                if ((await callTool('wangp_get_job', { job_id: jobId, event_limit: 0 })).done) return;
+            } catch (err) {
+                if (isGone(err)) return;
+            }
+            await pause(POLL_INTERVAL_MS / 4);
+        }
     }
 
     return { endpoint, probe, modelAvailability, uploadImage, download, generate, cancel };

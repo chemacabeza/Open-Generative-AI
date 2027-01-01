@@ -19,6 +19,8 @@ export class Wan2gpError extends KnownError {}
 const EMPTY: Wan2gpConfig = { dir: "", python: "", url: "" };
 const PREFIX = "wan2gp_";
 const LOOK_MS = 1000;
+/** How long a server elsewhere may take to stop a job, and how long this app waits for anything when it is closed. */
+const STOP_MS = 10_000;
 const AGAIN = "Open Generative AI was closed while this was being made. Generate it again.";
 
 const toolOf = (model: Wan2gpModel): CloudTool => {
@@ -83,6 +85,8 @@ export class Wan2gp implements ImageProvider {
   private readonly queue: string[] = [];
   private active: { id: string; local: boolean } | null = null;
   private closed = false;
+  /** It was closed, and waited long enough. */
+  private over = false;
   private ending: Promise<unknown> = Promise.resolve();
   private readonly file: string;
   private readonly work: string;
@@ -204,8 +208,11 @@ export class Wan2gp implements ImageProvider {
   async close() {
     this.closed = true;
     this.queue.length = 0;
+    const { active } = this;
+    if (active && this.runs.has(active.id) && !this.runs.get(active.id)!.stop) this.options.card?.leave("video"); // it waits for Fooocus
     for (const run of this.runs.values()) run.stop?.();
-    await this.ending;
+    await within(this.ending, STOP_MS).catch(() => undefined);
+    this.over = true;
   }
 
   private next() {
@@ -265,19 +272,19 @@ export class Wan2gp implements ImageProvider {
     }
     const client = this.connect(config.url);
     const abort = new AbortController();
+    const { signal } = abort;
     let job: string | null = null;
-    let stopped: Promise<unknown> | null = null;
-    run.stop = () => {
-      abort.abort();
-      stopped = within(client.cancel(job)).catch(() => undefined);
-    };
+    run.stop = () => abort.abort();
     let bytes;
     try {
-      const start = picture ? await client.uploadImage({ name: `start.${picture.ext}`, bytes: await readFile(picture.path), mime: picture.mime }) : undefined;
-      const { media_id } = await client.generate(settings(start), { onProgress, onJobId: (said) => (job = said), signal: abort.signal });
-      ({ bytes } = await client.download(media_id));
-    } finally {
-      await stopped; // a server on this computer may still use the graphics card
+      const start = picture ? await client.uploadImage({ name: `start.${picture.ext}`, bytes: await readFile(picture.path), mime: picture.mime }, { signal }) : undefined;
+      const { media_id } = await client.generate(settings(start), { onProgress, onJobId: (said) => (job = said), signal });
+      ({ bytes } = await client.download(media_id, { signal }));
+    } catch (error) {
+      // A server on this computer uses the graphics card until the job has really ended.
+      const until = isHere(config.url) ? Infinity : Date.now() + STOP_MS;
+      if (job) await client.cancel(job, { over: () => this.over || Date.now() > until }).catch(() => undefined);
+      throw error;
     }
     const file = path.join(folder, "result");
     writeFileSync(file, bytes);

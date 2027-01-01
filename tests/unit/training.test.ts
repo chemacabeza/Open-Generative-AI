@@ -314,6 +314,55 @@ describe("training", () => {
     log.mockRestore();
   });
 
+  it("keeps its folder while it waits for Fooocus, and stops waiting when it is canceled or closed", async () => {
+    const waiting = new Map<string, (taken: boolean) => void>();
+    const card = {
+      take: (who: string) => (who.startsWith("training") ? new Promise<boolean>((resolve) => waiting.set(who, resolve)) : Promise.resolve(true)),
+      leave: (who: string) => (waiting.get(who)?.(false), void waiting.delete(who)),
+    };
+    await training.close();
+    training = start({ card });
+    const id = await dataset("ida");
+    const owner = () => (JSON.parse(readFileSync(path.join(training.store.studio, "owner.json"), "utf8")) as { at: number }).at;
+    training.train([id]);
+    const asking = training.tick();
+    await vi.waitFor(() => expect(waiting.size).toBe(1));
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6000);
+    const before = owner();
+    await training.tick(); // the first look still waits, and another app would take the folder after 15 seconds
+    expect(owner()).toBe(Date.now());
+    expect(owner()).toBeGreaterThan(before);
+    clock.mockRestore();
+    training.cancel((await job()).id);
+    await asking;
+    expect(waiting.size).toBe(0);
+    expect((await job()).status).toBe("canceled");
+
+    training.train([id]);
+    const again = training.tick();
+    await vi.waitFor(() => expect(waiting.size).toBe(1));
+    await training.close();
+    await again;
+    expect(waiting.size).toBe(0);
+  });
+
+  it("has the card only once when it goes on right after a pause", async () => {
+    const users = new Set<string>();
+    await training.close();
+    training = start({ card: { take: async (who: string) => (users.add(who), true), leave: (who: string) => void users.delete(who) } });
+    trainer.set({ stepMs: 60 });
+    training.train([await dataset("jane")]);
+    await until(async () => (await job()).status === "training");
+    training.pause((await job()).id);
+    await until(async () => (await job()).status === "paused");
+    expect(users.size).toBe(1); // the next look gives it back
+    training.resume((await job()).id);
+    await until(async () => (await job()).status === "training");
+    expect(users.size).toBe(1);
+    await until(async () => (await job()).status === "done");
+    expect(users.size).toBe(0);
+  });
+
   it("describes pictures only while nothing else of the studio uses the card", async () => {
     let video = false;
     let begins = true;

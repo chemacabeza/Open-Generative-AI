@@ -92,11 +92,8 @@ class Tasks(list):
                 self.rest()
             return 0
         task = self[0]
-        if task.last_stop == "stop":
-            super().pop(0)
+        if self.stopped(task):
             self.turn.give()
-            self.said = None
-            task.yields.append(["finish", task.results])
             return 0
         task.last_stop = False  # there is nothing to skip yet
         if now < self.next:
@@ -111,6 +108,19 @@ class Tasks(list):
             self.next = now + LOOK_MEMORY
             return self.wait(task, f"Waiting for graphics memory: {found[0] / 1e9:.1f} GB are free, and about {min(NEEDED, found[1] * 0.6) / 1e9:.1f} GB are needed. Another program is using the rest.")
         return waiting
+
+    def stopped(self, task):
+        if task.last_stop != "stop":
+            return False
+        super().pop(0)
+        self.said = None
+        task.yields.append(["finish", task.results])
+        return True
+
+    def starting(self):
+        """While Fooocus still waits to load its models. Its worker doesn't ask for anything yet."""
+        if super().__len__() and not self.stopped(self[0]):
+            self.wait(self[0], STUDIO)
 
     def wanted(self, now):
         """Whether the studio waits. It is looked up a few times a second, and the answer holds until the card is given."""
@@ -165,9 +175,19 @@ class Finder:
             if not said:
                 print(f"[Studio] {STUDIO}", flush=True)
                 said = True
+            tasks = getattr(sys.modules.get("modules.async_worker"), "async_tasks", None)
+            if isinstance(tasks, Tasks):
+                tasks.starting()
             time.sleep(LOOK)
         self.turn.give()
-        run(module)
+        try:
+            run(module)
+        except BaseException:  # the worker ends with it, and would never give the card back
+            try:
+                unload()
+            finally:
+                self.card.give()
+            raise
 
 
 def install(folder):

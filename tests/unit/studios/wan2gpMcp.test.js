@@ -119,3 +119,49 @@ test('uploadImage PUTs bytes to the one-time URL and returns the media id', asyn
     assert.equal(mediaId, 'visual:up1');
     assert.deepEqual(calls.at(-1), { upload: 'http://gpu:7866/wangp_api/gallery/upload/tok', bytes: 3 });
 });
+
+test('a job that was accepted while it was canceled is stopped, and cancel waits for its end', { timeout: 20000 }, async () => {
+    const abort = new AbortController();
+    let asked = 0;
+    let looks = 0;
+    const { fetchImpl } = fakeServer({
+        wangp_generate: () => (abort.abort(), { job_id: 'job3', done: false }),
+        wangp_cancel_job: () => (asked++, { job_id: 'job3', done: false }),
+        wangp_get_job: () => {
+            if (++looks === 1) return new Error('busy');
+            return { job_id: 'job3', done: looks === 3, result: { cancelled: true } };
+        },
+    });
+    const client = createMcpClient('http://gpu:7866', { fetchImpl });
+    let jobId = null;
+    await assert.rejects(client.generate({}, { signal: abort.signal, onJobId: id => { jobId = id; } }), /cancelled/);
+    assert.equal(jobId, 'job3');
+    await client.cancel(jobId);
+    assert.deepEqual([asked, looks], [1, 3]);
+});
+
+test('cancel ends when the server is gone, was started again, or after long enough', { timeout: 20000 }, async () => {
+    const refused = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    await createMcpClient('http://gpu:7866', { fetchImpl: async () => { throw refused; } }).cancel('j');
+    const { fetchImpl } = fakeServer({ wangp_cancel_job: () => new Error("Unknown WanGP job_id: j. Jobs are not kept across a WanGP restart") });
+    await createMcpClient('http://gpu:7866', { fetchImpl }).cancel('j');
+    let times = 0;
+    await createMcpClient('http://gpu:7866', { fetchImpl: async () => { throw new Error('timeout'); } }).cancel('j', { over: () => ++times > 2 });
+    assert.equal(times, 3);
+});
+
+test('one missed answer does not end a video, and a stalled transfer can be canceled', { timeout: 20000 }, async () => {
+    let looks = 0;
+    const { fetchImpl } = fakeServer({
+        wangp_generate: () => ({ job_id: 'job4', done: false }),
+        wangp_get_job: () => (++looks === 1 ? new Error('busy') : { done: true, result: { success: true, gallery_items: [{ media_id: 'm' }] } }),
+        wangp_create_gallery_download: () => ({ download_url: '/wangp_api/gallery/download/tok' }),
+    });
+    const stalls = (url, init) => (String(url).includes('/download/') ? new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('stopped')))) : fetchImpl(url, init));
+    const client = createMcpClient('http://gpu:7866', { fetchImpl: stalls });
+    assert.equal((await client.generate({})).media_id, 'm');
+    const abort = new AbortController();
+    const loading = client.download('m', { signal: abort.signal });
+    setTimeout(() => abort.abort(), 50);
+    await assert.rejects(loading, /stopped/);
+});

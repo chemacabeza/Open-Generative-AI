@@ -105,6 +105,7 @@ def alone():
 def card_locks():
     for folder in (OWN, CARD):
         folder.mkdir(mode=0o700, exist_ok=True)
+        folder.chmod(0o700)  # an earlier version let others look inside
     for name in ("card", "turn"):
         (CARD / name).touch(mode=0o600)
     return CARD
@@ -475,7 +476,9 @@ def perform(action):
         return 500, {"error": f"{problem.strerror or type(problem).__name__}: {problem.filename or 'Fooocus'}"}
 
 
-HOLD = "import socket, sys; socket.socket(fileno=int(sys.argv[1])).recv(1)"
+# Holds the card until the studio closes the connection. Only this says that it is lent, so that is never said in vain.
+# The answer has no length, so that it, and with it the connection, doesn't end.
+HOLD = r"import socket, sys; studio = socket.socket(fileno=int(sys.argv[1])); studio.sendall(b'HTTP/1.0 200 OK\r\n\r\n'); studio.recv(1)"
 
 
 class Answer(BaseHTTPRequestHandler):
@@ -502,13 +505,15 @@ class Answer(BaseHTTPRequestHandler):
         card = borrow(self.connection)
         if card is None:
             return
-        with card, contextlib.suppress(OSError):
-            self.send_response(200)
-            self.end_headers()  # without a length, so the answer, and with it the connection, doesn't end
+        with card:
             # A program of its own holds both, so the studio keeps the card when this one ends, as in an update.
             keep = [self.connection.fileno(), card.fileno()]
-            subprocess.Popen([sys.executable, "-I", "-c", HOLD, str(keep[0])], pass_fds=keep, start_new_session=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
+            try:
+                holder = subprocess.Popen([sys.executable, "-I", "-c", HOLD, str(keep[0])], pass_fds=keep, start_new_session=True,
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError as problem:
+                return self.say(409, {"error": f"The card can't be lent now: {problem.strerror}."})  # the studio asks again
+            holder.wait()
 
     do_GET = do_POST = handle_request
 

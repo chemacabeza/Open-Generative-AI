@@ -1,10 +1,13 @@
 import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import http from "node:http";
 
 const USED = "Waiting for the graphics card: Fooocus is using it. This starts by itself afterwards.";
 const SAY_MS = 500;
 const AGAIN_MS = 1000;
+/** An update replaces the manager. For this long its absence doesn't mean that nobody shares the card. */
+const UPDATE_MS = 15_000;
 
 interface Options {
   /** See Fooocus: the manager's socket file in Docker, or the manager itself. */
@@ -23,6 +26,10 @@ interface Link {
  */
 export class Card {
   private readonly users = new Set<string>();
+  /** Says who left, for those who still wait. */
+  private readonly left = new EventEmitter();
+  /** When the manager was there last. */
+  private seen = -Infinity;
   private link: Link | null = null;
   private opening: Promise<boolean> | null = null;
   /** Ends a request that still waits for Fooocus. */
@@ -37,14 +44,19 @@ export class Card {
    * manager said that the card is in use: then ask again. `waiting` gets a sentence for the user if it takes a moment.
    */
   async take(who: string, waiting: (message: string) => unknown = () => undefined): Promise<boolean> {
+    if (this.closed) return false;
     this.users.add(who);
     if (this.link) return true;
     const late = setTimeout(waiting, SAY_MS, USED);
-    const taken = await this.open();
+    let gone = () => {};
+    const left = new Promise<"left">((resolve) => this.left.once(who, (gone = () => resolve("left"))));
+    const taken = await Promise.race([this.open(), left]); // the others may still wait
+    this.left.off(who, gone);
     clearTimeout(late);
-    if (taken && this.users.has(who)) return true;
+    if (taken === "left") return false;
+    if (taken) return this.users.has(who);
     this.users.delete(who);
-    if (!taken) waiting(USED);
+    waiting(USED);
     return false;
   }
 
@@ -61,6 +73,7 @@ export class Card {
 
   leave(who: string) {
     this.users.delete(who);
+    this.left.emit(who);
     if (this.users.size > 0) return;
     if (this.again) clearTimeout(this.again);
     this.again = null;
@@ -106,13 +119,18 @@ export class Card {
     return new Promise<Link | "used" | null>((resolve) => {
       const request = http.request({ socketPath, path: "/card", method: "POST" }, (response) => {
         response.on("error", () => undefined).resume();
+        this.seen = Date.now();
         if (response.statusCode !== 200) return resolve(response.statusCode === 409 ? "used" : null); // an older manager doesn't know this
         const link = { close: () => request.destroy() };
-        request.once("close", () => this.lost(link));
+        request.once("close", () => ((this.seen = Date.now()), this.lost(link)));
         resolve(link);
       });
       this.giveUp = () => (resolve("used"), request.destroy()); // whoever asks in this moment has to ask again
-      request.on("error", () => resolve(null));
+      request.on("error", ({ code }: NodeJS.ErrnoException) => {
+        const nobody = code === "ENOENT" || code === "ECONNREFUSED";
+        if (!nobody) this.seen = Date.now(); // it ended while this waited, so Fooocus may still use the card
+        resolve(nobody && Date.now() - this.seen > UPDATE_MS ? null : "used");
+      });
       request.end();
     });
   }

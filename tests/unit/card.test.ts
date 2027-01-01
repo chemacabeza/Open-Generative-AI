@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Card } from "../../src/lib/server/card";
@@ -91,6 +91,27 @@ sixth = Task(); tasks.append(sixth); assert later(1) == 1 # Stop, in the moment 
 sixth.last_stop = "stop"; assert later(0) == 0 and not other("card")
 assert later(50) == 0; lock = other("card"); assert lock; lock.give()
 
+# While Fooocus waits to load its models at its start.
+import types
+folder = sys.argv[2]
+finder = o.Finder(folder)
+worker = sys.modules["modules.async_worker"] = types.ModuleType("worker"); worker.async_tasks = []
+finder.worker(lambda module: None, worker)
+stopped, kept = Task(), Task(); worker.async_tasks.extend([stopped, kept]); studio = other("card"); looks = []
+def sleep(seconds):
+    looks.append(seconds)
+    if len(looks) == 2: stopped.last_stop = "stop"
+    if len(looks) == 5: studio.give()
+o.time.sleep = sleep
+finder.pipeline(lambda module: None, None)
+assert [each[0] for each in stopped.yields] == ["preview", "finish"] and kept.yields == [["preview", (1, o.STUDIO, None)]]
+assert not other("card") and other("turn")
+finder.card.give(); unloaded.clear()
+def fails(module): raise ImportError("no pipeline")
+try: finder.pipeline(fails, None); raise SystemExit("it went on")
+except ImportError: pass
+assert other("card") and len(unloaded) == 1 # the worker is gone, so nobody else would give it back
+
 def broken(): raise RuntimeError("no card")
 o.memory = broken
 tasks.append(Task()); assert later(1) == 1 # Fooocus works as without this
@@ -125,6 +146,8 @@ describe.skipIf(process.platform !== "linux")("the graphics card", { timeout: 40
     return card;
   };
   const fooocus = () => {
+    mkdirSync(path.join(fake.app, ".service"), { recursive: true });
+    chmodSync(path.join(fake.app, ".service"), 0o755); // as an earlier version left it
     execFileSync("python3", ["-I", "-B", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(path.dirname(fake.tool))}); import manager; manager.card_locks()`]);
     mkdirSync(path.join(fake.app, "modules"), { recursive: true });
     writeFileSync(path.join(fake.app, "modules/async_worker.py"), WORKER);
@@ -228,6 +251,50 @@ describe.skipIf(process.platform !== "linux")("the graphics card", { timeout: 40
     card.leave("second");
     await program.until("end two");
     expect(statSync(path.join(fake.app, ".service")).mode & 0o077).toBe(0);
+  });
+
+  it("lets one caller give up while another goes on waiting", async () => {
+    await serve();
+    const program = fooocus();
+    writeFileSync(slow(), "");
+    program.make("one");
+    await program.until("begin one");
+    const card = studio();
+    const video = card.take("video");
+    const picture = card.take("picture");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    card.leave("video");
+    expect(await video).toBe(false); // at once, although Fooocus is still busy
+    execFileSync("rm", [slow()]);
+    expect(await picture).toBe(true);
+    card.close();
+    expect(await card.take("video")).toBe(false);
+  });
+
+  it("isn't taken for free when the manager ends while somebody waits, or can't lend it", async () => {
+    const manager = await serve();
+    const program = fooocus();
+    writeFileSync(slow(), "");
+    program.make("one");
+    await program.until("begin one");
+    const card = studio();
+    const waiting = card.take("picture");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    manager.kill("SIGKILL");
+    expect(await waiting).toBe(false);
+    expect(await card.take("picture")).toBe(false); // the next one isn't there yet
+    execFileSync("rm", [fake.socket, slow()]);
+    await program.until("end one");
+
+    const tool = readFileSync(fake.tool, "utf8");
+    writeFileSync(fake.tool, tool.replace("[sys.executable, \"-I\", \"-c\", HOLD", "[\"/nothing\", \"-I\", \"-c\", HOLD"));
+    const broken = await serve();
+    expect(await studio().take("picture")).toBe(false);
+    broken.kill("SIGKILL");
+    execFileSync("rm", [fake.socket]);
+    writeFileSync(fake.tool, tool);
+    await serve();
+    expect(await card.take("picture")).toBe(true);
   });
 
   it("is never in the way where there is no Fooocus, or an older one", async () => {

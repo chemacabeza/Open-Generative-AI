@@ -172,6 +172,48 @@ it("Wan2GP as a server on this computer shares the card, until the server has st
   }
 });
 
+it("stops waiting for Fooocus when it is closed, and never for a server that doesn't answer", async () => {
+  let give: (taken: boolean) => void = () => {};
+  const left = vi.fn(() => give(false));
+  const wan = create({ card: { take: () => new Promise<boolean>((resolve) => (give = resolve)), leave: left } });
+  wan.configure({ dir: install(), python: process.execPath });
+  await wan.submit("", video("ok"));
+  await wan.close();
+  expect(left).toHaveBeenCalled();
+  expect(wan.working).toBe(false);
+
+  vi.useFakeTimers();
+  try {
+    const silent = create({ connect: () => ({ probe: async () => ({}), modelAvailability: async () => "available", generate: () => new Promise(() => {}), cancel: vi.fn() }) as unknown as McpClient });
+    silent.configure({ url: "http://127.0.0.1:7867/mcp" });
+    await silent.submit("", video("ok"));
+    const closed = vi.fn();
+    void silent.close().then(closed);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(closed).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the card after an error until the server has really stopped", async () => {
+  const left = vi.fn();
+  let ended = () => {};
+  const cancel = vi.fn(() => new Promise<void>((resolve) => (ended = resolve)));
+  const client = {
+    probe: async () => ({}), modelAvailability: async () => "available", cancel,
+    generate: async (_settings: object, options: { onJobId: (id: string) => void }) => { options.onJobId("j"); throw new Error("no answer"); },
+  } as unknown as McpClient;
+  const wan = create({ connect: () => client, card: { take: async () => true, leave: left } });
+  wan.configure({ url: "http://localhost:7867" });
+  const { providerJobId } = await wan.submit("", video("ok"));
+  await vi.waitFor(() => expect(cancel).toHaveBeenCalledWith("j", expect.anything()));
+  expect(left).not.toHaveBeenCalled();
+  ended();
+  expect(await finished(wan, providerJobId)).toMatchObject({ state: "failed", message: "no answer" });
+  expect(left).toHaveBeenCalledTimes(1);
+});
+
 it("keeps the card until a canceled program has ended", async () => {
   const left = vi.fn();
   const wan = create({ card: { take: async () => true, leave: left } });
