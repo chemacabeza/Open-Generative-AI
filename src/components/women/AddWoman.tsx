@@ -68,7 +68,7 @@ export function AddWoman({ candidates, start, pictures, actFor, details, onAdded
   };
 
   return (
-    <Dialog title={review ? "Check and save" : "Add another woman"} wide={!review && way === "details" ? "full" : true} onClose={onClose}>
+    <Dialog title={review ? "Check and save" : way === "details" ? "Create a Woman" : "Add another woman"} wide={!review && way === "details" ? "full" : true} onClose={onClose}>
       {(close) => (
         <div className="mt-4 grid gap-4">
           {review ? (

@@ -31,7 +31,7 @@ export function EditWoman({ woman, prefs, models, extras, pictures, actFor, onPr
   const [name, setName] = useState(woman.name);
   const [problem, setProblem] = useState<string | null>(null);
   const [profile, setProfile] = useState(woman.profile ?? NEW_PROFILE);
-  const [expression, setExpression] = useState(prefs.look.expression);
+  const [look, setLook] = useState(prefs.look);
   const setup = configure(woman, prefs, models);
   const act = actFor(setProblem);
   return (
@@ -39,9 +39,9 @@ export function EditWoman({ woman, prefs, models, extras, pictures, actFor, onPr
       {(close) => (
         <form className="mt-4 grid gap-4" onSubmit={(event) => {
           event.preventDefault();
-          if (JSON.stringify(profile) !== JSON.stringify(woman.profile ?? NEW_PROFILE) || expression !== prefs.look.expression) {
+          if (JSON.stringify(profile) !== JSON.stringify(woman.profile ?? NEW_PROFILE) || JSON.stringify(look) !== JSON.stringify(prefs.look)) {
             // A text of the user's own gets the changes too.
-            const next = edit({ id: woman.id, name, profile: woman.profile ?? NEW_PROFILE, prefs, locks: [], edited: [] }, { profile, prefs: { look: { ...prefs.look, expression } } }, setup?.lora?.words ?? [], extras).prefs;
+            const next = edit({ id: woman.id, name, profile: woman.profile ?? NEW_PROFILE, prefs, locks: [], edited: [], seed: null }, { profile, prefs: { look } }, setup?.lora?.words ?? [], extras).prefs;
             return void act("save-profile", { id: woman.id, name, profile, prefs: next, photo: null }).then((done) => done && (onPrefs(next), close()));
           }
           if (name.trim() === woman.name) return close();
@@ -60,7 +60,7 @@ export function EditWoman({ woman, prefs, models, extras, pictures, actFor, onPr
             </div>
           </div>
           {!profile.age && !profile.country && woman.about && <p className="-mb-1 rounded-xl bg-wash px-3 py-2 text-sm">Her LoRA’s page says: {woman.about}. What you fill in here comes first, and is also written into her pictures.</p>}
-          <Details name={null} profile={profile} expression={expression} automatic="As in her LoRA" onProfile={(next) => setProfile({ ...profile, ...next })} onExpression={setExpression} />
+          <Details name={null} profile={profile} look={look} automatic="As in her LoRA" onProfile={(next) => setProfile({ ...profile, ...next })} onLook={(next) => setLook({ ...look, ...next })} />
           <p className="text-sm text-soft">Her LoRA shows how she looks. Only what you choose here is added to her pictures.</p>
           {setup?.lora && (
             <>

@@ -35,6 +35,8 @@ const TABS = [["studio", "My Women"], ["create", "Create a Woman"], ["saved", "S
 type Tab = (typeof TABS)[number][0];
 const NO_MODELS: LocalModel[] = [];
 const NO_EXTRAS: Extra[] = [];
+/** More pictures of one person don't make a LoRA better. */
+const MOST_FOR_LORA = 40;
 const PART: Partial<Record<Choice, keyof Scene>> = { clothing: "clothing", location: "location", background: "background", expression: "expression", pose: "pose", camera: "camera", lighting: "lighting" };
 const keyOf = (reference: Reference) => ("image" in reference ? `photo-${reference.image}` : "photo" in reference ? `google-${reference.photo}` : "preset" in reference ? `preset-${reference.preset}` : `template-${reference.template}`);
 
@@ -88,6 +90,8 @@ export function WomenStudio(props: Props) {
   const [editingWoman, setEditingWoman] = useState<{ draft: Draft; start: string } | null>(null);
   useEffect(() => localStorage.setItem(DRAFT, JSON.stringify(fresh)), [fresh]);
   const { cards, progress, act: actPrompts } = usePrompts(setNotice, tab === "gallery");
+  /** What is being copied for a LoRA of her. */
+  const [collecting, setCollecting] = useState<string | null>(null);
   // What a woman had before a look replaced it.
   const [undo, setUndo] = useState<{ id: string; prefs: WomanPrefs } | null>(null);
 
@@ -255,11 +259,11 @@ export function WomenStudio(props: Props) {
     setOpen({ kind: "add", start });
   };
   const details = {
-    names: women.map(({ name }) => name), models, extras, jobs, busy, cannot: state.noGpu, onCancelJob: props.onCancel, onRetry: props.onRetry, onRecheck: props.onRecheck,
-    onPreview: (next: Draft, wanted: WomanPrefs) => {
+    names: women.map(({ name }) => name), models, extras, jobs, busy, device: props.device, cannot: state.noGpu, onCancelJob: props.onCancel, onRetry: props.onRetry, onRecheck: props.onRecheck,
+    onPreview: (next: Draft, wanted: WomanPrefs, times: number) => {
       const who = { id: next.id, loras: women.find(({ id }) => id === next.id)?.loras ?? [], profile: next.profile };
       const made = configure(who, wanted, models, extras);
-      if (!busy && made) onGenerate(requestFor(who, wanted, made), 1);
+      if (!busy && made) onGenerate(requestFor(who, wanted, made), times);
     },
   };
   const saveDetails = async (next: Draft, photo: string | null, photographNow: boolean, tell: (problem: string | null) => void) => {
@@ -273,6 +277,40 @@ export function WomenStudio(props: Props) {
     if (photographNow) generate(kept, next.prefs);
     return true;
   };
+  /** Her own pictures as a dataset in the Training Studio, where they are checked before anything is trained. */
+  const startLora = async (who: Woman) => {
+    setNotice(null);
+    setCollecting("Collecting her pictures");
+    const all = await fetch(`/api/jobs?woman=${encodeURIComponent(who.id)}&limit=100`, { cache: "no-store" }).then((response) => (response.ok ? (response.json() as Promise<{ jobs: JobView[] }>) : null), () => null);
+    const mine = (all?.jobs ?? []).filter(({ status, media }) => status === "completed" && media === "image").slice(0, MOST_FOR_LORA);
+    const send = (body: object) => fetch("/api/training", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((response) => response.json() as Promise<{ created?: string; error?: string }>, () => null);
+    // A second dataset of her, or of somebody with the same name, gets a number.
+    const create = async (at = 1): Promise<Awaited<ReturnType<typeof send>>> => {
+      const made = await send({ action: "create", name: at === 1 ? who.name : `${who.name.slice(0, 55)} ${at}`, subject: "woman", rights: true });
+      return made?.error?.includes("already a dataset") && at < 50 ? create(at + 1) : made;
+    };
+    const made = mine.length > 0 ? await create() : null;
+    if (!made?.created) {
+      setCollecting(null);
+      return setNotice(made?.error ?? "Her pictures couldn’t be collected. Try again in a moment.");
+    }
+    let missed = 0;
+    for (const [at, each] of mine.entries()) {
+      setCollecting(`Collecting picture ${at + 1} of ${mine.length}`);
+      const picture = await fetch(imageOf(each)).then((response) => (response.ok ? response.blob() : null), () => null);
+      const added = picture && (await fetch(`/api/training/images?dataset=${made.created}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: picture }).catch(() => null));
+      if (!added?.ok) missed++;
+    }
+    await send({ action: "prepare", datasets: [made.created] });
+    setCollecting(null);
+    if (missed > 0) setNotice(`${missed} of her pictures couldn’t be added.`);
+    props.onDataset(made.created);
+  };
+  const askForLora = (who: Woman) => props.onConfirm({
+    title: `Create a LoRA of ${who.name}?`,
+    body: `Copies of her ${Math.min(who.images, MOST_FOR_LORA)} newest pictures go into a new dataset in the Training Studio. Nothing is trained before you start it there. ${who.images < 15 ? "15 to 30 different pictures work best, so you may want to make more of her first. " : ""}When the training is finished, add the LoRA to her under Saved Characters.`,
+    action: "Create Dataset", onConfirm: () => void startLora(who),
+  });
   const changedDraft = editingWoman !== null && JSON.stringify({ ...editingWoman.draft, locks: [] }) !== JSON.stringify({ ...(JSON.parse(editingWoman.start) as Draft), locks: [] });
   const askToRemove = (who: Woman) => props.onConfirm({ title: `Remove ${who.name} from Women Studio?`, body: isCreated(who.id) ? "Her pictures stay in the history, and you can bring her back under Saved Characters." : "Her LoRA files and all of her pictures stay on this computer. You can add her again at any time.", action: "Remove", risky: true, onConfirm: () => void act("remove", { id: who.id }).then((done) => done && setEditingWoman((now) => (now?.draft.id === who.id ? null : now))) });
   const editing = open?.kind === "edit" || open?.kind === "gallery" ? women.find(({ id }) => id === open.id) : undefined;
@@ -433,7 +471,10 @@ export function WomenStudio(props: Props) {
                   }}
                   onAnew={() => generate(woman, { ...prefs, seed: null, keep: false })}
                   onProfilePicture={(job) => void act("cover", { id: woman.id, job: job.id })}
-                >{regenerateButton}</Same>
+                >
+                  {regenerateButton}
+                  <button type="button" className={`${button} col-span-2`} disabled={woman.images === 0 || collecting !== null} title={woman.images === 0 ? "She needs pictures first." : "With a LoRA, a model knows her face by itself."} onClick={() => askForLora(woman)}>{collecting ?? "Create a LoRA of Her"}</button>
+                </Same>
               )}
 
               <div className="grid grid-cols-1 gap-4 rounded-2xl border border-line bg-card p-4">
@@ -487,7 +528,7 @@ export function WomenStudio(props: Props) {
       )}
 
       {open?.kind === "add" && <AddWoman candidates={state.candidates} start={open.start} pictures={pictures} actFor={actFor} details={(close) => (
-        <DetailsForm draft={fresh} {...details} onDraft={setFresh} onSave={saveDetails} onReset={() => setFresh(({ id }) => ready({ ...newDraft(crypto.randomUUID()), id }, { extras, taken: details.names }))} onMore={() => (setEditingWoman(null), setTab("create"), window.scrollTo({ top: 0 }))} onClose={close} />
+        <DetailsForm draft={fresh} {...details} onDraft={setFresh} onSave={saveDetails} onReset={() => setFresh(ready(newDraft(crypto.randomUUID()), { extras, taken: details.names }))} onMore={() => (setEditingWoman(null), setTab("create"), window.scrollTo({ top: 0 }))} onClose={close} />
       )} onAdded={(id) => (setOpen(null), localStorage.setItem(LAST, id), setChosen(id), setShown(null))} onClose={() => setOpen(null)} />}
       {open?.kind === "details" && (
         <Dialog wide="full" title={`Edit ${open.start.name}`} onClose={() => setOpen(null)}>

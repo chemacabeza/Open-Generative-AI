@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -47,6 +47,13 @@ const create = async (page: Page) => {
   await tab(page, "Create a Woman").click();
   await expect(page.getByRole("heading", { name: "Who she is" })).toBeVisible();
 };
+/** What a field shows, whether it is a list or a row of cards or colors. */
+const valueOf = async (where: Locator, field: string) => {
+  const list = where.getByRole("combobox", { name: field, exact: true });
+  if ((await list.count()) > 0) return list.evaluate((each: HTMLSelectElement) => each.selectedOptions[0].text);
+  return ((await where.getByRole("group", { name: field, exact: true }).locator("button[aria-pressed=true]").getAttribute("aria-label")) ?? "").replace(`${field}: `, "");
+};
+const pick = (where: Locator, field: string, option: string) => where.getByRole("group", { name: field, exact: true }).getByRole("button", { name: `${field}: ${option}`, exact: true }).click();
 const shot = async (page: Page, name: string) => void (process.env.AZULEJO_SHOTS && (await page.screenshot({ path: path.join(process.env.AZULEJO_SHOTS, `${name}.png`) })));
 
 test("nationality, origin, age and height are enough for a character with a picture, who stays", async ({ page }) => {
@@ -59,7 +66,7 @@ test("nationality, origin, age and height are enough for a character with a pict
   await page.getByRole("spinbutton", { name: "Height" }).fill("178");
   await page.getByRole("spinbutton", { name: "Height" }).press("Enter");
   await expect(summary(page)).toContainText("44 years · 178 cm · Oslo, Norway");
-  await expect(summary(page)).toContainText("Skin tone:"); // chosen by itself
+  await expect(summary(page)).toContainText("Skin color:"); // chosen by itself
   await expect(text(page)).toHaveValue(/^A photorealistic professional portrait of \(a 44-year-old Norwegian woman from Oslo, Norway:1\.15\), tall, about 178 cm tall, /);
   expect(calls()).toEqual([]); // nothing is made before it is asked for
   await button(page, "Generate Preview").click();
@@ -198,17 +205,17 @@ test("profiles can be edited, filtered, removed and brought back, also of women 
 test("+ Add Another Woman: a nationality fills in everything, and one more click makes her picture", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto(`${studio.url}/women-studio`);
-  const dialog = page.getByRole("dialog", { name: "Add another woman" });
+  const dialog = page.getByRole("dialog", { name: "Create a Woman" });
   const add = page.getByRole("button", { name: "+ Add Another Woman" });
   const card = (name: string) => page.getByRole("list", { name: "Portraits" }).getByRole("listitem").filter({ has: page.getByRole("button", { name: `Select ${name}`, exact: true }) });
   const preview = dialog.getByRole("group", { name: "Character preview" });
   const press = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
   const box = (name: string) => dialog.getByRole("combobox", { name, exact: true });
-  const LISTS = ["Hair color", "Hair length", "Eye color", "Skin tone", "Body type", "Hairstyle", "Facial expression"];
+  const LISTS = ["Hair color", "Hair length", "Eye color", "Skin color", "Body type", "Hairstyle", "Facial expression", "Eyebrows", "Nose shape", "Freckles", "Hair texture", "Undertone", "Posture", "Gaze direction", "Head position"];
   const all = async () => ({
-    name: await dialog.getByRole("textbox", { name: "Name" }).inputValue(), nationality: await box("Nationality").inputValue(), age: await dialog.getByRole("spinbutton", { name: "Age" }).inputValue(), height: await dialog.getByRole("spinbutton", { name: "Height" }).inputValue(),
+    name: await dialog.getByRole("textbox", { name: "Full name" }).inputValue(), nationality: await box("Nationality").inputValue(), age: await dialog.getByRole("spinbutton", { name: "Age" }).inputValue(), height: await dialog.getByRole("spinbutton", { name: "Height" }).inputValue(),
     country: await box("Country of origin").inputValue(), region: await box("Region of origin").inputValue(), city: await box("City of origin").inputValue(),
-    looks: await Promise.all(LISTS.map((each) => box(each).evaluate((list: HTMLSelectElement) => list.selectedOptions[0].text))),
+    looks: await Promise.all(LISTS.map((each) => valueOf(dialog, each))),
   });
   const choose = async (field: string, typed: string, option: RegExp) => {
     await box(field).fill(typed);
@@ -231,7 +238,7 @@ test("+ Add Another Woman: a nationality fills in everything, and one more click
     const now = await all();
     expect([now.name, now.age, now.height, now.region, now.city, ...now.looks].filter((each) => !each || each === "Automatic")).toEqual([]);
     for (const each of [now.name, `${now.age} years`, `${now.height} cm`, now.region, now.city, ...now.looks, people]) await expect(preview).toContainText(each);
-    await expect(preview.getByTestId("image-prompt")).toContainText(`${now.age}-year-old`);
+    await expect(dialog.getByTestId("image-prompt")).toHaveValue(new RegExp(`${now.age}-year-old`));
   }
   await expect(dialog.getByText("yours", { exact: true })).toHaveCount(0);
   const spanish = await all();
@@ -240,20 +247,20 @@ test("+ Add Another Woman: a nationality fills in everything, and one more click
   await shot(page, "auto-desktop");
 
   // By hand and with a lock.
-  await dialog.getByRole("textbox", { name: "Name" }).fill("Lucía Prado");
+  await dialog.getByRole("textbox", { name: "Full name" }).fill("Lucía Prado");
   await dialog.getByRole("spinbutton", { name: "Age" }).fill("12");
   await dialog.getByRole("spinbutton", { name: "Age" }).press("Enter");
   await expect(dialog.getByRole("spinbutton", { name: "Age" })).toHaveValue("18"); // nobody is younger
   await dialog.getByRole("slider", { name: "Age slider" }).fill("34");
-  await box("Eye color").selectOption("Blue"); // she may have green eyes already, and then nothing would change
-  await box("Eye color").selectOption("Green");
+  await pick(dialog, "Eye color", "Blue"); // she may have green eyes already, and then nothing would change
+  await pick(dialog, "Eye color", "Green");
   await dialog.getByRole("button", { name: "Lock Height" }).click();
-  await expect(dialog.getByText("yours", { exact: true })).toHaveCount(3);
+  await expect(dialog.getByText("yours", { exact: true })).toHaveCount(5); // her age, her eyes, and each field of her name
   const { height } = await all();
-  for (const each of ["Generate Another Woman", "Auto-fill from Nationality", "Randomize Everything", "Randomize Appearance", "Randomize Location"]) {
+  for (const each of ["Generate Complete Profile", "Randomize All", "Surprise Me", "Randomize Appearance", "Randomize Location"]) {
     await press(each);
     expect(await all()).toMatchObject({ name: "Lucía Prado", age: "34", height });
-    await expect(box("Eye color")).toHaveValue("green");
+    expect(await valueOf(dialog, "Eye color")).toBe("Green");
   }
   await expect(dialog.getByRole("button", { name: "Randomize Height" })).toBeDisabled();
   await press("Randomize Name");
@@ -271,7 +278,7 @@ test("+ Add Another Woman: a nationality fills in everything, and one more click
   // Two actions: the nationality, and the button.
   await choose("Nationality", "norw", /Norwegian/);
   const made = await all();
-  await press("Save and Generate Image");
+  await press("Save and Generate");
   await expect(dialog).toHaveCount(0);
   await expect(card(made.name)).toContainText(`Norwegian · ${made.age} · ${made.height} cm`);
   await expect(card(made.name)).toContainText(`${made.city}, Norway`);
@@ -288,9 +295,9 @@ test("+ Add Another Woman: a nationality fills in everything, and one more click
   await page.reload();
   await page.getByRole("button", { name: `Edit profile: ${made.name}` }).click();
   const edit = page.getByRole("dialog", { name: `Edit ${made.name}` });
-  await expect(edit.getByRole("textbox", { name: "Name" })).toHaveValue(made.name);
-  for (const [at, list] of LISTS.entries()) expect(await edit.getByRole("combobox", { name: list, exact: true }).evaluate((each: HTMLSelectElement) => each.selectedOptions[0].text)).toBe(made.looks[at]);
-  await expect(edit.getByRole("button", { name: "Generate Another Woman" })).toHaveCount(0); // she stays who she is
+  await expect(edit.getByRole("textbox", { name: "Full name" })).toHaveValue(made.name);
+  for (const [at, list] of LISTS.entries()) expect(await valueOf(edit, list)).toBe(made.looks[at]);
+  await expect(edit.getByRole("button", { name: /^(Randomize All|Surprise Me)$/ })).toHaveCount(0); // she stays who she is
   await edit.getByRole("spinbutton", { name: "Age" }).fill("51");
   await edit.getByRole("combobox", { name: "City of origin" }).fill("Trom");
   await edit.getByRole("option", { name: /Tromsø/ }).click();
@@ -305,13 +312,13 @@ test("+ Add Another Woman: a nationality fills in everything, and one more click
 
 test("a preview becomes her photograph, nobody is saved twice, and women with a LoRA are described in the same way", async ({ page }) => {
   await page.goto(`${studio.url}/women-studio`);
-  const dialog = page.getByRole("dialog", { name: "Add another woman" });
+  const dialog = page.getByRole("dialog", { name: "Create a Woman" });
   const add = page.getByRole("button", { name: "+ Add Another Woman" });
   const cards = page.getByRole("list", { name: "Portraits" }).getByRole("listitem");
   await add.click();
   await dialog.getByRole("combobox", { name: "Nationality" }).fill("ital");
   await dialog.getByRole("option", { name: /Italian/ }).click();
-  await dialog.getByRole("textbox", { name: "Name" }).fill("Mara Bassi");
+  await dialog.getByRole("textbox", { name: "Full name" }).fill("Mara Bassi");
   await dialog.getByRole("button", { name: "Generate Preview" }).click();
   await expectLoaded(dialog.getByRole("button", { name: "Open full screen" }).getByRole("img"));
   expect(calls().at(-1)).toContain("|--steps|20|");
@@ -323,13 +330,13 @@ test("a preview becomes her photograph, nobody is saved twice, and women with a 
   expect(twin.error).toContain("already in the studio");
   expect((await women()).women).toHaveLength(2);
   await add.click();
-  await dialog.getByRole("button", { name: "Randomize Everything" }).click();
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.getByRole("button", { name: "Randomize All" }).click();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await add.click();
   await expect(dialog.getByRole("group", { name: "Character preview" })).not.toContainText("No name yet");
   await expect(dialog.getByRole("combobox", { name: "Nationality" })).toHaveValue(/Italian/); // as the last one
-  await expect(dialog.getByRole("textbox", { name: "Name" })).not.toHaveValue(/^(Mara Bassi)?$/);
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog.getByRole("textbox", { name: "Full name" })).not.toHaveValue(/^(Mara Bassi)?$/);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
   // Nothing about her is filled in by itself.
   await page.getByRole("button", { name: "Edit profile: Vera" }).click();
@@ -337,7 +344,7 @@ test("a preview becomes her photograph, nobody is saved twice, and women with a 
   await edit.getByRole("combobox", { name: "Nationality" }).fill("Ital");
   await edit.getByRole("option", { name: /Italian/ }).click();
   await edit.getByRole("spinbutton", { name: "Height" }).fill("170");
-  await edit.getByRole("combobox", { name: "Eye color" }).selectOption("Blue");
+  await pick(edit, "Eye color", "Blue");
   await edit.getByRole("button", { name: "Save", exact: true }).click();
   await expect(edit).toHaveCount(0);
   await expect(cards.filter({ hasText: "Vera" })).toContainText("Italian · 170 cm");
@@ -349,7 +356,7 @@ test("the form itself is filled in for twelve nationalities, quickly one after a
   const old = { id: `created-${crypto.randomUUID()}`, name: "", profile: { nationalities: ["AF"], country: null, region: "", city: "", age: 30, height: 168, traits: auto, accessories: [], roll: 5 }, prefs: {}, locks: [] };
   await page.addInitScript((text) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("azulejo.new-woman", text); sessionStorage.setItem("seeded", "1"); } }, JSON.stringify(old));
   await page.goto(`${studio.url}/women-studio`);
-  const dialog = page.getByRole("dialog", { name: "Add another woman" });
+  const dialog = page.getByRole("dialog", { name: "Create a Woman" });
   const add = page.getByRole("button", { name: "+ Add Another Woman" });
   const preview = dialog.getByRole("group", { name: "Character preview" });
   const box = (name: string) => dialog.getByRole("combobox", { name, exact: true });
@@ -357,16 +364,17 @@ test("the form itself is filled in for twelve nationalities, quickly one after a
   const whole = async (people: string, country: string) => {
     await expect(box("Nationality")).toHaveValue(new RegExp(people));
     await expect(box("Country of origin")).toHaveValue(new RegExp(country));
-    const values = [await dialog.getByRole("textbox", { name: "Name" }).inputValue(), ...(await Promise.all(PLACES.slice(1).map((each) => box(each).inputValue())))];
-    const lists = await dialog.locator("select").evaluateAll((all) => (all as HTMLSelectElement[]).map((each) => [each.value, each.selectedOptions[0].text]));
-    expect(lists).toHaveLength(7);
-    expect([...values, ...lists.flat()].filter((each) => !each || /^auto/i.test(each)), people).toEqual([]);
+    const values = [await dialog.getByRole("textbox", { name: "Full name" }).inputValue(), ...(await Promise.all(PLACES.slice(1).map((each) => box(each).inputValue())))];
+    const lists = await dialog.locator("select:not(details:not([open]) select)").evaluateAll((all) => (all as HTMLSelectElement[]).map((each) => [each.value, each.selectedOptions[0].text]));
+    expect(lists).toHaveLength(26);
+    const cards = await Promise.all(["Hair color", "Eye color", "Skin color", "Hairstyle", "Facial expression"].map((each) => valueOf(dialog, each)));
+    expect([...values, ...cards, ...lists.flat()].filter((each) => !each || /^auto/i.test(each)), people).toEqual([]);
     for (const label of ["Age", "Height"]) {
       const typed = await dialog.getByRole("spinbutton", { name: label }).inputValue();
       expect(typed).toMatch(/^\d+$/);
       await expect(dialog.getByRole("slider", { name: `${label} slider` })).toHaveValue(typed);
     }
-    for (const each of [...values, ...lists.map(([, text]) => text)]) await expect(preview).toContainText(each);
+    for (const each of [...values, ...cards, ...lists.map(([, text]) => text)]) await expect(preview).toContainText(each);
     return values[0];
   };
   await add.click();
@@ -382,7 +390,7 @@ test("the form itself is filled in for twelve nationalities, quickly one after a
   await whole("Mexican", "Mexico");
 
   // Every list still takes a choice, and Automatic is answered with a value.
-  for (const list of await dialog.locator("select").all()) {
+  for (const list of await dialog.locator("select:not(details:not([open]) select)").all()) {
     await list.selectOption({ index: 2 });
     expect(await list.evaluate((each: HTMLSelectElement) => each.selectedIndex)).toBe(2);
     await list.selectOption("auto");
@@ -400,8 +408,8 @@ for (const [name, width] of [["phone", 390], ["tablet", 820], ["laptop", 1280]] 
     await page.getByRole("button", { name: "+ Add Another Woman" }).click();
     const dialog = page.getByRole("dialog");
     expect(await dialog.evaluate((each) => each.scrollWidth - each.clientWidth)).toBeLessThanOrEqual(0);
-    for (const each of ["Save and Generate Image", "Save Woman", "Generate Preview", "Cancel"]) await expect(dialog.getByRole("button", { name: each })).toBeInViewport();
-    const [left, right] = [await dialog.getByRole("combobox", { name: "Nationality" }).boundingBox(), await dialog.getByRole("textbox", { name: "Name" }).boundingBox()];
+    for (const each of ["Save and Generate", "Save Woman", "Generate Preview", "Cancel"]) await expect(dialog.getByRole("button", { name: each, exact: true })).toBeInViewport();
+    const [left, right] = [await dialog.getByRole("combobox", { name: "Nationality" }).boundingBox(), await dialog.getByRole("combobox", { name: "Native language" }).boundingBox()];
     expect(right!.y > left!.y + 20).toBe(name === "phone"); // one column there, two elsewhere
     await expect(dialog.getByRole("combobox", { name: "Nationality" })).toBeInViewport(); // the one thing to do is in sight
     await dialog.getByRole("combobox", { name: "Nationality" }).fill("spanish");

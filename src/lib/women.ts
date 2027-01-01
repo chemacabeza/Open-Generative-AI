@@ -1,7 +1,8 @@
 import type { JobInput } from "./jobs";
-import { PRESETS, settingsFor, sizesFor, type AppliedLora, type Family, type LocalModel, type LocalSettings } from "./models";
+import { MAX_PROMPT_LENGTH, PRESETS, settingsFor, sizesFor, type AppliedLora, type Family, type LocalModel, type LocalSettings } from "./models";
+import { BODY_DETAILS, DETAIL_NAMES, FACE_DETAILS, HAIR_DETAILS, SKIN_DETAILS } from "./details";
 import { chance, identityOf, profileParts, resolved, whoIs, type Profile } from "./profile";
-import { characterNegative, characterParts, faceOf, faceWords, stress, WHO } from "./wording";
+import { characterNegative, characterParts, faceOf, faceWords, moodWords, stress, WHO } from "./wording";
 
 /** Women Studio: everything between "this woman" and a complete request for the local engine. Shared by the page and the server. */
 
@@ -66,6 +67,34 @@ export const EXPRESSION = options({
   confident: ["Confident", "confident expression"],
   serious: ["Serious", "serious, composed expression"],
   relaxed: ["Relaxed", "relaxed expression"],
+  "gentle-smile": ["Gentle smile", "subtle gentle smile with closed lips"],
+  laughing: ["Laughing", "laughing heartily with an open mouth"],
+  sad: ["Sad", "sad melancholic expression, downcast mouth"],
+  thoughtful: ["Thoughtful", "thoughtful pensive expression"],
+  elegant: ["Elegant", "elegant composed expression with a hint of a smile"],
+  shy: ["Shy", "shy bashful smile"],
+  surprised: ["Surprised", "surprised expression, raised eyebrows, slightly open mouth"],
+  mysterious: ["Mysterious", "mysterious enigmatic expression, intense look"],
+  friendly: ["Friendly", "friendly welcoming smile"],
+});
+/** Where she looks. */
+export const GAZE = options({
+  camera: ["Into the camera", "looking at the camera"],
+  away: ["Past the camera", "looking just past the camera"],
+  left: ["To the left", "eyes looking to the left"],
+  right: ["To the right", "eyes looking to the right"],
+  up: ["Upwards", "eyes looking up"],
+  down: ["Downwards", "eyes looking down"],
+  distance: ["Into the distance", "gazing into the distance"],
+});
+export const HEAD = options({
+  straight: ["Straight", "head held straight"],
+  tilted: ["Tilted", "head slightly tilted"],
+  left: ["Turned left", "head turned slightly to the left"],
+  right: ["Turned right", "head turned slightly to the right"],
+  raised: ["Chin raised", "chin slightly raised"],
+  lowered: ["Chin lowered", "chin slightly lowered"],
+  shoulder: ["Over her shoulder", "looking back over her shoulder"],
 });
 export const POSE = options({
   standing: ["Standing", "standing"],
@@ -173,14 +202,16 @@ export interface Look {
   background: string;
   expression: string;
   pose: string;
+  gaze: string;
+  head: string;
   camera: string;
   angle: string;
   lighting: string;
 }
-export const AUTO_LOOK: Look = { style: "auto", clothing: "auto", location: "auto", background: "auto", expression: "auto", pose: "auto", camera: "auto", angle: "auto", lighting: "auto" };
-export const CHOICES = { clothing: CLOTHING, location: LOCATION, background: BACKGROUND, expression: EXPRESSION, pose: POSE, camera: CAMERA, angle: ANGLE, lighting: LIGHTING } as const satisfies Record<string, Record<string, Option>>;
+export const AUTO_LOOK: Look = { style: "auto", clothing: "auto", location: "auto", background: "auto", expression: "auto", gaze: "auto", head: "auto", pose: "auto", camera: "auto", angle: "auto", lighting: "auto" };
+export const CHOICES = { clothing: CLOTHING, location: LOCATION, background: BACKGROUND, expression: EXPRESSION, gaze: GAZE, head: HEAD, pose: POSE, camera: CAMERA, angle: ANGLE, lighting: LIGHTING } as const satisfies Record<string, Record<string, Option>>;
 export type Choice = keyof typeof CHOICES;
-export const CHOICE_LABEL: Record<Choice, string> = { clothing: "Clothing", location: "Location", background: "Background", expression: "Expression", pose: "Pose", camera: "Camera", angle: "Camera angle", lighting: "Lighting" };
+export const CHOICE_LABEL: Record<Choice, string> = { clothing: "Clothing", location: "Location", background: "Background", expression: "Expression", gaze: "Gaze direction", head: "Head position", pose: "Pose", camera: "Camera", angle: "Camera angle", lighting: "Lighting" };
 /** The usual size that is closest to a shape such as "4:5". */
 export function nearestRatio(ratio: string, all: readonly string[]): string | null {
   const shape = (each: string) => { const [width, height] = each.split(":").map(Number); return Math.log(width / height); };
@@ -209,6 +240,9 @@ export const describeLook = (look: Look) =>
 export const DEFAULT_NEGATIVE = "Blurry, low resolution, distorted anatomy, malformed hands, extra fingers, duplicate person, distorted facial features, plastic skin, unnatural proportions, watermark, text, oversaturated colors, unrealistic shadows, poor composition.";
 const IMPROVEMENTS = "subtle catchlights in the eyes, fine natural skin pores, individual strands of hair in focus, balanced exposure, crisp focus on the face";
 
+/** Poses that only say where she looks. */
+const LOOKING = new Set(["at-camera", "away"]);
+
 /** The parts of a prompt under fixed names, so that one choice can be exchanged in a text that was edited by hand. */
 type Parts = [name: string, text: string][];
 
@@ -236,14 +270,18 @@ export function promptParts(words: readonly string[], look: Look, improved: bool
     ["who", subject && profile ? whoIs(profile) : ""],
     ["height", own.height],
     ["build", own.body],
-    ["tone", own.skin],
+    ["tint", own.skin],
     ["eyes", own.eyes],
     ["face", own.face],
     ["brows", own.brows],
     ["lips", own.lips],
-    ["pose", known("pose", look.pose)?.text ?? scene?.pose ?? ""],
+    // Where she looks is said once: a gaze of its own counts more than the pose.
+    ["pose", (known("gaze", look.gaze) && LOOKING.has(look.pose) ? "" : known("pose", look.pose)?.text) ?? scene?.pose ?? ""],
     ["expression", known("expression", look.expression)?.text ?? scene?.expression ?? EXPRESSION.natural.text],
+    ["gaze", known("gaze", look.gaze)?.text ?? ""],
+    ["head", known("head", look.head)?.text ?? ""],
     ["hair", own.hair || (scene?.hair ?? "")],
+    ...DETAIL_NAMES.map((each): Parts[number] => [each, own[each]]),
     ["makeup", own.makeup],
     ["skin", "realistic skin texture, beautifully detailed eyes"],
     ["clothing", pick("clothing") ?? "elegant casual clothing"],
@@ -284,32 +322,51 @@ export function inventedParts(look: Look, improved: boolean, scene: Scene | null
   const own = characterParts(profile, { expression: look.expression, close: CLOSE.has(camera), weighted });
   const who = whoIs(profile);
   // "Portrait" alone brings the camera to her face, whatever comes before it. Arms and hands keep it away.
-  const strong = (text: string) => (weighted ? text.replace(who, () => stress(who, WHO)) : text).replace("half-body portrait of", "half-body photograph, head to hips, of");
+  const strong = (text: string) => (weighted ? text.replace(who, () => stress(who, WHO)) : text).replace("half-body portrait of", "half-body photograph, head to hips, of").replace("full-body photograph, head to toe, of", (shot) => (weighted ? "(full-body photograph, head to toe, wide shot:1.35) of" : shot));
+  // All of her only fits if nothing else asks for her face: no weight on her eyes, no headshot, and something to stand on.
+  const whole = camera === "full-body";
   const stands = far && !/\b(?:sit|walk|stand|lean|lying|run|danc|fashion pose)/i.test(all.pose) ? "standing with relaxed arms, hands visible" : "";
   const parts: Record<string, string> = {
-    ...all, subject: strong(all.subject), who: strong(all.who), height: own.height, build: own.body, tone: own.skin, eyes: own.eyes, hair: own.hair, makeup: own.makeup, manner: own.manner,
+    ...all, subject: strong(all.subject), who: strong(all.who), expression: moodWords(all.expression, look.expression, weighted), height: own.height, build: own.body, tint: own.skin, eyes: own.eyes, hair: own.hair, makeup: own.makeup, manner: own.manner,
     age: far ? "" : own.age, face: far ? "" : own.face, brows: far ? "" : own.brows, lips: far ? "" : own.lips,
-    pose: [stands, all.pose || "looking at the camera"].filter(Boolean).join(", "),
+    ...(far && Object.fromEntries([...FACE_DETAILS, ...SKIN_DETAILS].map((each) => [each, ""]))),
+    pose: [stands, all.pose || (all.gaze ? "" : "looking at the camera")].filter(Boolean).join(", "),
     clothing: all.clothing && !/^(?:wearing|in|with) /.test(all.clothing) ? `wearing ${all.clothing}` : all.clothing,
     accessories: own.accessories && `with ${own.accessories}`,
     skin: "realistic skin texture", body: "", shadows: "",
+    ...(whole && { eyes: own.eyes.replace(/^\((.*):[\d.]+\)$/, "$1"), composition: ["legs and shoes on the floor visible", all.composition].filter(Boolean).join(", "), finish: all.finish.replace("professional headshot", "professional photograph") }),
   };
   const order = far
-    ? ["subject", "who", "height", "build", "clothing", "pose", "expression", "hair", "eyes", "tone", "accessories", "location", "background", "lighting"]
-    : ["subject", "who", "height", "age", "eyes", "hair", "tone", "build", "face", "brows", "lips", "expression", "pose", "makeup", "clothing", "accessories", "location", "background", "lighting"];
+    ? ["subject", "who", "height", "build", ...BODY_DETAILS, "clothing", ...(whole ? ["composition"] : []), "pose", "expression", "gaze", "head", "hair", ...HAIR_DETAILS, "eyes", "tint", "accessories", "location", "background", "lighting"]
+    : ["subject", "who", "height", "age", "eyes", "hair", ...HAIR_DETAILS, "tint", ...SKIN_DETAILS, "build", "face", "brows", "lips", ...FACE_DETAILS, "expression", "gaze", "head", "pose", ...BODY_DETAILS, "makeup", "clothing", "accessories", "location", "background", "lighting"];
   const said = new Set<string>();
   const once = (text: string) => text.split(", ").filter((each) => !said.has(each.toLowerCase()) && said.add(each.toLowerCase())).join(", ");
-  return ["words", ...order, ...["age", "face", "brows", "lips", "makeup", "camera", "angle", "skin", "color", "composition", "finish", "manner", "work", "improved", "extra", "body", "shadows"].filter((name) => !order.includes(name))].map((name) => [name, once(parts[name] ?? "")]);
+  return ["words", ...order, ...["age", "face", "brows", "lips", ...FACE_DETAILS, ...SKIN_DETAILS, "makeup", "camera", "angle", "skin", "color", "composition", "finish", "manner", "work", "improved", "extra", "body", "shadows"].filter((name) => !order.includes(name))].map((name) => [name, once(parts[name] ?? "")]);
 }
 
 export const joinParts = (parts: Parts) => `${parts.flatMap(([, text]) => text || []).join(", ")}.`;
+
+/** Parts that are short, or the user's own. They only count where they stand between commas, never inside something else. */
+const APART = new Set<string>([...DETAIL_NAMES, "gaze", "head", "extra"]);
+/** Where a part stands in a text: between commas if it does, otherwise as whole words. -1 where it isn't. */
+function placeOfPart(text: string, part: string, apart: boolean): number {
+  let words = -1;
+  for (let at = text.lastIndexOf(part); part && at >= 0; at = at === 0 ? -1 : text.lastIndexOf(part, at - 1)) {
+    const [before, after] = [text.slice(0, at).trimEnd(), text.slice(at + part.length).trimStart()];
+    if ((before === "" || before.endsWith(",")) && (after === "" || after === "." || after.startsWith(","))) return at;
+    if (!/[\p{L}\p{N}]$/u.test(text.slice(0, at)) && !/^[\p{L}\p{N}]/u.test(text.slice(at + part.length))) words = at;
+  }
+  return apart ? -1 : words;
+}
 
 /** Takes what changed between two choices into a text that the user wrote. Everything else in it stays. `earlier` is how the same parts were put before this version. */
 export function revise(text: string, before: Parts, after: Parts, earlier: Parts = []): string {
   let next = text;
   const [all, old] = [new Map(after), new Map(earlier)];
   for (const [at, [name, now]] of before.entries()) {
-    const was = now && !next.includes(now) && old.get(name) && next.includes(old.get(name)!) ? old.get(name)! : now;
+    const apart = APART.has(name);
+    const has = (part: string) => placeOfPart(next, part, apart) >= 0;
+    const was = now && !has(now) && old.get(name) && has(old.get(name)!) ? old.get(name)! : now;
     let is = all.get(name) ?? "";
     if (was === is) continue;
     // "in a red coat" is part of a sentence, which goes on with "wearing …".
@@ -318,8 +375,11 @@ export function revise(text: string, before: Parts, after: Parts, earlier: Parts
       next = next.replace(`wearing ${was}`, () => is);
       continue;
     }
-    if (was && next.includes(was)) next = is ? next.replace(was, () => is) : next.replace(`${was}, `, "").replace(`, ${was}`, "").replace(was, "");
-    else if (is && !next.includes(is)) next = at === 0 ? `${is}, ${next}` : `${next.trimEnd().replace(/[.,]$/, "")}, ${is}.`;
+    const at0 = placeOfPart(next, was, apart);
+    if (at0 >= 0) {
+      const [front, back] = [next.slice(0, at0), next.slice(at0 + was.length)];
+      next = is ? front + is + back : back.startsWith(", ") ? front + back.slice(2) : front.endsWith(", ") ? front.slice(0, -2) + back : front + back;
+    } else if (is && !has(is)) next = at === 0 ? `${is}, ${next}` : `${next.trimEnd().replace(/[.,]$/, "")}, ${is}.`;
   }
   return next.trim();
 }
@@ -398,6 +458,8 @@ export interface WomanPrefs {
   /** The user's own text, instead of the automatic one. */
   prompt: string | null;
   negative: string | null;
+  /** The user's own additions, which are said after everything else. */
+  custom: string;
   /** LoRAs that add something to the picture and show nobody. Null means automatic. */
   extras: { sha256: string; strength: number }[] | null;
   /** Null means automatic, for all of these. */
@@ -415,7 +477,7 @@ export interface WomanPrefs {
 }
 export const QUALITIES = { draft: { label: "Draft", steps: 20 }, high: { label: "High", steps: 30 }, best: { label: "Best", steps: 40 } } as const;
 export type Quality = keyof typeof QUALITIES;
-export const NEW_PREFS: WomanPrefs = { look: AUTO_LOOK, improved: false, scene: null, reference: null, prompt: null, negative: null, extras: null, lora: null, model: null, strength: null, ratio: null, quality: "high", steps: null, guidance: null, sampler: null, seed: null, keep: true };
+export const NEW_PREFS: WomanPrefs = { look: AUTO_LOOK, improved: false, scene: null, reference: null, prompt: null, negative: null, custom: "", extras: null, lora: null, model: null, strength: null, ratio: null, quality: "high", steps: null, guidance: null, sampler: null, seed: null, keep: true };
 
 /** A LoRA that shows nobody, from the reviewed list, with what is recommended for it. */
 export interface Extra {
@@ -557,7 +619,7 @@ const weighs = (family: Family) => family !== "flux";
 
 /** Which additions help by themselves, by the choice that they are for. Each one was tried with RealVisXL. */
 export const HELPS: { name: RegExp; strength: number; when: (look: Look, profile: Profile) => boolean }[] = [
-  { name: /^friendly smile$/i, strength: 1.5, when: ({ expression }) => expression === "natural-smile" || expression === "smiling" },
+  { name: /^friendly smile$/i, strength: 1.5, when: ({ expression }) => ["natural-smile", "gentle-smile", "smiling", "friendly"].includes(expression) },
   { name: /^curly hair$/i, strength: 1.5, when: (_, profile) => resolved(profile).hairstyle === "curly" },
 ];
 const extrasFor = (prefs: Pick<WomanPrefs, "look" | "extras">, profile: Profile | null | undefined, invented: boolean, all: readonly Extra[]): (Extra & { automatic: boolean })[] =>
@@ -567,6 +629,16 @@ const extrasFor = (prefs: Pick<WomanPrefs, "look" | "extras">, profile: Profile 
       ? HELPS.filter(({ when }) => when(prefs.look, profile)).flatMap(({ name, strength }) => all.filter((each) => name.test(each.name)).slice(0, 1).map((each) => ({ ...each, strength, automatic: true })))
       : [];
 const applied = ({ sha256, name }: Pick<Extra, "sha256" | "name">, strength: number): AppliedLora => ({ sha256, name, strength, modelId: null, versionId: null, versionName: null });
+
+const said = ({ custom }: Pick<WomanPrefs, "custom">) => [custom.trim().replace(/[\s,.]+$/, "")].filter(Boolean);
+
+/** What goes first when a text would be longer than the server takes. Who she is and what the user wrote stay. */
+const DISPENSABLE = ["improved", "finish", "composition", "shadows", "work", "manner", "skinDetails", "complexion"];
+function fitting(parts: Parts): string {
+  let left = parts;
+  for (const name of DISPENSABLE) { if (joinParts(left).length <= MAX_PROMPT_LENGTH) break; left = left.filter(([each]) => each !== name); }
+  return joinParts(left);
+}
 
 /** Fills in everything that wasn't chosen. Null when a model is missing, or a LoRA for someone who needs one. */
 export function configure(woman: Person, prefs: WomanPrefs, all: readonly LocalModel[], extras: readonly Extra[] = []): Setup | null {
@@ -583,12 +655,12 @@ export function configure(woman: Person, prefs: WomanPrefs, all: readonly LocalM
   const ratio = wanted in sizes ? wanted : nearestRatio(wanted, Object.keys(sizes)) ?? Object.keys(sizes)[0];
   const usable = extras.filter(({ family }) => family === model.family);
   const more = extrasFor(prefs, woman.profile, invented && !lora, usable);
-  const added = more.flatMap(({ words }) => words);
+  const added = [...more.flatMap(({ words }) => words), ...said(prefs)];
   const nobody = invented && !lora && woman.profile ? woman.profile : null;
   const weighted = weighs(model.family);
   const parts = nobody ? inventedParts(prefs.look, prefs.improved, prefs.scene, nobody, added, weighted) : promptParts(lora?.words ?? [], prefs.look, prefs.improved, prefs.scene, woman.profile, added);
   const strength = prefs.strength ?? lora?.strength ?? DEFAULT_STRENGTH;
-  const automatic = joinParts(parts);
+  const automatic = fitting(parts);
   const loras = [...(lora ? [applied(lora, strength)] : []), ...more.map((each) => applied(each, each.strength))];
   return {
     lora, model, models, strength, ratio, size: sizes[ratio], automatic, parts, extras: more, usable, negative: preset.negative,
@@ -603,7 +675,7 @@ export function configure(woman: Person, prefs: WomanPrefs, all: readonly LocalM
       ...(loras.length > 0 && { loras }),
       ...(nobody && standard && model.family === "sdxl" && {
         face: {
-          prompt: faceWords(nobody, { expression: prefs.look.expression, mood: moodOf(prefs.look, prefs.scene), light: parts.find(([name]) => name === "lighting")?.[1] ?? "", weighted }),
+          prompt: faceWords(nobody, { expression: prefs.look.expression, mood: moodWords(moodOf(prefs.look, prefs.scene), prefs.look.expression, weighted), light: parts.find(([name]) => name === "lighting")?.[1] ?? "", weighted }),
           negative: `${[characterNegative(nobody, { expression: prefs.look.expression, close: true }), INVENTED_NEGATIVE, ADULT].filter(Boolean).join(", ")}.`,
           who: faceOf(nobody),
           seed: prefs.keep ? Math.floor(chance(woman.id ?? "") * 2 ** 32) : null,
@@ -627,12 +699,12 @@ export interface About {
 }
 
 /** One choice changed, or something about her. A text of the user's own gets the change too, and everything else in it stays. */
-export function change(prefs: WomanPrefs, words: readonly string[], next: Partial<Pick<WomanPrefs, "look" | "improved" | "scene" | "extras">>, about: About = {}): WomanPrefs {
+export function change(prefs: WomanPrefs, words: readonly string[], next: Partial<Pick<WomanPrefs, "look" | "improved" | "scene" | "extras" | "custom">>, about: About = {}): WomanPrefs {
   const changed = { ...prefs, ...next };
   if (!prefs.prompt) return changed;
-  const { profile = null, next: after = profile, extras = [], invented = false, family = "sdxl" } = about;
+  const { profile = null, next: after = profile, extras = [], invented = false, family = /:\d\.\d+\)/.test(prefs.prompt) ? "sdxl" : "flux" } = about; // a text without weights gets none
   const say = (each: WomanPrefs, who: Profile | null) => {
-    const added = extrasFor(each, who, invented, extras).flatMap((extra) => extra.words);
+    const added = [...extrasFor(each, who, invented, extras).flatMap((extra) => extra.words), ...said(each)];
     return invented && who && words.length === 0 ? inventedParts(each.look, each.improved, each.scene, who, added, weighs(family)) : promptParts(words, each.look, each.improved, each.scene, who, added);
   };
   const [was, is] = [whoIs(profile), whoIs(after)];
@@ -655,7 +727,7 @@ export function introduce(prefs: WomanPrefs, words: readonly string[], profile: 
 }
 
 /** What was set for herself, such as in "Edit profile". It stays when a look comes or goes. Steps and the like are only hers if no look brought them. */
-export const ownOf = ({ lora, model, strength, quality, extras, reference, steps, guidance, sampler, keep }: WomanPrefs): Partial<WomanPrefs> => ({ keep, extras, lora, model, strength, quality, ...(!reference && { steps, guidance, sampler }) });
+export const ownOf = ({ lora, model, strength, quality, extras, custom, reference, steps, guidance, sampler, keep }: WomanPrefs): Partial<WomanPrefs> => ({ keep, extras, custom, lora, model, strength, quality, ...(!reference && { steps, guidance, sampler }) });
 
 /** A text without trigger words and commands for the engine, where they stand between commas. Words inside a sentence stay. */
 export function withoutWords(text: string, words: readonly string[]): string {
@@ -685,6 +757,7 @@ export function readPrefs(value: unknown): WomanPrefs {
     reference: readReference(raw.reference),
     prompt: text(raw.prompt, 2000),
     negative: typeof raw.negative === "string" ? raw.negative.slice(0, 2000) : null, // empty means: avoid nothing
+    custom: text(raw.custom, 500) ?? "",
     extras: Array.isArray(raw.extras) ? (raw.extras as { sha256?: unknown; strength?: unknown }[]).flatMap((each) => (typeof each?.sha256 === "string" && /^[0-9a-f]{64}$/.test(each.sha256) && number(each.strength, 0.05, 2) !== null ? [{ sha256: each.sha256, strength: each.strength as number }] : [])).slice(0, 4) : null,
     lora: text(raw.lora, 64),
     model: text(raw.model, 200),

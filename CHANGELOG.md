@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Create a Woman.** “+ Add Another Woman” makes a fictional adult woman without a LoRA. Her nationality is enough: it suggests her names, a real place and her native language, and every other field is filled in as well. How she looks is chosen by chance, and never by where she is from. All of it can be changed, locked and made up again, one part at a time or everything.
+- New in her profile: native language, first and last name, body proportions, posture, eye shape, nose, cheekbones, jawline, freckles, dimples, beauty marks, hair texture, volume, highlights, parting, skin tone, undertone, skin texture, complexion and natural skin details. There are 16 expressions, a gaze direction and a head position. What doesn’t go together is avoided, or said.
+- The prompt is shown while it is written from the choices. It can be edited, improved, copied and restored, with a negative prompt and instructions of your own. Later choices are still worked into your own text.
+- Portrait, full body, four variations, a comparison side by side, and the picture that becomes her profile picture. New pictures keep that face. A seed repeats suggestions.
+- **Regenerate Woman** makes another photograph of the same woman from one that is there, and compares both. Earlier profile pictures can come back.
+- **Saved Characters** lists, filters and copies created women. **Create a LoRA of Her** puts her pictures into a new dataset in the Training Studio.
+- The library is now version 13. It is updated when it is opened, and nothing in it is changed. An older version can’t open it afterwards.
 - Fooocus is included in `Fooocus/`, with its history and its own license (GPL-3.0). `./fooocus.sh` installs, starts, stops and checks it, and **Fooocus** in the sidebar does so from the studio. It has its own Python and PyTorch, finds a free port, and links models and LoRAs that are already on the computer instead of copying them. See [FOOOCUS.md](FOOOCUS.md).
 - Fooocus and the studio take turns on the graphics card. Whoever comes second waits, says why, and starts by itself. Fooocus also waits while other programs leave it too little graphics memory, and gives its own back when it has nothing to do. Loading models at its start takes a turn too.
 - Wan2GP as a server on this computer takes turns like one in a folder, also from Docker. Describing pictures for a training does too. The app now suggests port 7867 for it, because Fooocus uses 7866.

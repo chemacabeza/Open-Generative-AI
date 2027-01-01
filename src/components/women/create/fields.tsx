@@ -4,11 +4,11 @@ import { FIELD } from "../../library/shared";
 export const countryOptions = (text: string, hint: (code: string) => string) => searchCountries(text).map(({ code, name }) => ({ key: code, label: name, hint: hint(code), flag: flagOf(code) }));
 export const regions = (home: Country | undefined, text: string) => [...new Set((home?.cities ?? []).map(({ region }) => region).filter((region) => region && plain(region).includes(plain(text.trim()))))].map((region) => ({ key: region, label: region }));
 
-/** Cities of her country first. While typing, every city that begins like that. */
-export function cities(code: string | undefined, text: string) {
+/** Cities of her region first, then of her country. While typing, every city that begins like that. */
+export function cities(code: string | undefined, text: string, region = "") {
   const wanted = plain(text.trim());
   const all = wanted ? COUNTRIES : COUNTRIES.filter((each) => each.code === code);
-  return all.flatMap((each) => each.cities.filter(({ city }) => plain(city).startsWith(wanted)).map(({ city, region }) => ({ key: `${each.code}|${city}|${region}`, label: city, hint: [region, each.name].filter((part) => part && part !== city).join(", "), flag: flagOf(each.code), here: each.code === code }))).sort((a, b) => Number(b.here) - Number(a.here)).slice(0, 40);
+  return all.flatMap((each) => each.cities.filter(({ city }) => plain(city).startsWith(wanted)).map(({ city, region: its }) => ({ key: `${each.code}|${city}|${its}`, label: city, hint: [its, each.name].filter((part) => part && part !== city).join(", "), flag: flagOf(each.code), here: each.code === code ? (region && region === its ? 2 : 1) : 0 }))).sort((a, b) => b.here - a.here).slice(0, 40);
 }
 
 export function Slider({ label, unit, lock, range, typed, value, start, said, onChange }: { label: string; unit: string; lock: React.ReactNode; range: readonly [number, number]; typed: readonly [number, number]; value: number | null; start: number; said: string; onChange: (value: number | null) => void }) {

@@ -158,6 +158,7 @@ const NAMES = new Map(TABLE.trim().split("\n").flatMap((line): [string, Names][]
 }));
 /** For a nationality in the user's own words. */
 const ANYWHERE: Names = { first: split("Mara Nina Elena Maya Clara Vera Alma Lina Iris Dara Noa Selma"), family: split("Marin Lane Vale Santos Keller Novak Silva Moreau Lind Costa Adler Rey") };
+export const familyFirst = (code: string | null | undefined) => FAMILY_FIRST.has(code ?? "");
 export const namesFor = (code: string | null | undefined): Names => (code && NAMES.get(code)) || ANYWHERE;
 
 /** A full name, and another one than those that are taken for as long as there is one. */

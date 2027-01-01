@@ -8,7 +8,7 @@
 | Azulejo Studio in Docker | Leave it as it is. Models and LoRAs are used where they are. `./run.sh adopt` copies albums, people, favorites and combinations. |
 | Azulejo Studio for the desktop | The Open Generative AI app keeps its own library. **Bring in images from the web version** in the README describes how to import one. |
 
-The database is now version 11. Every step is made at the first start, in one transaction, and only adds. The steps up to 8 are described below. Versions 9 to 11 add tables for people, saved combinations and picture quality.
+The database is now version 13. Every step is made at the first start, in one transaction, and only adds. The steps up to 8 are described below. Versions 9 to 11 add tables for people, saved combinations and picture quality.
 
 ## Database versions up to 8
 

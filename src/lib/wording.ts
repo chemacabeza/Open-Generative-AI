@@ -1,4 +1,5 @@
-import { profileParts, resolved, TRAIT_NAMES, whoIs, type Profile, type Trait } from "./profile";
+import { BODY_DETAILS, DETAIL_NAMES, FACE_DETAILS, HAIR_DETAILS, SKIN_DETAILS } from "./details";
+import { CROPPED, profileParts, resolved, TIED, TRAIT_NAMES, whoIs, type Profile, type Trait } from "./profile";
 
 /**
  * The words that make a model paint an invented character as her profile describes her.
@@ -42,18 +43,20 @@ const SHORT = new Set(["pixie", "short", "bob"]);
 const STYLE: Record<string, string> = { straight: "curly hair", wavy: "", curly: "straight hair", coily: "straight hair", ponytail: "loose hair", bun: "loose hair", braid: "", slicked: "" };
 const BODY: Record<string, [weight: number, avoid: string]> = { slim: [1.1, "overweight"], athletic: [1.1, ""], average: [1.1, ""], curvy: [1.2, "skinny"], "plus-size": [1.3, "slim, skinny"], muscular: [1.25, "skinny"] };
 const SKIN: Record<string, [weight: number, avoid: string]> = { porcelain: [1.1, "tanned skin"], fair: [1.15, "tanned skin"], light: [1.15, "tanned skin"], beige: [1.05, ""], olive: [1, "dark skin, deep tan"], tan: [1.1, "pale skin"], brown: [1.1, "pale skin"], "dark-brown": [1.15, "light skin"], deep: [1.2, "light skin"] };
-const TIED = new Set(["ponytail", "bun", "braid", "half-up"]);
+/** Moods that a model paints as an ordinary face when they are only named. */
+const MOODS: Record<string, number> = { laughing: 1.2, sad: 1.3, thoughtful: 1.3, shy: 1.3, surprised: 1.25, mysterious: 1.25 };
+export const moodWords = (text: string, expression: string, weighted: boolean) => (weighted ? stress(text, MOODS[expression] ?? 1) : text);
 const CHEERFUL = new Set(["cheerful", "playful", "warm"]);
 const GRAVE = new Set(["serious", "mysterious", "shy"]);
-const SMILES = new Set(["natural-smile", "smiling", "happy"]);
+const SMILES = new Set(["natural-smile", "gentle-smile", "smiling", "happy", "laughing", "friendly"]);
+const SOLEMN = new Set(["serious", "sad"]);
 
 /** What contradicts something else, or can't be seen, isn't said. The profile itself stays as it is. */
 export function consistent(profile: Profile, { expression }: { expression: string }): Profile {
   const found = resolved(profile);
   const traits = { ...profile.traits };
-  // Hair that ends at the ears can't be tied.
-  if (TIED.has(found.hairstyle ?? "") && (found.length === "pixie" || found.length === "short")) traits.hairstyle = "straight";
-  const fights = SMILES.has(expression) ? GRAVE : expression === "serious" ? CHEERFUL : null;
+  if (TIED.includes(found.hairstyle ?? "") && CROPPED.includes(found.length ?? "")) traits.hairstyle = "straight";
+  const fights = SMILES.has(expression) ? GRAVE : SOLEMN.has(expression) ? CHEERFUL : null;
   return { ...profile, traits, personality: profile.personality.filter((each) => !fights?.has(each)) };
 }
 
@@ -99,11 +102,15 @@ export function characterNegative(profile: Profile, { expression, close }: { exp
 export const faceOf = (profile: Profile | null) => {
   if (!profile) return "";
   const found = resolved(profile);
-  return JSON.stringify([profile.age, profile.context ? profile.nationalities : [], ...TRAIT_NAMES.filter((trait) => !["body", "makeup"].includes(trait)).map((trait) => found[trait])]);
+  const own: Record<string, string> = profileParts(profile);
+  const fine = DETAIL_NAMES.filter((each) => !BODY_DETAILS.includes(each)).flatMap((each) => own[each] || []);
+  // Whoever has no finer points is known by the same text as before there were any.
+  return JSON.stringify([profile.age, profile.context ? profile.nationalities : [], ...TRAIT_NAMES.filter((trait) => !["body", "makeup"].includes(trait)).map((trait) => found[trait]), ...(fine.length > 0 ? [fine] : [])]);
 };
 
 /** Her face alone, for the pass that paints it once more at full detail. In a picture of all of her, a face has too few points for the right eyes. */
 export function faceWords(profile: Profile, { expression, mood, light, weighted }: { expression: string; mood: string; light: string; weighted: boolean }): string {
   const own = characterParts(profile, { expression, close: true, weighted });
-  return `${[`A photorealistic close-up portrait of ${weighted ? stress(whoIs(profile), WHO) : whoIs(profile)}`, own.age, own.eyes, own.hair, own.skin, own.face, own.brows, own.lips, mood, own.makeup, own.accessories && `wearing ${own.accessories}`, light, "realistic skin texture, natural colors, sharp focus on the eyes"].filter(Boolean).join(", ")}.`;
+  const fine = (which: readonly (keyof typeof own)[]) => which.map((each) => own[each]);
+  return `${[`A photorealistic close-up portrait of ${weighted ? stress(whoIs(profile), WHO) : whoIs(profile)}`, own.age, own.eyes, own.hair, ...fine(HAIR_DETAILS), own.skin, ...fine(SKIN_DETAILS), own.face, own.brows, own.lips, ...fine(FACE_DETAILS), mood, own.makeup, own.accessories && `wearing ${own.accessories}`, light, "realistic skin texture, natural colors, sharp focus on the eyes"].filter(Boolean).join(", ")}.`;
 }

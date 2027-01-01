@@ -1,4 +1,6 @@
 import { flagOf, nationalityOf, placeName } from "./countries";
+import { BODY_DETAILS, detailTexts, FACE_DETAILS, HAIR_DETAILS, NO_DETAILS, pickDetail, readDetails, SKIN_DETAILS, type Detail, type Details, type Rest } from "./details";
+import { familyFirst, namesFor } from "./people";
 
 /** Who a character is, in words that the user chose. Shared by the page and the server. Nothing here is ever read from a photograph. */
 
@@ -42,7 +44,7 @@ export const TRAITS = {
 } as const satisfies Record<string, Record<string, Option>>;
 export type Trait = keyof typeof TRAITS;
 export const TRAIT_NAMES = Object.keys(TRAITS) as Trait[];
-export const TRAIT_LABEL: Record<Trait, string> = { skin: "Skin tone", eyes: "Eye color", hair: "Hair color", length: "Hair length", hairstyle: "Hairstyle", face: "Face shape", brows: "Eyebrows", lips: "Lips", body: "Body type", makeup: "Makeup" };
+export const TRAIT_LABEL: Record<Trait, string> = { skin: "Skin color", eyes: "Eye color", hair: "Hair color", length: "Hair length", hairstyle: "Hairstyle", face: "Face shape", brows: "Eyebrows", lips: "Lips", body: "Body type", makeup: "Makeup" };
 
 export const ACCESSORIES = options({
   hoops: ["Hoop earrings", "gold hoop earrings"], pearls: ["Pearl earrings", "pearl earrings"], necklace: ["Necklace", "delicate gold necklace"], glasses: ["Glasses", "stylish eyeglasses"],
@@ -71,12 +73,18 @@ export interface Profile {
   country: string | null;
   region: string;
   city: string;
+  /** What she grew up speaking. It is written down, and never said to a model. */
+  language: string;
+  /** The part of her name that is her first name. Null where nobody said, and then it is read from the name. */
+  given: string | null;
   age: number | null;
   /** In centimeters. An approximate instruction: no model measures anybody. */
   height: number | null;
   occupation: string;
   personality: Personality[];
   traits: Record<Trait, string>;
+  /** The finer points. Unlike a trait, "auto" here means that nothing is said about it. */
+  details: Details;
   accessories: Accessory[];
   /** Whether nationality and origin are mentioned in the prompt. */
   context: boolean;
@@ -87,7 +95,7 @@ export interface Profile {
   roll: number | null;
 }
 const AUTO_TRAITS = Object.fromEntries(TRAIT_NAMES.map((trait) => [trait, "auto"])) as Record<Trait, string>;
-export const NEW_PROFILE: Profile = { nationalities: [], country: null, region: "", city: "", age: null, height: null, occupation: "", personality: [], traits: AUTO_TRAITS, accessories: [], context: true, roll: null };
+export const NEW_PROFILE: Profile = { nationalities: [], country: null, region: "", city: "", language: "", given: null, age: null, height: null, occupation: "", personality: [], traits: AUTO_TRAITS, details: NO_DETAILS, accessories: [], context: true, roll: null };
 
 export const optionOf = (trait: Trait, key: string): Option | undefined => (Object.hasOwn(TRAITS[trait], key) ? (TRAITS[trait] as Record<string, Option>)[key] : undefined);
 
@@ -104,11 +112,14 @@ export function readProfile(value: unknown): Profile {
     country: words(raw.country) || null,
     region: words(raw.region),
     city: words(raw.city),
+    language: words(raw.language),
+    given: typeof raw.given === "string" ? words(raw.given) : null,
     age: whole(raw.age, AGE),
     height: whole(raw.height, HEIGHT_TYPED),
     occupation: words(raw.occupation),
     personality: several(raw.personality, PERSONALITY, MOST_PERSONALITY),
     traits: Object.fromEntries(TRAIT_NAMES.map((trait) => [trait, typeof traits[trait] === "string" && optionOf(trait, traits[trait]) ? traits[trait] : "auto"])) as Record<Trait, string>,
+    details: readDetails(raw.details),
     accessories: several(raw.accessories, ACCESSORIES, MOST_ACCESSORIES),
     context: raw.context !== false,
     roll: whole(raw.roll, [0, 0xffffffff]),
@@ -161,16 +172,59 @@ export function resolved({ traits, age, roll }: Profile): Record<Trait, string |
 }
 export const newRoll = (random: Random = Math.random) => Math.floor(random() * 2 ** 32);
 
+/** What the finer points have to agree with. */
+export const restOf = (profile: Profile): Rest => {
+  const { hair, length, hairstyle, body } = resolved(profile);
+  return { age: profile.age, height: profile.height, hair, length, hairstyle, body };
+};
+/** Hair that ends at the ears can't be tied. */
+export const TIED: readonly string[] = ["ponytail", "bun", "braid", "half-up"];
+export const CROPPED: readonly string[] = ["pixie", "short"];
+
+// ---------- Her name ----------
+
+/** A full name in its two parts. Whoever wrote one of them down is believed; otherwise the names of her country decide. */
+export function nameParts(name: string, { given, nationalities }: Pick<Profile, "given" | "nationalities">): { first: string; last: string } {
+  const code = nationalities[0];
+  const turned = familyFirst(code);
+  if (given !== null) {
+    if (given === "") return { first: "", last: name };
+    if (name === given) return { first: given, last: "" };
+    // Her nationality may have changed after the name was written.
+    for (const end of [turned, !turned]) if (end ? name.endsWith(` ${given}`) : name.startsWith(`${given} `)) return { first: given, last: end ? name.slice(0, -given.length - 1) : name.slice(given.length + 1) };
+  }
+  const whole = name.trim();
+  const { first, family } = namesFor(code);
+  const known = turned ? first.find((each) => whole.endsWith(` ${each}`)) : first.filter((each) => whole.startsWith(`${each} `)).sort((a, b) => b.length - a.length)[0];
+  if (known) return { first: known, last: turned ? whole.slice(0, -known.length - 1) : whole.slice(known.length + 1) };
+  const last = turned ? family.find((each) => whole.startsWith(`${each} `)) : family.find((each) => whole.endsWith(` ${each}`));
+  if (last) return { first: turned ? whole.slice(last.length + 1) : whole.slice(0, -last.length - 1), last };
+  const at = whole.indexOf(" ");
+  if (at < 0) return { first: whole, last: "" };
+  const [a, b] = [whole.slice(0, at), whole.slice(at + 1)];
+  return turned ? { first: b, last: a } : { first: a, last: b };
+}
+/** The full name in the order that is usual where she is from. */
+export const joinName = (first: string, last: string, { nationalities }: Pick<Profile, "nationalities">) => (familyFirst(nationalities[0]) ? [last, first] : [first, last]).filter(Boolean).join(" ");
+
 /** Writes down what is automatic now, so that every trait can be seen and changed. */
 export function settle(profile: Profile, keep: (trait: Trait) => boolean = () => false): Profile {
   const found = resolved(profile);
   return { ...profile, traits: Object.fromEntries(TRAIT_NAMES.map((trait) => [trait, keep(trait) ? profile.traits[trait] : (found[trait] ?? "auto")])) as Record<Trait, string> };
 }
 
+/** Other finer points, which go with the rest of her. */
+export function randomDetails(profile: Profile, which: readonly Detail[], random: Random = Math.random): Profile {
+  const rest = restOf(profile);
+  return { ...profile, details: { ...profile.details, ...Object.fromEntries(which.map((each) => [each, pickDetail(each, rest, random)])) } };
+}
+
 /** Other looks, except for what is locked. Who she is stays. */
 export function randomAppearance(profile: Profile, locked: ReadonlySet<string>, random: Random = Math.random): Profile {
   const traits = { ...profile.traits };
   for (const trait of TRAIT_NAMES) if (!locked.has(trait)) traits[trait] = pick(trait, random, { age: profile.age, length: traits.length });
+  // A style that stays decides how short her hair can be.
+  for (let tries = 0; tries < 40 && !locked.has("length") && locked.has("hairstyle") && TIED.includes(traits.hairstyle) && CROPPED.includes(traits.length); tries++) traits.length = pick("length", random, { age: profile.age, length: "" });
   const extras = (Object.keys(ACCESSORIES) as Accessory[]).filter((each) => each !== "sunglasses"); // they hide her eyes, so only the user puts them on
   return { ...profile, traits, roll: newRoll(random), accessories: locked.has("accessories") ? profile.accessories : random() < 0.5 ? [] : [extras[Math.floor(random() * extras.length)]] };
 }
@@ -201,14 +255,18 @@ function hairText({ hair, length, hairstyle }: Record<Trait, string | null>): st
   return hair || length || hairstyle ? [say("length", length), after ? "" : style, say("hair", hair), "hair", after ? style : ""].filter(Boolean).join(" ") : "";
 }
 
+const NOBODY: Rest = { age: null, height: null, hair: null, length: null, hairstyle: null, body: null };
 /** What the profile adds to a prompt, under fixed names. */
 export function profileParts(profile: Profile | null) {
   const found = profile && resolved(profile);
   const say = (trait: Trait) => (found?.[trait] && optionOf(trait, found[trait])?.text) || "";
+  const fine = detailTexts(profile?.details ?? NO_DETAILS, profile ? restOf(profile) : NOBODY);
+  const some = (which: readonly Detail[]) => Object.fromEntries(which.map((each) => [each, fine[each]])) as Record<Detail, string>;
   return {
     height: profile?.height ? `${stature(profile.height)}, about ${profile.height} cm tall` : "",
     body: say("body"), skin: say("skin"), eyes: say("eyes"), face: say("face"), brows: say("brows"), lips: say("lips"),
     hair: found ? hairText(found) : "",
+    ...some([...SKIN_DETAILS, ...FACE_DETAILS, ...HAIR_DETAILS, ...BODY_DETAILS]),
     makeup: say("makeup"),
     accessories: profile ? joined(profile.accessories.map((each) => ACCESSORIES[each].text)) : "",
     manner: profile?.personality.length ? `${joined(profile.personality.map((each) => PERSONALITY[each].text))} demeanor` : "",

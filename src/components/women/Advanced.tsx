@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { FAMILY_LABEL, LOCAL_LIMITS, MAX_PROMPT_LENGTH, PRESETS, sizesFor, type LocalModel } from "@/lib/models";
 import { QUALITIES, triggersOf, type Quality, type Setup, type WomanLora, type WomanPrefs } from "@/lib/women";
 import { LocalStatus } from "../LocalStatus";
@@ -7,7 +8,7 @@ const FROM = { trained: "trained here", published: "published", added: "added" }
 const field = `${FIELD} mt-1 rounded-xl font-normal`;
 
 /** Everything technical. It is all filled in already, and nothing here has to be opened. */
-export function Advanced({ loras, plain, prefs, setup, device, working, onChange }: { loras: readonly WomanLora[]; /** The prompt is shown elsewhere. */ plain?: boolean; prefs: WomanPrefs; setup: Setup; device: string; working: boolean; onChange: (change: Partial<WomanPrefs>) => void }) {
+export function Advanced({ loras, plain, negative = true, children, prefs, setup, device, working, onChange }: { loras: readonly WomanLora[]; /** The prompt is shown elsewhere. */ plain?: boolean; /** Whether the things to avoid are asked here. */ negative?: boolean; /** More of them, in front. */ children?: ReactNode; prefs: WomanPrefs; setup: Setup; device: string; working: boolean; onChange: (change: Partial<WomanPrefs>) => void }) {
   const { model, lora, settings } = setup;
   const preset = PRESETS[model.variant];
   const number = (label: string, value: number, [min, max]: readonly [number, number], step: number, save: (value: number | null) => void) => (
@@ -41,7 +42,8 @@ export function Advanced({ loras, plain, prefs, setup, device, working, onChange
           </p>
         )}
         {lora && <p className="-mt-2 text-sm text-soft">{triggersOf(lora).length > 0 ? `Trigger words: ${triggersOf(lora).join(", ")}` : "No trigger words are published for this LoRA, so none are used."}{lora.hair ? `. From her photographs: ${lora.hair}` : ""}</p>}
-        {setup.negative && (
+        {children}
+        {negative && setup.negative && (
           <label className="text-sm font-semibold">
             Things to avoid
             <textarea aria-label="Things to avoid" rows={4} maxLength={MAX_PROMPT_LENGTH} className={`${field} block py-2 leading-relaxed`} value={settings.negativePrompt} onChange={({ target }) => onChange({ negative: target.value })} />

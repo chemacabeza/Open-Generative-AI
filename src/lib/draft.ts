@@ -1,7 +1,9 @@
 import { COUNTRIES, countryOf } from "./countries";
+import { against, DETAIL_NAMES, HAIR_DETAILS, usualOf, type Detail } from "./details";
+import { languageFor } from "./languages";
 import { fullName } from "./people";
-import { AGE, HEIGHT, NEW_PROFILE, newRoll, OCCUPATIONS, PERSONALITY, randomAppearance, readProfile, resolved, settle, TRAIT_NAMES, type Personality, type Profile, type Trait } from "./profile";
-import { AUTO_LOOK, change, CHOICES, EXPRESSION, isCreated, NEW_PREFS, portrait, readPrefs, surprise, type Choice, type Extra, type Look, type Woman, type WomanPrefs } from "./women";
+import { AGE, chance, CROPPED, HEIGHT, NEW_PROFILE, newRoll, OCCUPATIONS, PERSONALITY, randomAppearance, randomDetails, readProfile, resolved, restOf, settle, TIED, TRAIT_NAMES, type Personality, type Profile, type Trait } from "./profile";
+import { AUTO_LOOK, change, CHOICES, EXPRESSION, GAZE, HEAD, isCreated, NEW_PREFS, portrait, readPrefs, surprise, type Choice, type Extra, type Look, type Woman, type WomanPrefs } from "./women";
 
 /** A character while she is being made. Her number is hers from the start, so that every picture of her stays with her. */
 export interface Draft {
@@ -13,21 +15,29 @@ export interface Draft {
   locks: string[];
   /** What the user filled in by hand. It stays too, unless its own button is pressed. */
   edited: string[];
+  /** With a number, the same button always suggests the same. Null means new suggestions every time. */
+  seed: number | null;
 }
 type Random = () => number;
 
 export const PLACE: readonly string[] = ["country", "region", "city"];
 export const FORM_LOOKS: readonly string[] = ["hair", "length", "eyes", "skin", "body", "hairstyle", "expression"];
 /** Everything about how she looks, also what the short form doesn't ask. */
-const LOOKS: readonly string[] = [...TRAIT_NAMES, "accessories", "expression"];
+const LOOKS: readonly string[] = [...TRAIT_NAMES, ...DETAIL_NAMES, "accessories", "expression", "gaze", "head"];
+/** What each button of the form is for. */
+export const APPEARANCE: readonly string[] = [...TRAIT_NAMES, ...DETAIL_NAMES, "accessories"];
+export const HAIRDO: readonly string[] = ["length", "hairstyle", ...HAIR_DETAILS];
+export const MOOD: readonly string[] = ["expression", "gaze", "head"];
 /** What a nationality fills in. */
-const REST: readonly string[] = ["name", ...PLACE, "age", "height", ...LOOKS, "photograph"];
+const REST: readonly string[] = ["name", ...PLACE, "language", "age", "height", ...LOOKS, "photograph"];
 
 const START = { age: 30, height: 168 };
-export const newDraft = (uuid: string, roll = newRoll()): Draft => ({ id: `created-${uuid}`, name: "", profile: { ...NEW_PROFILE, ...START, roll }, prefs: NEW_PREFS, locks: [], edited: [] });
+export const newDraft = (uuid: string, roll = newRoll()): Draft => ({ id: `created-${uuid}`, name: "", profile: { ...NEW_PROFILE, ...START, roll }, prefs: NEW_PREFS, locks: [], edited: [], seed: null });
 
 /** The place was one lock once. */
 const marks = (value: unknown): string[] => (Array.isArray(value) ? [...new Set(value.filter((each) => typeof each === "string").flatMap((each: string) => (each === "origin" ? PLACE : [each])))] : []);
+
+export const readSeed = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 0xffffffff ? value : null);
 
 /** From what the browser kept. Null when that isn't a draft. */
 export function readDraft(text: string | null): Draft | null {
@@ -35,14 +45,14 @@ export function readDraft(text: string | null): Draft | null {
     const raw = JSON.parse(text ?? "null") as Partial<Record<keyof Draft, unknown>> | null;
     if (!raw || typeof raw.id !== "string" || !isCreated(raw.id)) return null;
     const profile = readProfile(raw.profile);
-    return { id: raw.id, name: typeof raw.name === "string" ? raw.name.slice(0, 60) : "", profile: { ...profile, roll: profile.roll ?? newRoll() }, prefs: readPrefs(raw.prefs), locks: marks(raw.locks), edited: marks(raw.edited) };
+    return { id: raw.id, name: typeof raw.name === "string" ? raw.name.slice(0, 60) : "", profile: { ...profile, roll: profile.roll ?? newRoll() }, prefs: readPrefs(raw.prefs), locks: marks(raw.locks), edited: marks(raw.edited), seed: readSeed(raw.seed) };
   } catch {
     return null;
   }
 }
 
 /** Somebody who is in the studio already. With a LoRA, "Automatic" means: as it shows her. */
-export const draftOf = ({ id, name, profile }: Pick<Woman, "id" | "name" | "profile">, prefs: WomanPrefs): Draft => ({ id, name, profile: profile ?? NEW_PROFILE, prefs, locks: [], edited: [] });
+export const draftOf = ({ id, name, profile }: Pick<Woman, "id" | "name" | "profile">, prefs: WomanPrefs): Draft => ({ id, name, profile: profile ?? NEW_PROFILE, prefs, locks: [], edited: [], seed: null });
 
 /** One change, taken into the prompt too when the user wrote it. */
 export function edit(draft: Draft, next: { name?: string; profile?: Partial<Profile>; prefs?: Partial<WomanPrefs> }, words: readonly string[] = [], extras: readonly Extra[] = []): Draft {
@@ -50,6 +60,45 @@ export function edit(draft: Draft, next: { name?: string; profile?: Partial<Prof
   const { look, improved, scene, extras: added, ...rest } = next.prefs ?? {};
   const picture = { ...(look && { look }), ...(improved !== undefined && { improved }), ...(scene !== undefined && { scene }), ...(added !== undefined && { extras: added }) };
   return { ...draft, name: next.name ?? draft.name, profile, prefs: { ...change(draft.prefs, words, picture, { profile: draft.profile, next: profile, extras, invented: isCreated(draft.id) }), ...rest } };
+}
+
+/** Chances that are the same for the same number and the same button. */
+function repeating(seed: number, what: string): Random {
+  let at = 0;
+  return () => chance(`${seed}/${what}/${at++}`);
+}
+
+/**
+ * Makes one woman of it again after something changed: what contradicts the change becomes the usual case, and her
+ * language follows her nationality. What is locked or was filled in by hand stays, and the form says what doesn't go together.
+ */
+function agree(before: Draft, draft: Draft, words: readonly string[], extras: readonly Extra[], changed: readonly string[] = []): Draft {
+  const stays = new Set([...draft.locks, ...draft.edited, ...changed]);
+  let { profile } = draft;
+  const { hairstyle, length } = resolved(profile);
+  const was = resolved(before.profile);
+  const clashed = (each: typeof was) => TIED.includes(each.hairstyle ?? "") && CROPPED.includes(each.length ?? "");
+  // Only what this change brought about: whoever was like that before stays as she is.
+  if (clashed({ ...was, hairstyle, length }) && !clashed(was)) {
+    if (!stays.has("hairstyle")) profile = { ...profile, traits: { ...profile.traits, hairstyle: "straight" } };
+    else if (!stays.has("length")) profile = { ...profile, traits: { ...profile.traits, length: "long" } };
+  }
+  const rest = restOf(profile);
+  const earlier = restOf(before.profile);
+  const wrong = DETAIL_NAMES.filter((each) => !stays.has(each) && profile.details[each] !== "auto" && against(each, profile.details[each], rest) && !(before.profile.details[each] === profile.details[each] && against(each, profile.details[each], earlier)));
+  if (wrong.length > 0) profile = { ...profile, details: { ...profile.details, ...Object.fromEntries(wrong.map((each) => [each, usualOf(each)])) } };
+  const from = ({ nationalities, country, region }: Profile) => `${nationalities[0]}/${country}/${region}`;
+  if (profile.language && !stays.has("language") && from(before.profile) !== from(profile)) profile = { ...profile, language: languageFor(profile) };
+  return profile === draft.profile ? draft : edit(draft, { profile }, words, extras);
+}
+/** What doesn't go together, by field, for whoever chose it. The picture leaves it out. */
+export function conflicts(profile: Profile): Record<string, string> {
+  const { hairstyle, length } = resolved(profile);
+  const rest = restOf(profile);
+  return Object.fromEntries([
+    ...(TIED.includes(hairstyle ?? "") && CROPPED.includes(length ?? "") ? [["hairstyle", "Hair this short can’t be tied, so her picture shows it straight."]] : []),
+    ...DETAIL_NAMES.flatMap((each) => { const why = profile.details[each] === "auto" ? null : against(each, profile.details[each], rest); return why ? [[each, `${why} Her picture leaves it out.`]] : []; }),
+  ]);
 }
 
 const one = <T,>(all: readonly T[], random: Random): T => all[Math.floor(random() * all.length)];
@@ -85,11 +134,16 @@ function somewhere({ nationalities, country, region, city }: Profile, stays: Rea
   return place && { country: place.country, region: stays.has("region") ? region : place.region, city: stays.has("city") ? city : place.city };
 }
 
+/** Clothes or a place that the user described instead of choosing. */
+const inOwnWords = ({ prefs: { look, scene } }: Draft, choice: string) => look[choice as Choice] === "auto" && Boolean(scene?.[choice as "clothing"]);
+
 /** New values for these fields, except for what stays. Together they are always one possible person. */
-export function renew(draft: Draft, fields: readonly string[], { random = Math.random, words = [], extras = [], taken = [] }: Around = {}, just = true): Draft {
+export function renew(draft: Draft, fields: readonly string[], { random: by = Math.random, words = [], extras = [], taken = [] }: Around = {}, just = true): Draft {
+  const random = draft.seed === null ? by : repeating(draft.seed, fields.join());
   const stays = kept(draft, fields, just);
   const wants = (field: string) => fields.includes(field) && !stays.has(field);
-  const before = draft.profile;
+  // With a seed, what is there now must not matter to what comes.
+  const before: Profile = draft.seed === null ? draft.profile : { ...draft.profile, ...(wants("age") && { age: null }), ...(wants("height") && { height: null }), ...(wants("city") && { city: "" }) };
   let profile: Profile = { ...before };
   if (wants("nationality")) profile.nationalities = [one(COUNTRIES, random).code];
   if (PLACE.some(wants)) {
@@ -100,26 +154,52 @@ export function renew(draft: Draft, fields: readonly string[], { random = Math.r
   const another = (now: number | null, make: () => number) => { let next = make(); for (let tries = 0; tries < 8 && next === now; tries++) next = make(); return next; };
   if (wants("age")) profile.age = another(before.age, () => AGE[0] + Math.floor(random() ** 1.5 * (AGE[1] - AGE[0] + 1)));
   if (wants("height")) profile.height = another(before.height, () => Math.min(HEIGHT[1], Math.max(HEIGHT[0], Math.round(144 + ((random() + random() + random()) / 3) * 46))));
-  if (LOOKS.some((each) => each !== "expression" && wants(each))) profile = randomAppearance(profile, new Set(LOOKS.filter((each) => !wants(each))), random);
+  if ([...TRAIT_NAMES, "accessories"].some(wants)) profile = randomAppearance(profile, new Set(LOOKS.filter((each) => !wants(each))), random);
+  const fine = DETAIL_NAMES.filter(wants);
+  if (fine.length > 0) profile = randomDetails(profile, fine, random);
+  if (wants("language")) profile.language = languageFor(profile);
   let look = draft.prefs.look;
   if (wants("photograph")) {
     const next = portrait(random);
-    look = { ...look, ...Object.fromEntries(Object.entries(next).filter(([key]) => !stays.has(key))) };
+    look = { ...look, ...Object.fromEntries(Object.entries(next).filter(([key]) => !stays.has(key) && !inOwnWords(draft, key))) };
   }
   if (wants("expression")) look = { ...look, expression: one(Object.keys(EXPRESSION), random) };
-  const name = wants("name") ? fullName(profile.nationalities[0], random, [...taken, draft.name]) : draft.name;
-  return edit(draft, { name, profile, ...(look !== draft.prefs.look && { prefs: { look } }) }, words, extras);
+  // Mostly into the camera, and nobody always holds her head in the same way.
+  if (wants("gaze")) look = { ...look, gaze: random() < 0.7 ? "camera" : one(Object.keys(GAZE), random) };
+  if (wants("head")) look = { ...look, head: random() < 0.6 ? "straight" : one(Object.keys(HEAD), random) };
+  const name = wants("name") ? fullName(profile.nationalities[0], random, draft.seed === null ? [...taken, draft.name] : taken.filter((each) => each !== draft.name)) : draft.name;
+  if (wants("name")) profile.given = null;
+  return agree(draft, edit(draft, { name, profile, ...(look !== draft.prefs.look && { prefs: { look } }) }, words, extras), words, extras);
 }
 
 /** Everything about her from her nationality alone. */
 export const fromNationality = (draft: Draft, around?: Around) => renew(draft, REST, around, false);
+const openDetails = ({ profile }: Draft) => [...(profile.language ? [] : ["language"]), ...DETAIL_NAMES.filter((each) => profile.details[each] === "auto")];
 /** Her name and place again, and whatever is still open. The rest stays. */
 export function fillFrom(draft: Draft, around?: Around): Draft {
   const { profile, prefs } = draft;
-  const open = [...(profile.age === null ? ["age"] : []), ...(profile.height === null ? ["height"] : []), ...TRAIT_NAMES.filter((trait) => profile.traits[trait] === "auto"), ...(prefs.look.expression === "auto" ? ["expression"] : [])];
-  return renew(draft, ["name", ...PLACE, ...open], around, false);
+  const open = [...(profile.age === null ? ["age"] : []), ...(profile.height === null ? ["height"] : []), ...TRAIT_NAMES.filter((trait) => profile.traits[trait] === "auto"), ...openDetails(draft), ...MOOD.filter((each) => prefs.look[each as Choice] === "auto")];
+  return renew(draft, ["name", ...PLACE, "language", ...open], around, false);
 }
 export const everything = (draft: Draft, around?: Around) => renew(draft, ["nationality", ...REST], around, false);
+/** Somebody else altogether, in a photograph of another kind: style, clothes, place and light too. */
+export function surpriseMe(draft: Draft, around: Around = {}): Draft {
+  const random = draft.seed === null ? (around.random ?? Math.random) : repeating(draft.seed, "surprise");
+  const next = everything(draft, around);
+  const stays = kept(draft, [], false);
+  // A style brings clothes, a place and light of its own, which would replace those in the user's own words.
+  const styled = ["clothing", "location", "lighting"].some((each) => inOwnWords(draft, each));
+  const look: Look = surprise(draft.seed === null ? next.prefs.look : AUTO_LOOK, random);
+  for (const choice of ["style", ...Object.keys(CHOICES)] as (keyof Look)[]) if (stays.has(choice) || (choice === "style" && styled) || inOwnWords(draft, choice) || MOOD.includes(choice)) Object.assign(look, { [choice]: next.prefs.look[choice] });
+  const { profile } = next;
+  return edit(next, {
+    profile: {
+      occupation: stays.has("occupation") ? profile.occupation : one(OCCUPATIONS.filter((each) => each !== "Retired"), random),
+      personality: stays.has("personality") ? profile.personality : [one(Object.keys(PERSONALITY) as Personality[], random)],
+    },
+    prefs: { look },
+  }, around.words, around.extras);
+}
 
 /** Where somebody new is from until another nationality is chosen. */
 const HOME = "ES";
@@ -136,7 +216,7 @@ export function ready(draft: Draft, around: Around = {}): Draft {
   const bare = !name.trim() && !country && !region && !city && looks.length === FORM_LOOKS.length && edited.length === 0 && locks.length === 0;
   // An age or a height that isn't the one everybody begins with was chosen.
   if (bare) return renew(known, REST.filter((each) => !(each === "age" && profile.age !== null && profile.age !== START.age) && !(each === "height" && profile.height !== null && profile.height !== START.height)), around, false);
-  const open = [...(name.trim() ? [] : ["name"]), ...(country ? [] : ["country"]), ...(region ? [] : ["region"]), ...(city ? [] : ["city"]), ...(profile.age === null ? ["age"] : []), ...(profile.height === null ? ["height"] : []), ...looks.filter((each) => each === "expression")];
+  const open = [...(name.trim() ? [] : ["name"]), ...(country ? [] : ["country"]), ...(region ? [] : ["region"]), ...(city ? [] : ["city"]), ...(profile.age === null ? ["age"] : []), ...(profile.height === null ? ["height"] : []), ...looks.filter((each) => each === "expression"), ...openDetails(known), ...MOOD.slice(1).filter((each) => prefs.look[each as Choice] === "auto")];
   if (open.length === 0 && TRAIT_NAMES.every((trait) => traits[trait] !== "auto") && known === draft) return draft;
   const free = (all: readonly string[]) => all.filter((each) => !open.includes(each)); // a lock on nothing holds nothing
   const next = renew({ ...edit(known, { profile: settle(known.profile) }, words, extras), locks: free(locks), edited: free(edited) }, open, around, false);
@@ -152,13 +232,16 @@ export const written = (draft: Draft): Draft => {
 };
 
 /** A change by hand. Choosing a place fills in the rest of it, so that it stays one real place. */
-export function fill(draft: Draft, next: { name?: string; profile?: Partial<Profile>; expression?: string }, { random = Math.random, words = [], extras = [] }: Around = {}): Draft {
-  const { profile = {}, expression } = next;
+export function fill(draft: Draft, next: { name?: string; profile?: Partial<Profile>; expression?: string; look?: Partial<Look> }, { random: by = Math.random, words = [], extras = [] }: Around = {}): Draft {
+  const random = draft.seed === null ? by : repeating(draft.seed, "fill");
+  const { profile = {} } = next;
+  const look: Partial<Look> = { ...next.look, ...(next.expression !== undefined && { expression: next.expression }) };
+  const fine = profile.details ? DETAIL_NAMES.filter((each) => profile.details![each] !== draft.profile.details[each]) : [];
   const traits = profile.traits ? TRAIT_NAMES.filter((trait) => profile.traits![trait] !== draft.profile.traits[trait]) : [];
-  const fields = [...(next.name !== undefined ? ["name"] : []), ...["country", "region", "city", "age", "height"].filter((each) => each in profile), ...traits, ...(expression !== undefined ? ["expression"] : [])];
-  let changed = edit(draft, { name: next.name, profile, ...(expression !== undefined && { prefs: { look: { ...draft.prefs.look, expression } } }) }, words, extras);
+  const fields = [...(next.name !== undefined ? ["name"] : []), ...["country", "region", "city", "language", "age", "height", "occupation", "personality", "accessories"].filter((each) => each in profile), ...traits, ...fine, ...Object.keys(look)];
+  let changed = edit(draft, { name: next.name, profile, ...(Object.keys(look).length > 0 && { prefs: { look: { ...draft.prefs.look, ...look } } }) }, words, extras);
   // What was emptied is open again.
-  const open = (field: string) => (field === "name" ? changed.name.trim() === "" : field === "expression" ? expression === "auto" : TRAIT_NAMES.includes(field as Trait) ? changed.profile.traits[field as Trait] === "auto" : !changed.profile[field as "city"]);
+  const open = (field: string) => (field === "name" ? changed.name.trim() === "" : field in look ? look[field as keyof Look] === "auto" : fine.includes(field as Detail) ? changed.profile.details[field as Detail] === "auto" : field === "personality" || field === "accessories" ? false : TRAIT_NAMES.includes(field as Trait) ? changed.profile.traits[field as Trait] === "auto" : !changed.profile[field as "city"]);
   const free = (all: readonly string[], fields: readonly string[]) => all.filter((each) => !fields.includes(each));
   changed = { ...changed, edited: [...free(draft.edited, fields), ...fields.filter((each) => !open(each))] };
   // A country or a region that doesn't have the rest of the place gets another rest.
@@ -171,14 +254,15 @@ export function fill(draft: Draft, next: { name?: string; profile?: Partial<Prof
     changed = { ...changed, locks: free(changed.locks, below), edited: free(changed.edited, below) };
     if (place) changed = edit(changed, { profile: place }, words, extras);
   }
+  changed = agree(draft, changed, words, extras, fields);
   // "Automatic" is a wish for some value, so it gets one at once.
-  const automatic = [...traits, ...(expression !== undefined ? ["expression"] : [])].filter(open);
+  const automatic = [...traits, ...fine, ...MOOD.filter((each) => each in look)].filter(open);
   return automatic.length > 0 ? { ...renew({ ...changed, locks: free(changed.locks, automatic) }, automatic, { random, words, extras }, false), locks: changed.locks } : changed;
 }
 
 /** Remembers what was changed by hand in the other form, so that this one leaves it alone. */
 export function mark(before: Draft, after: Draft): Draft {
-  const all = ({ name, profile, prefs }: Draft): Record<string, unknown> => ({ ...prefs.look, ...profile.traits, name, nationality: profile.nationalities.join(), country: profile.country, region: profile.region, city: profile.city, age: profile.age, height: profile.height, accessories: profile.accessories.join() });
+  const all = ({ name, profile, prefs }: Draft): Record<string, unknown> => ({ ...prefs.look, ...profile.traits, ...profile.details, name, nationality: profile.nationalities.join(), country: profile.country, region: profile.region, city: profile.city, age: profile.age, height: profile.height, accessories: profile.accessories.join() });
   const [old, now] = [all(before), all(after)];
   const changed = Object.keys(now).filter((key) => old[key] !== now[key]);
   return { ...after, edited: [...after.edited.filter((each) => !changed.includes(each)), ...changed.filter((each) => now[each] !== "auto" && now[each] !== "" && now[each] !== null && each !== "nationality")] };
