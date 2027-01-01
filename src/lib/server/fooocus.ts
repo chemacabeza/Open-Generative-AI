@@ -14,6 +14,8 @@ interface Options {
   socket: string | null;
   /** The manager itself, where the studio runs on the computer directly. */
   tool: string;
+  /** Why it can't be started from here at all, or null. */
+  off?: string | null;
   /** What needs the graphics card now, or null. */
   busy: () => string | null;
   /** Called before it uses that card. */
@@ -39,6 +41,7 @@ export class Fooocus {
   async act(action: unknown): Promise<FooocusView> {
     if (!FOOOCUS_ACTIONS.includes(action as FooocusAction)) throw new FooocusError("Fooocus can be started, stopped and restarted, and its models can be looked for.");
     const starts = action === "start" || action === "restart";
+    if (starts && this.options.off) throw new FooocusError(this.options.off, 409);
     const busy = starts ? this.options.busy() : null;
     if (busy) throw new FooocusError(`${busy}, and both don’t fit on the graphics card. Start Fooocus when that is done.`, 409);
     if (starts) await this.options.onStart?.();

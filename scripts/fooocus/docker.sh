@@ -25,7 +25,7 @@ case "${1:-}" in
     mkdir "$work/last"; cp -r "$ROOT/scripts/fooocus/python" "$work/last/python"
     grep -vE '^(#|torch==|torchvision==|nvidia-|triton==|setuptools==)' "$ROOT/scripts/fooocus/requirements.lock" > "$work/last/packages.txt"
     printf '%s\n' xformers==0.0.22.post7 async-timeout==4.0.3 >> "$work/last/packages.txt"
-    printf 'FROM %s\nUSER root\nCOPY packages.txt /content/packages.txt\nRUN pip install --no-cache-dir --no-deps -r /content/packages.txt && pip uninstall --yes typing-inspection\nCOPY python/sitecustomize.py /content/python/\nENV PYTHONPATH=/content/python\nUSER user\n' "$PLAIN" > "$work/last/Dockerfile"
+    printf 'FROM %s\nUSER root\nCOPY packages.txt /content/packages.txt\nRUN pip install --no-cache-dir --no-deps -r /content/packages.txt && pip uninstall --yes typing-inspection\nCOPY python/ /content/python/\nENV PYTHONPATH=/content/python\nUSER user\n' "$PLAIN" > "$work/last/Dockerfile"
     docker build --tag "$IMAGE" "$work/last"
     echo "[OK] Image built. Start it with: ./fooocus.sh docker start" ;;
   start)

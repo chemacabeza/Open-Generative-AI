@@ -12,6 +12,7 @@ import { SubmitRejected, type CheckResult, type ImageProvider } from "../provide
 import { ModelError } from "./checkpoint";
 import type { FileHashes } from "./hashes";
 import type { Uploads } from "../uploads";
+import type { Card } from "../card";
 import type { LoraLibrary } from "./loras";
 import { macOptions, macProfile, macSize, type MacProfile } from "./mac";
 import { BODY_CHANGE, bodyChange, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, isClose, JOIN_CHANGE, maskFile, maskOf, putBack, SCENES, type Box } from "./people";
@@ -308,6 +309,9 @@ export class LocalEngine implements ImageProvider {
     return this.active !== null;
   }
 
+  /** Shared with Fooocus, a separate program. Null where there is no Fooocus. */
+  card: Pick<Card, "take" | "leave"> | null = null;
+
   /** Call when `hold` may have changed. */
   wake() {
     this.next();
@@ -346,22 +350,29 @@ export class LocalEngine implements ImageProvider {
     this.rest = null;
     const loaded = this.resident.key !== null && this.resident.key === first.server?.key;
     const look = async () => {
+      if (this.card && !(await this.card.take("picture", (message) => { if (first.result.state === "queued") first.result = { state: "queued", message }; }))) return "taken";
       if (loaded) return null;
       await this.resident.stop(); // another model needs its place
       return this.memory(device).catch(() => null);
     };
     void look().then((found) => {
       this.looking = false;
-      if (this.hold()) return; // whoever holds the card wakes this up again
+      if (found === "taken") return void setTimeout(() => this.next(), 1000).unref();
+      if (this.hold()) return this.card?.leave("picture"); // whoever holds the card wakes this up again
+      if (this.runs.get(this.queue[0]) !== first) { // it was canceled in the meantime
+        this.card?.leave("picture");
+        return this.next();
+      }
       first.room = loaded || (found && found.free >= bytes - ROOM + KEEP_ROOM + 0.5e9) ? "plenty" : "enough";
       // Another program can take the memory at any time, but starting without enough of it always fails.
       // A model that never fits is the engine's to refuse, not something to wait for.
-      if (!found || found.free >= Math.min(bytes, found.total * 0.9)) return this.runs.get(this.queue[0]) === first ? this.start() : this.next();
+      if (!found || found.free >= Math.min(bytes, found.total * 0.9)) return this.start();
       // Slowly is better than never. A Mac's options save memory already.
-      if (!this.mac && ++first.waited > PATIENCE && found.free >= LITTLE_ROOM && this.runs.get(this.queue[0]) === first) {
+      if (!this.mac && ++first.waited > PATIENCE && found.free >= LITTLE_ROOM) {
         first.room = "little";
         return this.start();
       }
+      this.card?.leave("picture");
       first.result = { state: "queued", message: `Waiting for graphics memory: ${gigabytes(found.free)} GB are free, and this model needs about ${gigabytes(bytes)} GB. Another program is using the rest.` };
       setTimeout(() => this.next(), LOOK_AGAIN_MS).unref();
     });
@@ -380,6 +391,7 @@ export class LocalEngine implements ImageProvider {
       if (result) run.result = result.state === "completed" && run.mono ? { ...result, load: async () => grey(await result.load()) } : result;
       rmSync(work, { recursive: true, force: true });
       this.active = null;
+      this.card?.leave("picture");
       const pid = this.resident.child?.pid;
       if (pid !== undefined && this.size(pid) > REPLACE) void this.letGo(); // whatever it kept is gone with it
       this.next();

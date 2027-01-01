@@ -12,6 +12,7 @@ import { withWan2gpAvailability } from "./availability";
 import { buildWan2gpSettings, WAN2GP_CATALOG, type Wan2gpModel } from "./catalog";
 import { createMcpClient, normalizeMcpUrl, type McpClient } from "./mcp";
 import { checkInstall, killTree, localModelStatus, resolveInstall, runGeneration, type Progress } from "./run";
+import { Card } from "../card";
 
 export class Wan2gpError extends KnownError {}
 
@@ -64,6 +65,8 @@ interface Options {
   busy?: () => boolean;
   /** Called before it uses that card. */
   onStart?: () => Promise<void>;
+  /** That card, where Fooocus uses it too. */
+  card?: Pick<Card, "take" | "leave"> | null;
   /** Called when it is done with that card. */
   onIdle?: () => void;
   connect?: (url: string) => McpClient;
@@ -214,7 +217,7 @@ export class Wan2gp implements ImageProvider {
     this.queue.shift();
     this.active = { id, local };
     run.result = { state: "processing", message: "Starting Wan2GP." };
-    void (local ? (this.options.onStart?.() ?? Promise.resolve()) : Promise.resolve())
+    void (local ? this.prepare(id, run) : Promise.resolve())
       .then(() => this.make(id, run, local))
       .then((file) => (run.result = { state: "completed", load: () => readFile(file) }))
       .catch((error: unknown) => {
@@ -225,9 +228,19 @@ export class Wan2gp implements ImageProvider {
       .finally(() => {
         this.active = null;
         if (run.result.state === "failed" || !this.runs.has(id)) rmSync(path.join(this.work, id), { recursive: true, force: true });
-        if (local) this.options.onIdle?.();
+        if (local) {
+          this.options.card?.leave("video");
+          this.options.onIdle?.();
+        }
         this.next();
       });
+  }
+
+  private async prepare(id: string, run: Run) {
+    const { card, onStart } = this.options;
+    if (card && !(await Card.wait(card, "video", (message) => (run.result = { state: "queued", message }), () => this.closed || !this.runs.has(id)))) throw new Error(AGAIN);
+    run.result = { state: "processing", message: "Starting Wan2GP." };
+    await onStart?.();
   }
 
   private async make(id: string, run: Run, local: boolean): Promise<string> {

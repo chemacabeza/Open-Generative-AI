@@ -60,7 +60,9 @@ Fooocus itself turns off the check of HTTPS certificates for its downloads. `scr
 
 `./fooocus.sh check` multiplies two matrices on the card, so a good answer means that CUDA really works. PyTorch brings its own CUDA 12.1. Only the driver comes from the computer.
 
-Fooocus and the studio share the card. While the studio trains a LoRA or makes something, it doesn't start Fooocus. It can't see what other programs do, and Fooocus doesn't wait for the studio: avoid making pictures in both at once. Stop Fooocus when you don't need it, because it keeps a model in memory.
+Fooocus and the studio share the card. They take turns on it: while one makes a picture, a video or a LoRA, the other waits, says so, and starts by itself afterwards. A paused training lets Fooocus work. Fooocus also waits until about 8.5 GB of the card's memory are free, whatever program uses the rest, and **Stop** ends the waiting. Half a minute after its last picture it gives its models' memory back. While the studio is working, it doesn't start Fooocus.
+
+This works for the Fooocus that `./fooocus.sh` or the studio started, also in its own container, and for one studio or several that use this folder. A Fooocus that is installed elsewhere takes no turns. After an update, restart Fooocus once.
 
 ## When something doesn't work
 
@@ -77,6 +79,7 @@ Fooocus and the studio share the card. While the studio trains a LoRA or makes s
 | A new model isn't listed | `./fooocus.sh models` or **Look again**, and then **Refresh All Files** on Fooocus' **Models** tab |
 | `No module named '_bz2'` or `'_lzma'` | That comes from another Python on the computer that was built without them. `./fooocus.sh` never uses it |
 | Building its Docker image stops with *is not signed* | Use `./fooocus.sh docker build`, see [below](#in-its-own-docker-container) |
+| “Waiting for the graphics card” or “graphics memory” | The studio or another program is using it. Fooocus starts by itself afterwards. `nvidia-smi` shows who uses the memory |
 | A container can't use the card | `./run.sh doctor` checks it, and [GPU-SETUP.md](GPU-SETUP.md) says what to do |
 | It stopped by itself | `./fooocus.sh logs`. The log stays on this computer and can contain your prompts |
 

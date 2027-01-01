@@ -14,6 +14,7 @@ import type { LocalAi } from "../local/localAi";
 import { CivitaiImages, type SourceImage, type SourceModel } from "./civitaiImages";
 import { TrainerEngine, type TrainerService } from "./python";
 import { datasetName, save, TrainingError, TrainingStore, type Report, type SavedDataset, type SavedJob } from "./store";
+import { Card } from "../card";
 
 const NEEDED_MB = 11_000;
 const NEEDED_BYTES = 5e9;
@@ -42,6 +43,10 @@ interface Options {
   /** The folder of a studio that trains elsewhere on this computer. It is only read. */
   others?: string;
   gpu?: () => Promise<TrainerGpu | null>;
+  /** The graphics card, where Fooocus uses it too. */
+  card?: Pick<Card, "take" | "leave"> | null;
+  /** Whether a video is being made on that card. */
+  video?: () => boolean;
   now?: () => number;
 }
 
@@ -451,7 +456,13 @@ export class Training {
         const pictures = used.filter((each) => !written.includes(each));
         if (pictures.length === 0) return;
         if (this.usesCard()) throw new TrainingError("The graphics card is training. Pause it, or wait for it to finish.", 409);
-        await this.engine.run("describe", { folder: this.store.at(id), trigger, subject, pictures }, (done, total) => progress(done, total, `${name}: describing pictures`));
+        const { card } = this.options;
+        if (card && !(await Card.wait(card, "describing", (message) => progress(0, pictures.length, `${name}: ${message}`), () => this.closing))) return;
+        try {
+          await this.engine.run("describe", { folder: this.store.at(id), trigger, subject, pictures }, (done, total) => progress(done, total, `${name}: describing pictures`));
+        } finally {
+          card?.leave("describing");
+        }
         this.store.write(id, { ...this.store.read(id), approved: false });
       });
     }
@@ -736,7 +747,23 @@ export class Training {
     const job = this.jobs.find(({ status }) => status === "waiting");
     if (!job || this.task) return;
     if (this.engine.off) return this.wait(job, this.engine.off);
-    if (this.options.local?.engine.working) return this.wait(job, "Waiting for local images to finish.");
+    const before = this.before();
+    if (before) return this.wait(job, before);
+    const { card } = this.options;
+    if (card && !(await card.take("training", (message) => job.status === "waiting" && this.wait(job, message)))) return;
+    try {
+      await this.launch(job);
+    } finally {
+      if (!this.running) card?.leave("training");
+    }
+  }
+
+  /** Other work of the studio that has to end first. */
+  private before() {
+    return this.options.local?.engine.working ? "Waiting for local images to finish." : this.options.video?.() ? "Waiting for a local video to finish." : null;
+  }
+
+  private async launch(job: SavedJob) {
     await this.options.local?.engine.letGo();
     const gpu = await (this.options.gpu ?? readTrainerGpu)();
     if (!gpu) return this.fail(job, process.platform === "darwin" ? "Training needs an NVIDIA card. Train on your remote computer, in Remote Mode." : "No NVIDIA card was found. Training never moves to the processor.");
@@ -747,6 +774,9 @@ export class Training {
     } catch (error) {
       return this.fail(job, (error as Error).message);
     }
+    if (job.status !== "waiting" || this.closing) return; // it was canceled in the meantime
+    const before = this.before();
+    if (before) return this.wait(job, before);
     const state = this.lastState(job);
     const folder = this.folderOf(job);
     const child = this.engine.train("sdxl_train_network.py", this.args(job, state), this.logOf(job));
@@ -761,6 +791,7 @@ export class Training {
       const status = readStatus(path.join(folder, `${job.name}_run`, "status.json"));
       if (this.running && status && status.started_at * 1000 >= this.running.since - 5000) this.rememberState(job, status, from);
       this.running = null;
+      this.options.card?.leave("training");
       void this.end(job, code).catch((error: unknown) => this.fail(job, error instanceof Error && "httpStatus" in error ? error.message : "The finished file couldn't be installed. Details are in the log."));
       this.options.local?.engine.wake();
     };
@@ -780,15 +811,27 @@ export class Training {
     return this.store.at(job.dataset, "logs", `${job.id}.log`);
   }
 
-  private follow() {
-    const { job, folder, child, since, stopBy, from, pace } = this.running!;
-    if (stopBy !== null && this.now() > stopBy) child.kill("SIGKILL");
-    if (job.status === "resuming" && !this.options.local?.engine.working) {
+  /** A paused training needs the card again. */
+  private goOn(job: SavedJob) {
+    if (this.resuming) return;
+    const { card } = this.options;
+    this.resuming = Promise.resolve(card ? card.take("training", (message) => job.status === "resuming" && this.wait(job, message)) : true).then((taken) => {
+      this.resuming = null;
+      if (!taken) return;
+      if (this.running?.job !== job) return card?.leave("training");
+      if (job.status !== "resuming" || this.before()) return; // canceled, or a picture was faster: the next look sees to it
       void this.options.local?.engine.letGo();
       this.command({ command: "resume" });
       this.set(job, { status: "training", message: "Going on." });
-      return;
-    }
+    });
+  }
+  private resuming: Promise<void> | null = null;
+
+  private follow() {
+    const { job, folder, child, since, stopBy, from, pace } = this.running!;
+    if (stopBy !== null && this.now() > stopBy) child.kill("SIGKILL");
+    if (job.status === "paused") this.options.card?.leave("training");
+    if (job.status === "resuming" && !this.before()) return this.goOn(job);
     const status = readStatus(path.join(folder, `${job.name}_run`, "status.json"));
     if (!status || status.started_at * 1000 < since - 5000) return; // from an earlier run
     const { progress, loss, vram, state } = status;

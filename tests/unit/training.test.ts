@@ -5,7 +5,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobInput, JobView } from "@/lib/jobs";
 import { encodePng } from "@/lib/server/png";
 import { LocalAi } from "@/lib/server/local/localAi";
@@ -232,6 +232,54 @@ describe("training", () => {
     await until(async () => (await job()).status === "paused");
     expect(training.usesCard()).toBe(false);
     training.resume((await job()).id);
+    await until(async () => (await job()).status === "done");
+  });
+
+  it("takes the graphics card from Fooocus before it starts or goes on, and leaves it in a pause", async () => {
+    let fooocus = true;
+    let held = false;
+    const card = { take: async (_who: string, waiting?: (message: string) => unknown) => (fooocus ? (waiting?.("Waiting for Fooocus"), false) : (held = true)), leave: () => void (held = false) };
+    await training.close();
+    training = start({ card });
+    trainer.set({ stepMs: 60 });
+    const preparing = dataset("ella"); // the pictures are described on the card too
+    await vi.waitFor(async () => expect((await training.view()).task?.label).toContain("Waiting for Fooocus"), 5000);
+    fooocus = false;
+    const id = await preparing;
+    expect(held).toBe(false);
+    fooocus = true;
+    training.train([id]);
+    await until(async () => (await job()).message === "Waiting for Fooocus");
+    expect(await job()).toMatchObject({ status: "waiting" });
+    expect(training.usesCard()).toBe(false);
+    fooocus = false;
+    await until(async () => (await job()).status === "training");
+    expect(held).toBe(true);
+    training.pause((await job()).id);
+    await until(async () => (await job()).status === "paused" && !held);
+    fooocus = true;
+    training.resume((await job()).id);
+    await until(async () => (await job()).message === "Waiting for Fooocus");
+    expect((await job()).status).toBe("resuming");
+    fooocus = false;
+    await until(async () => (await job()).status === "training");
+    expect(held).toBe(true);
+    await until(async () => (await job()).status === "done");
+    expect(held).toBe(false);
+  });
+
+  it("waits for a video, also for one that began while it asked for the card", async () => {
+    let video = true;
+    let begins = true;
+    await training.close();
+    training = start({ video: () => video, card: { take: async (who: string) => { if (who === "training" && begins) { video = true; begins = false; } return true; }, leave: () => undefined } });
+    training.train([await dataset("fran")]);
+    await until(async () => (await job()).message === "Waiting for a local video to finish.");
+    expect(begins).toBe(true);
+    video = false;
+    await until(() => !begins);
+    expect(await job()).toMatchObject({ status: "waiting", message: "Waiting for a local video to finish." });
+    video = false;
     await until(async () => (await job()).status === "done");
   });
 
