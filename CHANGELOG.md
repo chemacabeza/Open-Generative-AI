@@ -6,7 +6,7 @@
 - New in her profile: native language, first and last name, body proportions, posture, eye shape, nose, cheekbones, jawline, freckles, dimples, beauty marks, hair texture, volume, highlights, parting, skin tone, undertone, skin texture, complexion and natural skin details. There are 16 expressions, a gaze direction and a head position. What doesn’t go together is avoided, or said.
 - The prompt is shown while it is written from the choices. It can be edited, improved, copied and restored, with a negative prompt and instructions of your own. Later choices are still worked into your own text.
 - Portrait, full body, four variations, a comparison side by side, and the picture that becomes her profile picture. New pictures keep that face. A seed repeats suggestions.
-- The skin, hair and eye colors that are chosen now count more than her nationality, in portraits, full-body pictures and when a picture is regenerated. Before, models often painted what they associate with a country. Regenerating also keeps her skin color and finer points.
+- The skin, hair and eye colors that are chosen now count more than her nationality, in portraits, full-body pictures and when a picture is regenerated. Before, models often painted what they associate with a country. Regenerating also keeps her skin color, finer points and what she always wears, such as glasses.
 - Later choices are worked into a text of your own whatever weights it has, also when you changed or removed them.
 - **Regenerate Woman** makes another photograph of the same woman from one that is there, and compares both. Earlier profile pictures can come back.
 - **Saved Characters** lists, filters and copies created women. **Create a LoRA of Her** puts her pictures into a new dataset in the Training Studio.

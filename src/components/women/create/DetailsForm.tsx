@@ -33,7 +33,8 @@ interface DetailsProps {
   /** What the random buttons leave alone. Null where there are none. */
   marks?: { locks: readonly string[]; edited: readonly string[]; onLock: (field: string) => void } | null;
   onNationality?: (code: string) => void;
-  onProfile: (next: Partial<Profile>) => void;
+  /** `picked` is the trait that was clicked. */
+  onProfile: (next: Partial<Profile>, picked?: Trait) => void;
   onLook: (next: Partial<Look>) => void;
 }
 
@@ -55,7 +56,7 @@ export function Details({ name, profile, look, automatic = "Automatic", marks = 
       )}
     </span>
   );
-  const trait = (each: Trait) => ({ label: TRAIT_LABEL[each], title: title(TRAIT_LABEL[each], each), automatic, options: traitOptions(each), value: profile.traits[each], onChange: (key: string) => onProfile({ traits: { ...profile.traits, [each]: key } }) });
+  const trait = (each: Trait) => ({ label: TRAIT_LABEL[each], title: title(TRAIT_LABEL[each], each), automatic, options: traitOptions(each), value: profile.traits[each], onChange: (key: string) => onProfile({ traits: { ...profile.traits, [each]: key } }, each) });
   const warn = (field: string) => wrong[field] && <p className="mt-1 text-xs leading-snug text-clay">{wrong[field]}</p>;
   const detail = (each: Detail) => (
     <div key={each} className="min-w-0">
@@ -315,7 +316,7 @@ export function DetailsForm({ draft, editing = false, names, models, extras, job
             profile={profile} look={look}
             marks={{ locks, edited, onLock: (field) => onDraft((now) => (now.locks.includes(field) ? { ...now, locks: now.locks.filter((each) => each !== field), edited: now.edited.filter((each) => each !== field) } : { ...now, locks: [...now.locks, field] })) }}
             onNationality={(code) => reinvent((now) => { const next = fill(now, { profile: { nationalities: [code] } }, around); return editing ? next : ready(fromNationality(next, around), around); })}
-            onProfile={(next) => change({ profile: next })} onLook={(next) => change({ look: next })}
+            onProfile={(next, picked) => change({ profile: next, picked })} onLook={(next) => change({ look: next })}
           />
           {setup && (
             <Advanced plain negative={false} loras={[]} prefs={prefs} setup={setup} device={device} working={jobs.some(({ mode, status }) => mode === "local" && isPending(status))} onChange={dress}>

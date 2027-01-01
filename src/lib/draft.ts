@@ -231,14 +231,14 @@ export const written = (draft: Draft): Draft => {
   return { ...draft, profile: settle(draft.profile), prefs: look.expression === "auto" && !scene?.expression ? { ...draft.prefs, look: { ...look, expression: "natural" } } : draft.prefs };
 };
 
-/** A change by hand. Choosing a place fills in the rest of it, so that it stays one real place. */
-export function fill(draft: Draft, next: { name?: string; profile?: Partial<Profile>; expression?: string; look?: Partial<Look> }, { random: by = Math.random, words = [], extras = [] }: Around = {}): Draft {
+/** A change by hand. `picked` is what was clicked, which is a choice even when chance had come to the same. Choosing a place fills in the rest of it, so that it stays one real place. */
+export function fill(draft: Draft, next: { name?: string; profile?: Partial<Profile>; expression?: string; look?: Partial<Look>; picked?: string }, { random: by = Math.random, words = [], extras = [] }: Around = {}): Draft {
   const random = draft.seed === null ? by : repeating(draft.seed, "fill");
   const { profile = {} } = next;
   const look: Partial<Look> = { ...next.look, ...(next.expression !== undefined && { expression: next.expression }) };
   const fine = profile.details ? DETAIL_NAMES.filter((each) => profile.details![each] !== draft.profile.details[each]) : [];
   const traits = profile.traits ? TRAIT_NAMES.filter((trait) => profile.traits![trait] !== draft.profile.traits[trait]) : [];
-  const fields = [...(next.name !== undefined ? ["name"] : []), ...["country", "region", "city", "language", "age", "height", "occupation", "personality", "accessories"].filter((each) => each in profile), ...traits, ...fine, ...Object.keys(look)];
+  const fields = [...(next.name !== undefined ? ["name"] : []), ...["country", "region", "city", "language", "age", "height", "occupation", "personality", "accessories"].filter((each) => each in profile), ...new Set([...traits, ...(next.picked ? [next.picked] : [])]), ...fine, ...Object.keys(look)];
   let changed = edit(draft, { name: next.name, profile, ...(Object.keys(look).length > 0 && { prefs: { look: { ...draft.prefs.look, ...look } } }) }, words, extras);
   // What was emptied is open again.
   const open = (field: string) => (field === "name" ? changed.name.trim() === "" : field in look ? look[field as keyof Look] === "auto" : fine.includes(field as Detail) ? changed.profile.details[field as Detail] === "auto" : field === "personality" || field === "accessories" ? false : TRAIT_NAMES.includes(field as Trait) ? changed.profile.traits[field as Trait] === "auto" : !changed.profile[field as "city"]);

@@ -316,7 +316,7 @@ describe("what an independent review found", () => {
   });
   describe("a text of the user's own, in every form it can have", () => {
     const { profile: any, ...rest } = chosen("PT");
-    const her = { ...any, country: "PT", city: "Faro", region: "Algarve", age: 30, details: NO_DETAILS, traits: { ...any.traits, skin: "dark-brown", hair: "red", length: "long", hairstyle: "wavy", eyes: "green" } } as Profile;
+    const her = { ...any, country: "PT", city: "Faro", region: "Algarve", age: 30, height: 168, accessories: [], personality: [], occupation: "", details: NO_DETAILS, traits: { ...any.traits, skin: "dark-brown", hair: "red", length: "long", hairstyle: "wavy", eyes: "green" } } as Profile;
     const now = made(her).prompt.replace("realistic skin texture", "a red bicycle beside her");
     const who = "a 30-year-old Portuguese woman from Faro, Algarve, Portugal";
     const earlier = now.replace(`(a dark-skinned woman:1.25), (${who}:0.8), (dark brown skin:1.3)`, `(${who}:1.15)`).replace("(long wavy copper red hair:1.45), (green eyes, green irises:1.35)", "(green eyes:1.35), (long wavy copper red hair:1.2), (dark brown skin:1.15)");
@@ -362,6 +362,13 @@ describe("what an independent review found", () => {
       const prompt = now.replace("(dark brown skin:1.3)", "(dark brown skin:1.5)");
       expect(step({ ...rest, profile: her, prefs: { ...NEW_PREFS, prompt } }, { age: 40 }).prefs.prompt).toContain("(dark brown skin:1.5)");
     });
+  });
+  it("counts a click on what chance had chosen already as a choice", () => {
+    const draft = chosen("PT");
+    const { hairstyle } = draft.profile.traits;
+    const next = fill(draft, { profile: { traits: { ...draft.profile.traits } }, picked: "hairstyle" });
+    expect(next.edited).toEqual(["hairstyle"]);
+    for (let count = 0; count < 20; count++) expect(renew(next, HAIRDO).profile.traits.hairstyle).toBe(hairstyle);
   });
   it("changes the skin color in a text of the user's own", () => {
     const base = chosen("PT");
