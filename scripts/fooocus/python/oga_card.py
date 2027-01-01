@@ -59,10 +59,10 @@ class Lock:
 class Tasks(list):
     """Only Fooocus' worker asks for the length, a hundred times a second and never while it makes a picture."""
 
-    def __init__(self, tasks, folder):
+    def __init__(self, tasks, card, turn):
         super().__init__(tasks)
-        self.card, self.turn = Lock(os.path.join(folder, "card")), Lock(os.path.join(folder, "turn"))
-        self.working, self.loaded = False, True  # Fooocus loads a part at its start
+        self.card, self.turn = card, turn
+        self.working, self.loaded = False, True  # Fooocus loads a part at its start, see Finder
         self.ended, self.next, self.asked = time.monotonic(), 0, 0
         self.said, self.others = None, False
 
@@ -88,7 +88,7 @@ class Tasks(list):
             self.rest()
         if not waiting:
             self.turn.give()
-            if self.loaded and now - self.ended > IDLE:
+            if (self.loaded or self.card.open) and now - self.ended > IDLE:
                 self.rest()
             return 0
         task = self[0]
@@ -135,24 +135,39 @@ class Tasks(list):
 
 
 class Finder:
-    """Puts the list in place as soon as Fooocus has loaded its worker."""
+    """Puts the list in place as soon as Fooocus has loaded its worker. That worker first loads a part of the models to
+    the card, when it imports the pipeline. So it waits for the card there too, and then has it like after a picture."""
 
     def __init__(self, folder):
-        self.folder = folder
+        self.card, self.turn = (Lock(os.path.join(folder, name)) for name in ("card", "turn"))
+        self.busy = False
 
     def find_spec(self, name, path=None, target=None):
-        if name != "modules.async_worker":
+        around = {"modules.async_worker": self.worker, "modules.default_pipeline": self.pipeline}.get(name)
+        if around is None or self.busy:
             return None
-        sys.meta_path.remove(self)
-        spec = importlib.util.find_spec(name)
+        self.busy = True  # only to ask the usual finders
+        try:
+            spec = importlib.util.find_spec(name)
+        finally:
+            self.busy = False
         run = spec.loader.exec_module
-
-        def load(module):
-            run(module)
-            module.async_tasks = Tasks(module.async_tasks, self.folder)
-
-        spec.loader.exec_module = load
+        spec.loader.exec_module = lambda module: around(run, module)
         return spec
+
+    def worker(self, run, module):
+        run(module)
+        module.async_tasks = Tasks(module.async_tasks, self.card, self.turn)
+
+    def pipeline(self, run, module):
+        said = False
+        while not (self.turn.take() and self.card.take()):
+            if not said:
+                print(f"[Studio] {STUDIO}", flush=True)
+                said = True
+            time.sleep(LOOK)
+        self.turn.give()
+        run(module)
 
 
 def install(folder):

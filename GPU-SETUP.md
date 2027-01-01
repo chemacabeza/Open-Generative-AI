@@ -48,6 +48,6 @@ Times include loading the model.
 There is no video engine in this app. It works with [Wan2GP](https://github.com/deepbeepmeep/Wan2GP), which you install yourself with its own models. Then open **Video Generation**, choose **Wan2GP (your computer)**, and open **Set up Wan2GP**:
 
 - **Without Docker**, or with the desktop app, give the folder where Wan2GP is. The app starts it when it is needed.
-- **With Docker**, start Wan2GP as a server on this computer and give its MCP address. Inside the container this computer is called `host.docker.internal`, such as `http://host.docker.internal:7866/mcp`. For Docker to reach it, that server has to listen on Docker's network and not only on `127.0.0.1`. Your firewall decides who else can reach it, so don't open it to the internet.
+- **With Docker**, start Wan2GP as a server on this computer and give its MCP address. Inside the container this computer is called `host.docker.internal`, such as `http://host.docker.internal:7866/mcp`. For Docker to reach it, that server has to listen on Docker's network and not only on `127.0.0.1`. Your firewall decides who else can reach it, so don't open it to the internet. A server at `localhost`, `127.…` or `host.docker.internal` uses this card, so it takes turns with pictures, training and Fooocus.
 
 Addresses without encryption are accepted only in your own network. The app doesn't download video models unless you switch that on. A model whose files are missing is shown as not installed.

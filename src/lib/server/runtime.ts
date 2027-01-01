@@ -229,13 +229,13 @@ function start(): Runtime {
     offers,
     combinations: new Combinations({ db, picture: (id) => jobs.image(id) !== null }),
     close: async () => {
-      wan2gp.close();
+      const video = wan2gp.close();
       clearInterval(trainingTimer);
       clearInterval(previewTimer);
       clearInterval(photosTimer);
       clearInterval(qualityTimer);
       clearInterval(promptsTimer);
-      await Promise.all([jobs.submissionsSettled(), training.close(), previews.close(), photos.close(), qualities.close(), prompts?.close(), local?.close()]);
+      await Promise.all([video, jobs.submissionsSettled(), training.close(), previews.close(), photos.close(), qualities.close(), prompts?.close(), local?.close()]);
       clearInterval(timer);
       card.close();
       db.close();

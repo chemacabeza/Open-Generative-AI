@@ -272,6 +272,7 @@ export class LocalEngine implements ImageProvider {
     this.runs.delete(id);
     const waiting = this.queue.indexOf(id);
     if (waiting >= 0) this.queue.splice(waiting, 1);
+    if (waiting === 0 && !this.active) this.card?.leave("picture"); // it may have been waiting for Fooocus
     if (this.active?.id === id) this.stop();
   }
 

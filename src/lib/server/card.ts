@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import http from "node:http";
 
 const USED = "Waiting for the graphics card: Fooocus is making a picture. This starts by itself afterwards.";
-const PATIENCE_MS = 30_000; // longer than the manager waits for Fooocus
 const SAY_MS = 500;
 const AGAIN_MS = 1000;
 
@@ -26,21 +25,26 @@ export class Card {
   private readonly users = new Set<string>();
   private link: Link | null = null;
   private opening: Promise<boolean> | null = null;
+  /** Ends a request that still waits for Fooocus. */
+  private giveUp: (() => void) | null = null;
   private again: NodeJS.Timeout | null = null;
   private closed = false;
 
   constructor(private readonly options: Options) {}
 
-  /** False while Fooocus still uses it. Then ask again. `waiting` gets a sentence for the user if it takes a moment. */
+  /**
+   * Waits until Fooocus is done, with its place in line. False if `leave` was called in the meantime, or if an older
+   * manager said that the card is in use: then ask again. `waiting` gets a sentence for the user if it takes a moment.
+   */
   async take(who: string, waiting: (message: string) => unknown = () => undefined): Promise<boolean> {
     this.users.add(who);
     if (this.link) return true;
     const late = setTimeout(waiting, SAY_MS, USED);
     const taken = await this.open();
     clearTimeout(late);
-    if (taken) return true;
+    if (taken && this.users.has(who)) return true;
     this.users.delete(who);
-    waiting(USED);
+    if (!taken) waiting(USED);
     return false;
   }
 
@@ -63,6 +67,7 @@ export class Card {
     const { link } = this;
     this.link = null;
     link?.close();
+    this.giveUp?.();
   }
 
   close() {
@@ -74,7 +79,7 @@ export class Card {
   private open(): Promise<boolean> {
     return (this.opening ??= (async () => {
       const answer = await (this.options.socket ? this.throughSocket(this.options.socket) : this.directly());
-      this.opening = null;
+      this.opening = this.giveUp = null;
       if (answer === "used") return false;
       if (this.users.size === 0) answer?.close(); // nobody needs it anymore
       else this.link = answer;
@@ -99,15 +104,14 @@ export class Card {
 
   private throughSocket(socketPath: string) {
     return new Promise<Link | "used" | null>((resolve) => {
-      const request = http.request({ socketPath, path: "/card", method: "POST", timeout: PATIENCE_MS }, (response) => {
+      const request = http.request({ socketPath, path: "/card", method: "POST" }, (response) => {
         response.on("error", () => undefined).resume();
         if (response.statusCode !== 200) return resolve(response.statusCode === 409 ? "used" : null); // an older manager doesn't know this
-        request.setTimeout(0);
         const link = { close: () => request.destroy() };
         request.once("close", () => this.lost(link));
         resolve(link);
       });
-      request.on("timeout", () => request.destroy());
+      this.giveUp = () => (resolve("used"), request.destroy()); // whoever asks in this moment has to ask again
       request.on("error", () => resolve(null));
       request.end();
     });
@@ -118,6 +122,7 @@ export class Card {
       if (process.platform !== "linux" || !existsSync(/* turbopackIgnore: true */ this.options.tool)) return resolve(null);
       const child = spawn("python3", ["-I", "-B", this.options.tool, "card"], { stdio: ["pipe", "pipe", "ignore"] });
       const link = { close: () => child.stdin.end() };
+      this.giveUp = () => (resolve("used"), link.close());
       child.stdin.on("error", () => undefined);
       child.stdout.once("data", (line: Buffer) => resolve(line.includes("true") ? link : "used"));
       child.once("error", () => resolve(null));

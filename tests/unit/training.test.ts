@@ -268,12 +268,76 @@ describe("training", () => {
     expect(held).toBe(false);
   });
 
+  it("never keeps the card for a training that was canceled, or asks in vain after an error", async () => {
+    let answer: "yes" | "later" | "error" = "yes";
+    let arrives = () => {};
+    const users = new Set<string>();
+    const card = {
+      take: async (who: string) => {
+        if (answer === "error") throw new Error("no answer");
+        if (answer === "later") await new Promise<void>((resolve) => (arrives = resolve));
+        users.add(who);
+        return true;
+      },
+      leave: (who: string) => void users.delete(who),
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await training.close();
+    training = start({ card });
+    trainer.set({ stepMs: 60 });
+    training.train([await dataset("gina")]);
+    await until(async () => (await job()).status === "training");
+    expect(users.size).toBe(1);
+    training.pause((await job()).id);
+    await until(async () => (await job()).status === "paused" && users.size === 0);
+    // While it is paused, the service has no room for anything else.
+    training.describePictures(["gina"]);
+    training.update("gina", { trigger: "other" });
+    training.describePictures(["gina"]);
+    await vi.waitFor(async () => expect((await training.view()).problems.join()).toContain("The graphics card is training"));
+    answer = "error";
+    training.resume((await job()).id);
+    await until(() => log.mock.calls.some(([text]) => String(text).includes("couldn't go on")));
+    expect((await job()).status).toBe("resuming"); // and it tries again
+    answer = "later";
+    arrives = () => {};
+    const asked = arrives;
+    await until(() => arrives !== asked);
+    training.cancel((await job()).id);
+    arrives();
+    await until(async () => (await job()).status === "canceled");
+    expect(users.size).toBe(0);
+    answer = "yes";
+    training.resume((await job()).id);
+    await until(async () => (await job()).status === "done");
+    expect(users.size).toBe(0);
+    log.mockRestore();
+  });
+
+  it("describes pictures only while nothing else of the studio uses the card", async () => {
+    let video = false;
+    let begins = true;
+    const users = new Set<string>();
+    await training.close();
+    training = start({ video: () => video, card: { take: async (who: string) => (users.add(who), begins && (video = true), !(begins = false)), leave: (who: string) => void users.delete(who) } }); // a video begins in that moment
+    const preparing = dataset("hedy");
+    await vi.waitFor(async () => expect((await training.view()).task?.label).toContain("Waiting for a local video to finish."), 5000);
+    expect(training.usesCard()).toBe(false);
+    expect(users.size).toBe(0);
+    video = false;
+    await vi.waitFor(() => expect(training.usesCard()).toBe(true), { timeout: 5000, interval: 2 }); // pictures and videos wait for it
+    await preparing;
+    expect(training.usesCard()).toBe(false);
+  });
+
   it("waits for a video, also for one that began while it asked for the card", async () => {
-    let video = true;
+    let video = false;
     let begins = true;
     await training.close();
-    training = start({ video: () => video, card: { take: async (who: string) => { if (who === "training" && begins) { video = true; begins = false; } return true; }, leave: () => undefined } });
-    training.train([await dataset("fran")]);
+    training = start({ video: () => video, card: { take: async (who: string) => { if (who.startsWith("training") && begins) { video = true; begins = false; } return true; }, leave: () => undefined } });
+    const id = await dataset("fran");
+    video = true;
+    training.train([id]);
     await until(async () => (await job()).message === "Waiting for a local video to finish.");
     expect(begins).toBe(true);
     video = false;
