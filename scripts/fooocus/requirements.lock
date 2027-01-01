@@ -93,6 +93,7 @@ rpds-py==0.18.1
 safetensors==0.3.1
 scipy==1.9.3
 semantic-version==2.10.0
+setuptools==69.5.1 # pytorch-lightning needs its pkg_resources, and `pip freeze` leaves it out
 shellingham==1.5.4
 six==1.16.0
 sniffio==1.3.1

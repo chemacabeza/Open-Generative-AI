@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gives Fooocus its own complete Python 3.11, PyTorch with CUDA, and its packages, all inside Fooocus/.
 # Nothing else on the computer changes: no system Python, no driver, no administrator rights. It can be run again.
-# Downloads about 3 GB the first time and needs about 7 GB.
+# Downloads about 3 GB the first time and uses about 6 GB.
 set -Eeuo pipefail
 readonly UV_VERSION=0.14.0 UV_SHA=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9 # as in training/setup.sh
 readonly PYTHON=3.11 NEEDED_GB=12
@@ -46,7 +46,7 @@ again "$uv" pip install -q --no-deps --python "$env/bin/python" --index-strategy
   --extra-index-url https://download.pytorch.org/whl/cu121 -r "$here/requirements.lock"
 
 say "STEP 3/4 Checking the packages"
-"$uv" pip check -q --python "$env/bin/python"
+"$env/bin/python" -I "$here/packages.py"
 (cd "$app" && "$env/bin/python" -c '
 import sys
 from modules.launch_util import requirements_met

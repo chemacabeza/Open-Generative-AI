@@ -4,7 +4,7 @@
 
 ## Install and start
 
-It needs Linux on a 64-bit Intel or AMD processor, an NVIDIA card with a driver from version 530, about 12 GB of free space while it is installed (7 GB afterwards), and at least one SDXL model.
+It needs Linux on a 64-bit Intel or AMD processor, an NVIDIA card with a driver from version 530, about 12 GB of free space while it is installed (6 GB afterwards), and at least one SDXL model.
 
 ```bash
 ./fooocus.sh install   # once; its own Python 3.11, PyTorch with CUDA and packages, about 3 GB

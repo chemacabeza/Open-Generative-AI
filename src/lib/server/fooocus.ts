@@ -41,7 +41,7 @@ export class Fooocus {
     try {
       return await this.ask(action as FooocusAction);
     } catch (error) {
-      if (error instanceof Gone) throw new FooocusError("Nothing on this computer answers for Fooocus. Run ./run.sh restart, and try again.", 503);
+      if (error instanceof Gone) throw new FooocusError("Nothing on this computer answers for Fooocus. Run ./run.sh fooocus, and try again.", 503);
       throw error;
     }
   }
