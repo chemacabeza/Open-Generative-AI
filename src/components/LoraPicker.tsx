@@ -3,7 +3,7 @@ import { CHARACTER_SORTS, FAMILY_LABEL, LORA_LIMITS, LORA_TILES, type AppliedLor
 import { automatic, type Person } from "@/lib/automatic";
 import type { JobInput } from "@/lib/jobs";
 import type { Shelf } from "@/lib/previews";
-import { modelsForLora, type Woman, type WomenState } from "@/lib/women";
+import { type Woman, type WomenState } from "@/lib/women";
 import type { PreviewLibrary } from "./library/usePreviews";
 import { loraProblem } from "./LoraControls";
 import { LoraPicture } from "./LoraPicture";
@@ -362,7 +362,7 @@ export function LoraPicker({ local, catalog, pictures, model, loras, recent, inB
                   <div className="grid gap-1.5 text-soft">
                     <label>Checkpoint
                       <select className={`${FIELD} mt-0.5`} value={checkpoint ?? ""} onChange={({ target }) => setCheckpoint(target.value || null)}>
-                        <option value="">Automatic — {modelsForLora(local.models, ready.setup.lora)[0].name}</option>
+                        <option value="">Automatic — {ready.setup.models[0].name}</option>
                         {ready.setup.models.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                       </select>
                     </label>

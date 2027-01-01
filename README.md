@@ -191,10 +191,43 @@ OGA_FOOOCUS_MODELS=/path/to/AI-Models
 
 - **Who is there.** Everyone whose Civitai page describes a fictional adult woman and whose LoRA is on this computer. That is decided by the content of the file, not by its name. **+ Add Another Woman** adds others, from a LoRA here, a `.safetensors` file or a Civitai address. A finished training from your own pictures is offered by itself.
 - **What is chosen for you.** The LoRA (one that was trained here and passed its test comes first), its tested or recommended strength or else 0.70, a photographic model that fits it, 832 × 1216, 30 steps, guidance 6.5 and a random seed. Trigger words come only from the training, the file or its page. If none are published, none are used.
-- **What you can change.** Style, clothing, location, expression, pose, camera and light rewrite the prompt. Everything technical is under **Advanced Settings**. Each woman remembers her own settings, favorites and photographs.
+- **What you can change.** Style, clothing, location, expression, pose, camera and light rewrite the prompt. Everything technical is under **Advanced Settings**. Each woman remembers her own settings, favorites and photographs. The drawings on the style cards are replaced by your own newest photograph in each style.
 - **When the card is busy.** Photographs wait while a LoRA is trained or another program uses the graphics memory, and then start by themselves. They are never sent to a paid service.
 
-The drawings on the style cards are replaced by your own newest photograph in each style.
+### Create a Woman
+
+The quickest way is **+ Add Another Woman**. Choose a nationality and press **Save and Generate**: everything else is filled in. She needs no LoRA.
+
+- **What a nationality suggests.** First and last name, a real country, region and city, and a native language, for 203 nationalities. All of it comes from lists in the app, without the internet. Her looks are chosen by chance, and never by her nationality. Nobody is younger than 18.
+- **Changing it.** Every field can be changed. What you change stays when you press a random button, and a lock keeps the rest too. *Generate Complete Profile* makes somebody new with the same nationality, *Randomize All* and *Surprise Me* anybody, and the small buttons only one part. *Reset Form* begins again.
+- **What goes together.** Hair that is very short can’t be tied, and nobody of 20 has silver strands. Suggestions avoid that. When you choose it yourself, the form says what the picture leaves out.
+- **The prompt** is written while you choose, and can be edited, improved, copied and restored. Later choices are still worked into your own text. **Custom instructions** are always added at the end. While Fooocus runs, **Use in Fooocus** copies the prompt and opens it.
+- **Pictures.** *Generate Portrait*, *Generate Full Body*, *Generate 4 Variations* and *Regenerate Image* use the local engine and wait for their turn on the graphics card. *Compare Variations* shows the newest four, and *Select Profile Image* decides which one is her. Later pictures keep that face as well as the model can.
+- **Advanced Settings** has the model, size, quality, seed, clothes, place and light. **Seed for suggestions** makes each button suggest the same woman every time.
+- **A LoRA of her.** *Create a LoRA of Her*, below *Generate Another Photo*, copies her pictures into a new dataset in the Training Studio. When the training is finished, add the LoRA to her under **Saved Characters**.
+
+![The form, filled in from a nationality](docs/create-a-woman/desktop-identity.webp)
+
+The **Create a Woman** tab has the same woman with a picture for every choice.
+
+In the tab, choose her **nationality**, **where she is from**, her **age** and her **height**, then press **Generate Preview**. Everything else is filled in, and nothing is made before you press a button.
+
+- **How she looks.** Skin, eyes, hair, face, body, makeup, accessories and expression each have cards with pictures. “Automatic” is decided once for each character and stays the same. It never depends on her nationality or origin. Height is an approximate instruction, because a model measures nobody.
+- **Buttons.** *Random Woman* invents everybody anew, *Randomize Appearance* only her looks, and *Generate Character* fills in what is still open. A lock keeps a choice. These three make no picture. *Generate Preview* takes 20 steps, *Generate Image* 30, and *Generate Another Version* repeats the last one with other chances.
+- **The prompt** is written from your choices. Change it as you like: later choices are still worked into your own text.
+- **Saved Characters** keeps her with her own number, photograph, pictures and settings. She also appears once under **My Women**. Whoever you remove can be brought back there.
+- **Women with a LoRA** get the same profile, under **Edit** and **Age, origin, looks and more…**. Only what you choose is added to their pictures. Ages and countries on their Civitai pages are used by the filters alone.
+- **Her face** can differ from picture to picture, because only words describe it. A LoRA that shows her makes it constant. If you train one, choose it in her profile.
+
+### Regenerate Woman
+
+**Regenerate Woman**, below **Generate Another**, makes another photograph of the same woman. It begins with the picture you are looking at, or with her profile picture, and works for everybody who has one.
+
+- **What is new.** *Improve Quality*, *New Portrait*, *Full Body*, *New Pose*, *New Hairstyle*, *New Outfit*, *New Environment* or your own words under *Custom Prompt*.
+- **How she stays the same.** Her LoRA, its strength and her trigger words are used. A woman without a LoRA is described by her profile. Most modes begin with the photograph itself, and **Denoising strength** says how far they may move away from it. With an SDXL model, her face is also taken from the photograph, laid into the new one where it fits, and painted into the new light. A model can still change details, so compare before you keep one. Nothing said about clothes never means none: the pictures are asked for with clothes, unless your own words say otherwise.
+- **What the model is asked** shows the complete prompt. Both prompts can be changed. **Advanced Settings** only shows what the chosen model can do: FLUX can’t begin with a photograph here, and fast models take no negative prompt.
+- **MuAPI Cloud** can be chosen under *Made with*. Her photograph is then sent to MuAPI, which charges your account, so the studio asks every time. Her LoRA stays on this computer and isn’t used there.
+- **Comparing.** Both pictures are shown side by side. Nothing replaces her profile picture before you confirm it, and **Restore Previous Version** brings back any earlier one. Every new picture stays in the history with its settings and a copy of the original, also when the original is deleted. **Save to Gallery** marks the ones you like, and **Her gallery** below the large picture shows only those.
 
 ## Google Photos
 

@@ -1,5 +1,6 @@
 import { isPending, type JobInput, type JobList, type JobStatus, type JobView } from "../jobs";
 import { LOCAL_LIMITS, type Mode } from "../models";
+import type { Regenerated } from "../regenerate";
 import { readLook, type Reference } from "../women";
 import { randomInt, randomUUID } from "node:crypto";
 import type { Db } from "./db";
@@ -57,6 +58,8 @@ interface JobRow {
   woman: string | null;
   reference: string | null;
   look: string | null;
+  regenerated: string | null;
+  saved_at: number | null;
 }
 
 const LEASE_MS = 120_000;
@@ -117,10 +120,10 @@ export class JobService {
     const settings = input.settings && { ...input.settings, seed: input.settings.seed ?? randomInt(LOCAL_LIMITS.seed[1]) };
     const inserted = this.db
       .prepare(
-        `INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, owner_pid, created_at, settings, model_name, cloud, media, woman, look, reference)
-         VALUES (?, ?, ?, ?, ?, ?, 'submitting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+        `INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, owner_pid, created_at, settings, model_name, cloud, media, woman, look, reference, regenerated)
+         VALUES (?, ?, ?, ?, ?, ?, 'submitting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
       )
-      .run(id, hash, input.mode, input.model, input.prompt, input.aspectRatio, now, this.pid, now, settings ? JSON.stringify(settings) : null, modelName, input.cloud ? JSON.stringify(input.cloud) : null, media, input.woman?.id ?? null, input.woman ? JSON.stringify(input.woman.look) : null, input.woman?.reference ? JSON.stringify(input.woman.reference) : null);
+      .run(id, hash, input.mode, input.model, input.prompt, input.aspectRatio, now, this.pid, now, settings ? JSON.stringify(settings) : null, modelName, input.cloud ? JSON.stringify(input.cloud) : null, media, input.woman?.id ?? null, input.woman ? JSON.stringify(input.woman.look) : null, input.woman?.reference ? JSON.stringify(input.woman.reference) : null, input.woman?.regenerated ? JSON.stringify(input.woman.regenerated) : null);
 
     const row = this.row(id)!;
     if (inserted.changes === 1) {
@@ -170,6 +173,11 @@ export class JobService {
     const rows = this.db.prepare("SELECT * FROM jobs WHERE woman = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT ?").all(id, limit) as JobRow[];
     const { total } = this.db.prepare("SELECT count(*) AS total FROM jobs WHERE woman = ? AND deleted_at IS NULL").get(id) as { total: number };
     return { jobs: rows.map(view), total };
+  }
+
+  /** Keeps one of her finished pictures in her gallery, or takes it out again. The picture itself stays either way. */
+  keepInGallery(id: string, woman: string, on: boolean): boolean {
+    return this.db.prepare("UPDATE jobs SET saved_at = CASE WHEN ? THEN coalesce(saved_at, ?) END WHERE id = ? AND woman = ? AND status = 'completed' AND deleted_at IS NULL").run(on ? 1 : 0, this.now(), id, woman).changes === 1;
   }
 
   /** How many finished pictures there are of each. */
@@ -232,7 +240,7 @@ export class JobService {
     if (!row || row.deleted_at) return false;
     if (isPending(row.status)) throw new JobConflict("This image is still being made. Delete it once it finishes.");
     this.db
-      .prepare("UPDATE jobs SET deleted_at = ?, prompt = '', settings = NULL, cloud = NULL, look = NULL, provenance = NULL, message = NULL, next_check_at = NULL WHERE id = ?")
+      .prepare("UPDATE jobs SET deleted_at = ?, prompt = '', settings = NULL, cloud = NULL, look = NULL, regenerated = NULL, provenance = NULL, message = NULL, next_check_at = NULL WHERE id = ?")
       .run(this.now(), id);
     this.db.prepare("DELETE FROM demo_jobs WHERE request_id = ?").run(id);
     if (row.image_file) this.storage.remove(row.image_file);
@@ -260,7 +268,7 @@ export class JobService {
   }
 
   private uploadsInUse() {
-    const rows = this.db.prepare("SELECT cloud, settings FROM jobs WHERE deleted_at IS NULL AND (cloud IS NOT NULL OR settings LIKE '%\"edit\"%')").all() as Pick<JobRow, "cloud" | "settings">[];
+    const rows = this.db.prepare("SELECT cloud, settings, regenerated FROM jobs WHERE deleted_at IS NULL AND (cloud IS NOT NULL OR regenerated IS NOT NULL OR settings LIKE '%\"edit\"%')").all() as Pick<JobRow, "cloud" | "settings" | "regenerated">[];
     return new Set(rows.flatMap(uploadsOf));
   }
 
@@ -439,15 +447,15 @@ const toInput = (row: JobRow): JobInput => ({
   aspectRatio: row.aspect_ratio,
   ...(row.settings && { settings: JSON.parse(row.settings) as JobInput["settings"] }),
   ...(row.cloud && { cloud: JSON.parse(row.cloud) as JobInput["cloud"] }),
-  ...(row.woman && { woman: { id: row.woman, look: readLook(row.look && JSON.parse(row.look)), ...(row.reference && { reference: JSON.parse(row.reference) as Reference }) } }),
+  ...(row.woman && { woman: { id: row.woman, look: readLook(row.look && JSON.parse(row.look)), ...(row.reference && { reference: JSON.parse(row.reference) as Reference }), ...(row.regenerated && { regenerated: JSON.parse(row.regenerated) as Regenerated }) } }),
 });
 
 const extras = (row: Pick<JobRow, "extra_files">) => (row.extra_files ? (JSON.parse(row.extra_files) as { file: string; mime: string }[]) : []);
 
 /** The IDs of the files a job was given. */
-export const uploadsOf = ({ cloud, settings }: Pick<JobRow, "cloud" | "settings">): string[] => {
-  const edit = settings ? (JSON.parse(settings) as NonNullable<JobInput["settings"]>).edit : undefined;
-  return [...(cloud ? Object.values((JSON.parse(cloud) as NonNullable<JobInput["cloud"]>).files).flat() : []), ...(edit ? [edit.image, ...(edit.mask ? [edit.mask] : [])] : [])];
+export const uploadsOf = ({ cloud, settings, regenerated }: Pick<JobRow, "cloud" | "settings" | "regenerated">): string[] => {
+  const { edit, face } = (settings ? JSON.parse(settings) : {}) as Partial<NonNullable<JobInput["settings"]>>;
+  return [...(cloud ? Object.values((JSON.parse(cloud) as NonNullable<JobInput["cloud"]>).files).flat() : []), ...(edit ? [edit.image, ...(edit.mask ? [edit.mask] : [])] : []), ...(face?.from ? [face.from] : []), ...(regenerated ? [(JSON.parse(regenerated) as Regenerated).original] : [])];
 };
 
 const view = (row: JobRow): JobView => ({
@@ -465,6 +473,7 @@ const view = (row: JobRow): JobView => ({
   width: row.width,
   height: row.height,
   costCredits: row.cost_credits,
+  saved: row.saved_at !== null,
   createdAt: row.created_at,
   completedAt: row.completed_at,
 });

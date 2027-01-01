@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import { KnownError } from "./errors";
 import type { CloudRequest } from "../cloud/tools";
 import type { JobInput } from "../jobs";
-import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type LocalEdit, type LocalSettings, type MixPerson, type ModelInfo } from "../models";
+import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type FacePass, type LocalEdit, type LocalSettings, type MixPerson, type ModelInfo } from "../models";
 import { MOST_PASSES, readMix } from "../mixer";
 import { isWan2gp } from "../wan2gp";
+import { readRegenerated } from "../regenerate";
 import { readLook, readReference } from "../women";
 
 /** The IDs that Women Studio makes. */
-export const WOMAN = /^(civitai|training|lora)-[a-z0-9-]{1,80}$/;
+export const WOMAN = /^(civitai|training|lora|created)-[a-z0-9-]{1,80}$/;
 const MAX_CLOUD_PROMPT = 5000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -31,7 +32,10 @@ export function parseCreateRequest(
     const request = readCloud(cloud, prompt.trim());
     if (isWan2gp(request.tool) !== (mode === "local")) throw new ValidationError(mode === "local" ? "That model needs MuAPI Cloud." : "That model only runs on your own computer.");
     const ratio = request.values.aspect_ratio;
-    return { id: requestId, input: { mode, model: request.tool, prompt: prompt.trim(), aspectRatio: typeof ratio === "string" ? ratio : "", cloud: request }, modelName: null };
+    // A paid service only makes pictures of her from a photograph that was chosen for it.
+    const shows = readWoman(woman);
+    if (shows && !shows.regenerated) throw new ValidationError("Women Studio only makes pictures on this computer.");
+    return { id: requestId, input: { mode, model: request.tool, prompt: prompt.trim(), aspectRatio: typeof ratio === "string" ? ratio : "", cloud: request, ...(shows && { woman: shows }) }, modelName: null };
   }
   if (typeof prompt !== "string" || !prompt.trim()) throw new ValidationError("Write a prompt first.");
   if (prompt.trim().length > MAX_PROMPT_LENGTH) {
@@ -44,17 +48,24 @@ export function parseCreateRequest(
   }
   const input: JobInput = { mode, model: info.id, prompt: prompt.trim(), aspectRatio };
   if (mode === "local") input.settings = parseSettings(settings, info);
-  if (woman !== undefined && woman !== null) {
-    const { id, look, reference } = woman as Record<string, unknown>;
-    if (mode !== "local" || typeof id !== "string" || !WOMAN.test(id)) throw new ValidationError("Women Studio only makes pictures on this computer.");
-    const from = readReference(reference);
-    input.woman = { id, look: readLook(look), ...(from && { reference: from }) };
-  }
+  const shows = readWoman(woman);
+  if (shows && mode !== "local") throw new ValidationError("Women Studio only makes pictures on this computer.");
+  if (shows) input.woman = shows;
   return { id: requestId, input, modelName: mode === "local" ? info.label : null };
 }
 
+function readWoman(value: unknown): JobInput["woman"] | null {
+  if (value === undefined || value === null) return null;
+  const { id, look, reference, regenerated } = value as Record<string, unknown>;
+  if (typeof id !== "string" || !WOMAN.test(id)) throw new ValidationError("Women Studio doesn't know her.");
+  const from = readReference(reference);
+  const again = regenerated === undefined ? null : readRegenerated(regenerated);
+  if (regenerated !== undefined && !again) throw new ValidationError("Choose the photograph to regenerate first.");
+  return { id, look: readLook(look), ...(from && { reference: from }), ...(again && { regenerated: again }) };
+}
+
 function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): LocalSettings {
-  const { negativePrompt, steps, guidance, seed, sampler, loras, edit, people, mono, mixer } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
+  const { negativePrompt, steps, guidance, seed, sampler, loras, edit, people, mono, mixer, face } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
   const within = (name: keyof typeof LOCAL_LIMITS, number: unknown, whole: boolean): number => {
     const [low, high] = LOCAL_LIMITS[name];
     if (typeof number !== "number" || !(number >= low && number <= high) || (whole && !Number.isInteger(number))) {
@@ -77,6 +88,7 @@ function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): Loc
     ...(passes.length > 0 && { people: passes }),
     ...(mono === true && { mono: true as const }),
     ...(mixer !== undefined && mixer !== null && { mixer: readMix(mixer) }),
+    ...(face !== undefined && face !== null && passes.length === 0 && !(edit as LocalEdit | null | undefined)?.mask && { face: parseFace(face) }),
   };
 }
 
@@ -92,6 +104,13 @@ function parsePeople(value: unknown, loras: readonly AppliedLora[]): MixPerson[]
   });
   if (new Set(people.map(({ lora }) => lora)).size < people.length) throw new ValidationError("The same character can't be in the picture twice.");
   return people;
+}
+
+function parseFace(value: unknown): FacePass {
+  const { prompt, negative, who, seed, keep, from } = (typeof value === "object" ? value : {}) as Partial<Record<keyof FacePass, unknown>>;
+  const text = (each: unknown): each is string => typeof each === "string" && each.length <= MAX_PROMPT_LENGTH;
+  if (!text(prompt) || !prompt.trim() || !text(negative) || !text(who) || (from !== undefined && !isRequestId(from)) || !(seed === null || (Number.isInteger(seed) && (seed as number) >= 0 && (seed as number) < 2 ** 32))) throw new ValidationError("The words for her face are malformed.");
+  return { prompt: prompt.trim(), negative: negative.trim(), who, seed: seed as number | null, keep: keep === true, ...(from !== undefined && { from: from as string }) };
 }
 
 /** The shape only. The local library checks the pictures. */

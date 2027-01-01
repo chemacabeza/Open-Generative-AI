@@ -1,0 +1,288 @@
+import { describe, expect, it } from "vitest";
+import { COUNTRIES } from "@/lib/countries";
+import { against, DETAIL_NAMES, DETAILS, detailTexts, NO_DETAILS, usualOf, type Detail } from "@/lib/details";
+import { APPEARANCE, canRenew, conflicts, edit, everything, fill, fillFrom, fromNationality, HAIRDO, MOOD, newDraft, PLACE, readDraft, ready, renew, surpriseMe, written, type Draft } from "@/lib/draft";
+import { LANGUAGES, languageFor, languageOptions, languagesOf } from "@/lib/languages";
+import { MAX_PROMPT_LENGTH, type LocalModel } from "@/lib/models";
+import { joinName, nameParts, NEW_PROFILE, profileProblem, readProfile, resolved, restOf, TRAIT_NAMES, TRAITS, type Profile } from "@/lib/profile";
+import { change, CHOICES, configure, EXPRESSION, GAZE, HEAD, NEW_PREFS, readPrefs, type WomanPrefs } from "@/lib/women";
+import { faceOf } from "@/lib/wording";
+
+// What "Create a Woman" adds to a character: a language, both names, finer points, a mood, and suggestions that can be repeated.
+
+const XL: LocalModel = { id: "xl", name: "RealVisXL_V5.0_fp16", path: "", family: "sdxl", variant: "standard", size: 1, sha256: null, source: null, available: true };
+const start = () => newDraft("11111111-1111-4111-8111-111111111111", 5);
+const chosen = (code: string, draft = start()) => fromNationality(fill(draft, { profile: { nationalities: [code] } }));
+const made = (profile: Profile, prefs: WomanPrefs = NEW_PREFS) => configure({ id: start().id, loras: [], profile }, prefs, [XL])!;
+const SOME = ["ES", "MX", "BR", "JP", "CN", "KR", "IN", "NG", "KE", "EG", "MA", "SE", "PL", "RU", "TR", "IR", "FR", "DE", "IT", "US", "AU", "VN", "PH", "ET", "PE"];
+
+describe("where she is from", () => {
+  it("suggests a name, a place and a native language that agree, for 25 nationalities", () => {
+    for (const code of SOME) {
+      const country = COUNTRIES.find((each) => each.code === code)!;
+      for (let count = 0; count < 8; count++) {
+        const { name, profile } = chosen(code);
+        const { first, last } = nameParts(name, profile);
+        expect([first, last].every(Boolean), `${code}: ${name}`).toBe(true);
+        expect(joinName(first, last, profile)).toBe(name);
+        expect(country.cities).toContainEqual({ city: profile.city, region: profile.region });
+        expect(languagesOf(code), code).toContain(profile.language);
+      }
+    }
+  });
+  it("knows a language for every nationality, and every one can be searched", () => {
+    for (const { code } of COUNTRIES) expect(languagesOf(code).length, code).toBeGreaterThan(0);
+    expect(LANGUAGES.length).toBeGreaterThan(100);
+    expect(new Set(LANGUAGES).size).toBe(LANGUAGES.length);
+    expect(languageFor({ nationalities: ["ES"], country: "ES", region: "Andalusia" })).toBe("Spanish");
+    expect(languageFor({ nationalities: ["CA"], country: "CA", region: "Quebec" })).toBe("French");
+    expect(languageFor({ nationalities: ["JP"], country: "CA", region: "Quebec" })).toBe("Japanese"); // she lives there, and grew up elsewhere
+    expect(languageFor({ nationalities: ["Atlantean"], country: null, region: "" })).toBe("");
+    expect(languageOptions("CH").slice(0, 2).map(({ language }) => language)).toEqual(["German", "French"]);
+    for (const key of ["BE/Wallonia", "BE/Brussels-Capital", "CA/Quebec", "CN/Guangdong"]) { const [code, region] = key.split("/"); expect(COUNTRIES.find((each) => each.code === code)!.cities.some((each) => each.region === region), key).toBe(true); }
+  });
+  it("changes the language with the nationality, unless it was chosen", () => {
+    let draft = fill(chosen("ES"), { profile: { nationalities: ["JP"] } });
+    expect(draft.profile.language).toBe("Japanese");
+    draft = fill(draft, { profile: { language: "Basque" } });
+    expect(draft.edited).toContain("language");
+    expect(everything(draft).profile.language).toBe("Basque");
+  });
+  it("splits names as they are written there, and believes what the user typed", () => {
+    const at = (name: string, code: string, given: string | null = null) => nameParts(name, { nationalities: [code], given });
+    expect(at("Alba Navarro", "ES")).toEqual({ first: "Alba", last: "Navarro" });
+    expect(at("Tanaka", "JP")).toEqual({ first: "Tanaka", last: "" });
+    expect(at("Kim Ji-woo", "KR")).toEqual({ first: "Ji-woo", last: "Kim" }); // the family name first
+    expect(at("María del Carmen García López", "ES", "María del Carmen")).toEqual({ first: "María del Carmen", last: "García López" });
+    expect(joinName("Ji-woo", "Kim", { nationalities: ["KR"] })).toBe("Kim Ji-woo");
+    for (const first of ["Ana ", "Ana M", ""]) expect(nameParts(joinName(first, "Solano", { nationalities: ["ES"] }), { nationalities: ["ES"], given: first }).first).toBe(first); // while typing
+  });
+  it("avoids the names of women who are here", () => {
+    const taken: string[] = [];
+    for (let count = 0; count < 60; count++) taken.push(renew(chosen("IS"), ["name"], { taken }).name);
+    expect(new Set(taken).size).toBe(60);
+  });
+});
+
+describe("how she looks", () => {
+  const consistent = ({ profile }: Draft) => Object.keys(conflicts(profile));
+  it("fills in every finer point, and nothing contradicts anything", () => {
+    for (let count = 0; count < 500; count++) for (const next of [chosen("ES"), everything(start())]) {
+      expect(DETAIL_NAMES.filter((each) => next.profile.details[each] === "auto")).toEqual([]);
+      expect(MOOD.filter((each) => next.prefs.look[each as "gaze"] === "auto")).toEqual([]);
+      expect(consistent(next)).toEqual([]);
+      const { length, hairstyle } = next.profile.traits;
+      if (length === "pixie" || length === "short") expect(["ponytail", "bun", "braid", "half-up"]).not.toContain(hairstyle);
+      expect(profileProblem(next.profile)).toBeNull();
+    }
+  });
+  it("doesn't come from the nationality", () => {
+    const seeded = (code: string, seed: number) => renew({ ...start(), seed, profile: { ...start().profile, nationalities: [code] } }, APPEARANCE).profile;
+    for (let seed = 0; seed < 50; seed++) {
+      const [a, b] = [seeded("SE", seed), seeded("NG", seed)];
+      expect([a.traits, a.details]).toEqual([b.traits, b.details]);
+    }
+  });
+  it("repairs what a change contradicts, and keeps what was chosen or locked", () => {
+    const base = ready(start());
+    const long: Draft = { ...base, profile: { ...base.profile, age: 50, height: 160, traits: { ...base.profile.traits, hair: "brown", length: "very-long", hairstyle: "bun", body: "average" }, details: { ...base.profile.details, highlights: "balayage", skinTexture: "mature", proportions: "petite" } } };
+    expect(consistent(long)).toEqual([]);
+    const cut = (draft: Draft) => fill(draft, { profile: { traits: { ...draft.profile.traits, length: "pixie" } } });
+    expect(cut(long).profile).toMatchObject({ traits: { length: "pixie", hairstyle: "straight" }, details: { highlights: "none" } });
+    const held = cut({ ...long, locks: ["hairstyle"], edited: ["highlights"] });
+    expect(held.profile).toMatchObject({ traits: { length: "pixie", hairstyle: "bun" }, details: { highlights: "balayage" } });
+    expect(consistent(held).sort()).toEqual(["hairstyle", "highlights"]); // the form says so, and the picture leaves them out
+    expect(made(held.profile).prompt).not.toMatch(/balayage|bun/);
+    expect(fill(long, { profile: { age: 20 } }).profile.details.skinTexture).toBe(usualOf("skinTexture"));
+    for (let count = 0; count < 80; count++) expect(["pixie", "short"]).not.toContain(renew({ ...long, locks: ["hairstyle"] }, APPEARANCE).profile.traits.length);
+  });
+  it("has each button change its own part only", () => {
+    const draft = chosen("IT");
+    const same = (a: Draft, b: Draft, fields: readonly string[]) => {
+      const all = ({ name, profile, prefs }: Draft): Record<string, unknown> => ({ name, ...profile, ...profile.traits, ...profile.details, ...prefs.look, traits: 0, details: 0, roll: 0, given: 0 });
+      const [x, y] = [all(a), all(b)];
+      expect(Object.keys(x).filter((key) => !fields.includes(key) && JSON.stringify(x[key]) !== JSON.stringify(y[key]))).toEqual([]);
+    };
+    for (let count = 0; count < 60; count++) {
+      same(draft, renew(draft, ["name"]), ["name"]);
+      same(draft, renew(draft, PLACE), [...PLACE, "language"]);
+      same(draft, renew(draft, MOOD), MOOD);
+      same(draft, renew(draft, HAIRDO), HAIRDO);
+      same(draft, renew(draft, APPEARANCE), APPEARANCE);
+    }
+  });
+  it("keeps what is locked or was filled in by hand, whatever is pressed", () => {
+    let draft = chosen("ES");
+    draft = fill(draft, { profile: { details: { ...draft.profile.details, freckles: "none" } } });
+    draft = fill(draft, { profile: { details: { ...draft.profile.details, freckles: "many" }, occupation: "Pilot", personality: ["calm"] }, look: { gaze: "distance" } });
+    draft = { ...draft, locks: ["nose", "language", "head", "nationality", "clothing"] };
+    const { nose, freckles } = draft.profile.details;
+    for (let count = 0; count < 60; count++) for (const next of [fromNationality(draft), everything(draft), surpriseMe(draft), fillFrom(draft), renew(draft, APPEARANCE), renew(draft, MOOD)]) {
+      expect(next.profile).toMatchObject({ nationalities: ["ES"], occupation: "Pilot", personality: ["calm"], language: draft.profile.language, details: { nose, freckles } });
+      expect(next.prefs.look).toMatchObject({ gaze: "distance", head: draft.prefs.look.head, clothing: draft.prefs.look.clothing });
+    }
+    expect(canRenew({ ...draft, locks: [...MOOD] }, MOOD)).toBe(false);
+  });
+  it("asks for 15 expressions, a gaze and a head position, each in its own words", () => {
+    for (const label of ["Natural", "Smiling", "Gentle smile", "Happy", "Laughing", "Serious", "Sad", "Thoughtful", "Confident", "Elegant", "Shy", "Surprised", "Relaxed", "Mysterious", "Friendly"]) expect(Object.values(EXPRESSION).map((each) => each.label)).toContain(label);
+    const { profile } = chosen("PT");
+    const say = (look: object) => made(profile, { ...NEW_PREFS, look: { ...NEW_PREFS.look, ...look } }).prompt;
+    for (const [choice, all] of Object.entries({ expression: EXPRESSION, gaze: GAZE, head: HEAD })) for (const [key, { text }] of Object.entries(all)) expect(say({ [choice]: key }), key).toContain(text);
+    expect(say({ gaze: "down" })).not.toContain("looking at the camera");
+    expect(say({ gaze: "camera", pose: "away" })).not.toContain("looking away from the camera");
+  });
+});
+
+describe("suggestions with a seed", () => {
+  it("are the same every time, and others with another seed", () => {
+    const person = ({ name, profile, prefs }: Draft) => JSON.stringify([name, profile, prefs]);
+    for (const press of [fromNationality, everything, surpriseMe, (draft: Draft) => renew(draft, HAIRDO)]) {
+      const draft = { ...chosen("FR"), seed: 42 };
+      const once = press(draft);
+      expect(person(press(draft))).toBe(person(once));
+      expect(person(press(once))).toBe(person(once)); // also after it was pressed
+      if (press !== fromNationality) continue;
+      expect(person(press({ ...chosen("FR"), seed: 42 }))).toBe(person(once)); // and from somebody else
+      expect(person(press({ ...draft, seed: 43 }))).not.toBe(person(once));
+    }
+    expect(readDraft(JSON.stringify({ ...start(), seed: 42 }))!.seed).toBe(42);
+    for (const seed of ["42", -1, 1.5, undefined]) expect(readDraft(JSON.stringify({ ...start(), seed }))!.seed).toBeNull();
+  });
+  it("still never make anybody younger than 18", () => {
+    for (let seed = 0; seed < 400; seed++) expect(everything({ ...start(), seed }).profile.age).toBeGreaterThanOrEqual(18);
+  });
+});
+
+describe("the prompt", () => {
+  it("says what is unusual, and nothing about the rest", () => {
+    const { profile } = chosen("ES");
+    const plain = { ...profile, age: 50, height: 160, traits: { ...profile.traits, hair: "brown", length: "long", hairstyle: "wavy", body: "average" }, details: Object.fromEntries(DETAIL_NAMES.map((each) => [each, usualOf(each)])) as Profile["details"] };
+    expect(Object.values(detailTexts(plain.details, restOf(plain))).filter((each, at) => each && DETAIL_NAMES[at] !== "eyeShape")).toEqual([]);
+    for (const each of DETAIL_NAMES) for (const [key, { text }] of Object.entries(DETAILS[each] as Record<string, { text: string }>)) {
+      const setup = made({ ...plain, details: { ...plain.details, [each]: key } });
+      if (text && !against(each, key, restOf(plain))) expect(setup.prompt, `${each}: ${key}`).toContain(text);
+    }
+  });
+  it("keeps the face for a close picture, and the body for a far one", () => {
+    const { profile } = chosen("ES");
+    const her = { ...profile, height: 175, details: { ...NO_DETAILS, freckles: "many", "long-legs": 1, proportions: "long-legs" } as unknown as Profile["details"] };
+    const far = made(her, { ...NEW_PREFS, look: { ...NEW_PREFS.look, camera: "full-body" } });
+    expect(far.prompt).toContain("long legs");
+    expect(far.prompt).not.toContain("freckles"); // they would bring the camera closer
+    expect(far.settings.face!.prompt).toContain("many freckles"); // the pass over her face knows them
+  });
+  it("keeps one's own text while every other choice is worked into it", () => {
+    let draft = chosen("ES");
+    draft = fill(draft, { profile: { details: { ...NO_DETAILS, freckles: "subtle" }, age: 30 }, look: { camera: "professional" } });
+    const { automatic } = made(draft.profile, draft.prefs);
+    draft = edit(draft, { prefs: { prompt: automatic.replace("realistic skin texture", "a red bicycle beside her"), negative: "my own words" } });
+    draft = fill(draft, { profile: { details: { ...draft.profile.details, freckles: "many" } } });
+    draft = fill(draft, { look: { gaze: "distance" } });
+    expect(draft.prefs.prompt).toMatch(/many freckles across the face/);
+    expect(draft.prefs.prompt).not.toContain("subtle freckles");
+    for (const each of ["a red bicycle beside her", "gazing into the distance"]) expect(draft.prefs.prompt).toContain(each);
+    draft = edit(draft, { prefs: change(draft.prefs, [], { custom: "light rain. " }, { profile: draft.profile, invented: true }) });
+    expect(draft.prefs.prompt).toMatch(/light rain\.$/);
+    draft = edit(draft, { prefs: change(draft.prefs, [], { custom: "snow" }, { profile: draft.profile, invented: true }) });
+    expect(draft.prefs.prompt).toContain("snow");
+    expect(draft.prefs.prompt).not.toContain("rain");
+    expect(made(draft.profile, draft.prefs).settings.negativePrompt).toBe("my own words");
+    expect(made(draft.profile, { ...draft.prefs, prompt: null, negative: null })).toMatchObject({ prompt: expect.stringContaining("snow"), settings: { negativePrompt: expect.stringContaining("child, teenager, underage") } });
+  });
+  it("always fits, and always asks for clothes and for an adult", () => {
+    for (let count = 0; count < 300; count++) {
+      const { profile, prefs } = surpriseMe(start());
+      const { prompt, settings } = made(profile, { ...prefs, improved: true, custom: "x".repeat(500) });
+      expect(prompt.length).toBeLessThanOrEqual(MAX_PROMPT_LENGTH);
+      expect(prompt).toMatch(/wearing /);
+      expect(settings.negativePrompt).toContain("underage");
+    }
+    expect(readPrefs({ custom: "x".repeat(900) }).custom).toHaveLength(500);
+  });
+});
+
+describe("whoever was made before", () => {
+  const old = { nationalities: ["ES"], country: "ES", region: "Andalusia", city: "Seville", age: 32, height: 172, occupation: "", personality: [], traits: Object.fromEntries(TRAIT_NAMES.map((each) => [each, "auto"])), accessories: [], context: true, roll: 7 };
+  it("stays as she was: the same words, the same face, and nothing new about her", () => {
+    const profile = readProfile(old);
+    expect(profile).toMatchObject({ language: "", given: null, details: NO_DETAILS });
+    expect(made(profile).prompt).toBe("A photorealistic professional portrait of (a 32-year-old Spanish woman from Seville, Andalusia, Spain:1.15), " + made(profile).prompt.split("Spain:1.15), ")[1]);
+    const found = resolved(profile);
+    expect(faceOf(profile)).toBe(JSON.stringify([32, ["ES"], ...TRAIT_NAMES.filter((each) => each !== "body" && each !== "makeup").map((each) => found[each])])); // so her portrait still counts as hers
+    const opened = written({ ...start(), name: "Ana", profile });
+    expect(opened.profile).toMatchObject({ language: "", details: NO_DETAILS });
+    expect(faceOf(opened.profile)).toBe(faceOf(profile));
+    expect(made(opened.profile).prompt).toBe(made(profile).prompt);
+    expect(fill(opened, { profile: { age: 40 } }).profile).toMatchObject({ language: "", details: NO_DETAILS });
+    expect(Object.keys(readPrefs({ look: { expression: "happy" } }).look)).toEqual(expect.arrayContaining(Object.keys(CHOICES)));
+  });
+  it("gets only what is valid", () => {
+    expect(readProfile({ details: { nose: "button", jawline: "purple", toString: "x" }, language: " <b>Spanish ", given: 5 })).toMatchObject({ details: { nose: "button", jawline: "auto" }, language: "bSpanish", given: null });
+    expect(readProfile({})).toEqual(NEW_PROFILE);
+    const { profile } = chosen("JP");
+    expect(readProfile(JSON.parse(JSON.stringify(profile)))).toEqual(profile); // as it comes back from the database
+    expect(Object.keys(DETAILS).filter((each) => each in TRAITS || each in CHOICES)).toEqual([]); // a lock means one field
+    for (const each of Object.keys(DETAILS) as Detail[]) expect(against(each, usualOf(each), { age: 18, height: 200, hair: "white", length: "pixie", hairstyle: "slicked", body: "plus-size" })).toBeNull();
+  });
+});
+
+describe("what an independent review found", () => {
+  const own = (prompt: string, more: Partial<WomanPrefs> = {}): WomanPrefs => ({ ...NEW_PREFS, prompt, ...more });
+  it("typing instructions never cuts into the user's own text", () => {
+    const { profile } = chosen("ES");
+    const text = "My own text about rain, a cat on a wall.";
+    let prefs = own(text);
+    const typed = "a cat, light rain, long hair";
+    const steps = [...Array.from({ length: typed.length }, (_, at) => typed.slice(0, at + 1)), ...Array.from({ length: typed.length }, (_, at) => typed.slice(0, typed.length - at - 1))];
+    for (const custom of steps) {
+      prefs = change(prefs, [], { custom }, { profile, invented: true });
+      expect(prefs.prompt).toContain("My own text about rain, a cat on a wall");
+    }
+    expect(prefs.prompt).toBe(text);
+  });
+  it("taking back one choice leaves the words of another", () => {
+    const { profile, ...draft } = chosen("ES");
+    let now: Draft = { ...draft, profile: { ...profile, height: 165, traits: { ...profile.traits, body: "curvy" }, details: NO_DETAILS } };
+    now = edit(now, { prefs: { prompt: made(now.profile, now.prefs).automatic } });
+    for (const proportions of ["wide-hips", "balanced"]) now = fill(now, { profile: { details: { ...now.profile.details, proportions } } });
+    expect(now.prefs.prompt).toContain("curvy hourglass figure with wide hips");
+  });
+  it("names keep their parts when the nationality changes", () => {
+    let draft = fill(chosen("ES"), { name: "Ana García", profile: { given: "Ana" } });
+    draft = fill(draft, { profile: { nationalities: ["CN"] } });
+    expect(nameParts(draft.name, draft.profile)).toEqual({ first: "Ana", last: "García" });
+  });
+  it("clothes and places in one's own words stay", () => {
+    const base = chosen("ES");
+    const draft: Draft = { ...base, prefs: { ...base.prefs, look: { ...base.prefs.look, clothing: "auto", location: "auto", background: "auto" }, scene: { clothing: "a green silk blouse", location: "in a small bookshop" } } };
+    for (let count = 0; count < 40; count++) for (const next of [fromNationality(draft), everything(draft), surpriseMe(draft)]) expect(made(next.profile, next.prefs).prompt).toMatch(/a green silk blouse.*in a small bookshop/);
+  });
+  it("a text without weights gets none, as FLUX needs", () => {
+    const base = chosen("ES");
+    const draft: Draft = { ...base, profile: { ...base.profile, traits: { ...base.profile.traits, eyes: "brown" } }, prefs: own("A portrait of a woman, brown eyes, in a garden.") };
+    const next = fill(draft, { profile: { traits: { ...draft.profile.traits, eyes: "green" } } });
+    expect(next.prefs.prompt).toBe("A portrait of a woman, green eyes, in a garden.");
+  });
+  it("an unrelated change leaves the face of whoever was there before", () => {
+    const old = readProfile({ nationalities: ["ES"], age: 30, traits: { length: "short", hairstyle: "bun" }, roll: 4 });
+    const next = fill(written({ ...start(), name: "Ana", profile: old }), { profile: { occupation: "Pilot" } });
+    expect(next.profile.traits).toMatchObject({ length: "short", hairstyle: "bun" });
+    expect(faceOf(next.profile)).toBe(faceOf(old));
+    expect(faceOf(renew(next, ["name"]).profile)).toBe(faceOf(old)); // also when only her name is missing
+  });
+  it("the longest text that can be chosen is still accepted", () => {
+    for (let count = 0; count < 1500; count++) {
+      const { profile, prefs } = surpriseMe(start());
+      const most = { ...profile, personality: ["adventurous", "mysterious", "confident"], accessories: ["glasses", "scarf", "hat"], occupation: "Fashion designer" } as Profile;
+      const { prompt } = made(most, { ...prefs, improved: true, custom: "x".repeat(499) });
+      expect(prompt.length).toBeLessThanOrEqual(MAX_PROMPT_LENGTH);
+      expect(prompt).toContain("x".repeat(499));
+    }
+  });
+  it("a full-body picture asks for all of her, and not for a headshot", () => {
+    const { profile } = chosen("JP");
+    const { prompt } = made(profile, { ...NEW_PREFS, look: { ...NEW_PREFS.look, style: "professional", camera: "full-body" } });
+    expect(prompt).toMatch(/\(full-body photograph, head to toe, wide shot:1\.35\) of .*legs and shoes on the floor visible/);
+    expect(prompt).not.toMatch(/headshot|eyes[^,]*:1\.2/);
+  });
+});

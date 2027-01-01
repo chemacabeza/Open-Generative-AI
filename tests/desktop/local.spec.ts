@@ -525,6 +525,7 @@ test("Women Studio: a portrait, everything filled in, and still there after a re
   await page.getByRole("link", { name: "Women Studio" }).click();
   await page.getByRole("button", { name: "+ Add Another Woman" }).click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "A LoRA on this computer" }).click();
   await dialog.getByRole("list", { name: "LoRAs to add" }).getByRole("button", { name: /Lucia/ }).click();
   await dialog.getByRole("checkbox", { name: /She is an adult/ }).check();
   await dialog.getByRole("button", { name: "Add her" }).click();

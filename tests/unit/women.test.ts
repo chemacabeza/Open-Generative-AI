@@ -135,7 +135,7 @@ describe("the database", () => {
 
       // As version 5 left it, with an entry, a preset and an album.
       const old = openDb(path.join(root, "old"));
-      old.exec("DROP TABLE combinations; DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; PRAGMA user_version = 5;");
+      old.exec("DROP TABLE women_covers; ALTER TABLE jobs DROP COLUMN regenerated; ALTER TABLE jobs DROP COLUMN saved_at; DROP TABLE women_photos; DROP TABLE combinations; DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; PRAGMA user_version = 5;");
       old.prepare("INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, created_at, image_file, settings) VALUES ('a', 'h', 'local', 'm', 'old one', '2:3', 'completed', 1, 1, 'a.png', '{\"steps\":20}')").run();
       old.prepare("INSERT INTO presets (id, kind, name, value, created_at) VALUES ('p', 'image', 'mine', '{}', 1)").run();
       old.prepare("INSERT INTO photo_albums (id, url, added_at) VALUES ('x', 'https://photos.example/x', 1)").run();
@@ -145,7 +145,7 @@ describe("the database", () => {
         const db = openDb(path.join(root, "old"));
         expect(db.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
         expect(columns(db)).toEqual(wanted);
-        expect(db.prepare("SELECT * FROM jobs").all()).toEqual([{ ...before, woman: null, look: null, reference: null }]);
+        expect(db.prepare("SELECT * FROM jobs").all()).toEqual([{ ...before, woman: null, look: null, reference: null, regenerated: null, saved_at: null }]);
         expect(db.prepare("SELECT (SELECT count(*) FROM presets) + (SELECT count(*) FROM photo_albums) AS n").get()).toEqual({ n: 2 });
         expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
         if (time === 0) db.prepare("INSERT INTO women (id, favorite, added_at) VALUES ('civitai-1', 1, 1)").run();
@@ -271,8 +271,8 @@ describe("the women", () => {
     women.rename("civitai-12", "  Lucía ");
     const id = await make("civitai-11");
     expect(jobs.get(id)).toMatchObject({ status: "completed", woman: { id: "civitai-11", look: { style: "beach" } } });
-    women.cover("civitai-11", id);
-    expect(() => women.cover("civitai-12", id)).toThrow("isn’t here"); // it shows someone else
+    await women.cover("civitai-11", id);
+    await expect(women.cover("civitai-12", id)).rejects.toThrow("isn’t here"); // it shows someone else
     db.close();
     db = openDb(path.join(root, "data"));
     await previews.close();
@@ -284,6 +284,19 @@ describe("the women", () => {
     expect(jobs.ofWoman("civitai-11", 10)).toMatchObject({ total: 1, jobs: [{ id }] });
     expect(jobs.ofWoman("civitai-12", 10).jobs).toEqual([]);
     expect(() => women.remember("civitai-99", prefs)).toThrow("isn’t in the studio");
+  });
+
+  it("get their published picture back after another one took its place", async () => {
+    const [published, one] = [at("Sofia").cover, await make("civitai-11")];
+    await women.cover("civitai-11", one);
+    expect(at("Sofia")).toMatchObject({ cover: expect.stringContaining("lora="), earlier: [{ picture: published }] });
+    const own = at("Sofia").cover;
+    await women.restoreCover("civitai-11", at("Sofia").earlier[0].id);
+    expect(at("Sofia").cover).toBe(published);
+    expect(at("Sofia").earlier).toHaveLength(1);
+    await women.restoreCover("civitai-11", at("Sofia").earlier[0].id);
+    expect(at("Sofia").cover).toBe(own); // to the last byte
+    expect(at("Sofia 2").earlier).toEqual([]);
   });
 
   it("take over what was set in a separate copy, once, without changing who is known", () => {

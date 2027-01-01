@@ -19,6 +19,7 @@ import { BODY_CHANGE, bodyChange, bodyOf, cut, expected, FACE_CHANGE, headOf, in
 import type { Entry, ModelRegistry } from "./registry";
 import { type Ram, readRam, sizeOf, toStart, watchRam } from "./ram";
 import { Resident } from "./resident";
+import { fits, layOver, type Marks } from "./same";
 
 export interface Device {
   id: string;
@@ -44,8 +45,12 @@ interface Run {
   model: string;
   provenance: Provenance;
   loras: Adapter[];
+  /** For an invented character: the pass over her face, and whose profile picture it begins with. */
+  face: { pass: Pass; keep: { woman: string; who: string } | null; /** Another picture to take her face from. */ from: string | null } | null;
 }
 
+/** A face, with the points that `layOver` needs where the finder knows them. */
+export type Found = Box & { marks?: Marks };
 type Adapter = { sha256: string; file: string; name: string; strength: number };
 
 /** One start of the engine. */
@@ -61,6 +66,8 @@ interface Pass {
   from: { file: string; mask: string | null; change: number } | null;
   /** Whom this pass paints, over the scene. "join" goes over the whole picture. */
   person: { at: number; name: string; what: "body" | "join" | "face" } | null;
+  /** Instead of what is avoided in the rest of the picture. */
+  negative?: string;
 }
 
 interface Active {
@@ -165,7 +172,7 @@ export class LocalEngine implements ImageProvider {
     const { settings } = input;
     if (this.off) throw new SubmitRejected(this.off);
     if (!settings) throw new SubmitRejected("The settings for this image are missing.");
-    if (LORA_TAG.test(input.prompt)) throw new SubmitRejected(LORA_TAG_PROBLEM);
+    if (LORA_TAG.test(input.prompt) || LORA_TAG.test(settings.face?.prompt ?? "")) throw new SubmitRejected(LORA_TAG_PROBLEM);
     let model;
     let loras;
     try {
@@ -186,6 +193,8 @@ export class LocalEngine implements ImageProvider {
     const picture = edit && this.uploads?.find(edit.image);
     const mask = edit?.mask ? this.uploads?.find(edit.mask) : null;
     if (edit && (!picture || (edit.mask && !mask))) throw new SubmitRejected("The picture to change isn't here anymore. Choose it again.");
+    const own = settings.face?.from ? this.uploads?.find(settings.face.from) : null;
+    if (settings.face?.from && !own) throw new SubmitRejected("The photograph with her face isn't here anymore. Choose it again.");
     const devices = await this.listDevices();
     const device = devices.find(({ id }) => id === this.registry.device) ?? (await this.automaticDevice());
     if (device.id === "CPU" && process.env.AZULEJO_REQUIRE_GPU === "separate") throw new SubmitRejected("This copy of the studio can't use the graphics card, so that it doesn't disturb your training. Make images in the main studio.");
@@ -193,13 +202,13 @@ export class LocalEngine implements ImageProvider {
     const id = `local_${randomUUID()}`;
     // The engine only learns names made here, which sort in the chosen order. They link to the checked files.
     // A list of arguments, never a shell command, so nothing in a prompt can be run.
-    const args = ({ prompt, loras, size, steps, seed, from }: Pass) => [
+    const args = ({ prompt, loras, size, steps, seed, from, negative = settings.negativePrompt }: Pass) => [
       "--backend", device.id,
       ...(mac ? macOptions(mac, model.family, device.id) : []),
       ...weights(model),
       ...(loras.length > 0 ? ["--lora-model-dir", path.join(this.work, id, "loras")] : []),
       "-p", prompt + loras.map(({ strength }, index) => `<lora:${alias(index)}:${Number(strength.toFixed(3))}>`).join(""),
-      ...(settings.negativePrompt && PRESETS[variant].negative ? ["-n", settings.negativePrompt] : []),
+      ...(negative && PRESETS[variant].negative ? ["-n", negative] : []),
       ...(from ? ["-i", from.file, "--strength", String(from.change)] : []),
       ...(from?.mask ? ["--mask", from.mask] : []),
       "-W", String(size[0]),
@@ -255,7 +264,10 @@ export class LocalEngine implements ImageProvider {
       }))),
     ];
     const needs = device.id === "CPU" ? null : { device: device.name, bytes: model.size + ROOM };
-    this.runs.set(id, { needs, args, server, room: "enough", waited: 0, mono: settings.mono === true, passes, size, model: model.path, provenance, loras: adapters, result: { state: "queued" } });
+    const face: Run["face"] = settings.face && !mask && people.length === 0
+      ? { from: own?.path ?? null, keep: settings.face.keep && input.woman ? { woman: input.woman.id, who: settings.face.who } : null, pass: { prompt: settings.face.prompt, negative: settings.face.negative, loras: shared, size: sizes["1:1"], steps: settings.steps, seed: settings.face.seed ?? (seed + 1) % 4294967296, from: null, person: null } }
+      : null;
+    this.runs.set(id, { face, needs, args, server: face ? null : server, room: "enough", waited: 0, mono: settings.mono === true, passes, size, model: model.path, provenance, loras: adapters, result: { state: "queued" } });
     this.queue.push(id);
     this.next();
     return { providerJobId: id, device: device.name, provenance };
@@ -333,7 +345,10 @@ export class LocalEngine implements ImageProvider {
   private looking = false;
 
   /** Finds the faces in a picture, or answers null when this computer can't. */
-  faces: (file: string) => Promise<Box[] | null> = async () => null;
+  faces: (file: string) => Promise<Found[] | null> = async () => null;
+
+  /** The profile picture of an invented character, or null while there is none that shows her as `who` says. */
+  portrait: (woman: string, who: string) => Promise<Buffer | null> = async () => null;
 
   private next() {
     if (this.active || this.looking || this.hold() || this.queue.length === 0) return;
@@ -403,9 +418,9 @@ export class LocalEngine implements ImageProvider {
       }
     };
     const used = new LoraReport();
-    if (run.passes.length > 1) {
-      void this.several(run, active, work, used).then(done, (error: unknown) => {
-        if (!active.stopped) console.error("[azulejo] a picture of several people failed:", error instanceof Error ? error.message : "unknown error");
+    if (run.passes.length > 1 || run.face) {
+      void (run.face ? this.refined(run, run.face, active, work, used) : this.several(run, active, work, used)).then(done, (error: unknown) => {
+        if (!active.stopped) console.error("[azulejo] a picture in several passes failed:", error instanceof Error ? error.message : "unknown error");
         done(active.stopped ? null : { state: "failed", message: "This picture couldn't be put together. Details are in the log." });
       });
       return;
@@ -420,6 +435,64 @@ export class LocalEngine implements ImageProvider {
     const skipped = code === 0 ? used.problem(loras) : null;
     if (skipped) console.error("[azulejo] a LoRA wasn't fully applied, so the image was discarded:", used.details.slice(-4).join("\n") || "the engine never mentioned it");
     return skipped ? { state: "failed", message: skipped } : null;
+  }
+
+  /**
+   * The picture first, and then her face once more at full detail: in a picture of half of her or more, it has too few
+   * points for the color of her eyes and for her age. With her profile picture, that pass begins with her own face.
+   * Whatever is missing for it, the picture itself is always good to have.
+   */
+  private async refined(run: Run, { pass, keep, from }: NonNullable<Run["face"]>, active: Active, work: string, used: LoraReport): Promise<CheckResult | null> {
+    const [scene] = run.passes;
+    const length = Math.max(1, Math.floor(pass.steps * FACE_CHANGE));
+    const first = scene.from ? Math.max(1, Math.floor(scene.steps * scene.from.change)) : scene.steps; // from a picture, only a part of the steps is needed
+    const total = first + length;
+    let backend: string | null = null;
+    const paint = async (each: Pass, before: number, steps: number, about: string): Promise<Buffer | CheckResult | null> => {
+      const said = await this.once(run, active, work, each, used, (step, of) => `Step ${Math.min(total, before + Math.round((step / of) * steps))} of ${total}: ${about}.`);
+      if (active.stopped) return null;
+      backend ??= said.backend;
+      const problem = this.skipped(each.loras, said.code, used);
+      if (problem) return problem;
+      const result = conclude(path.join(work, "output.png"), each.size, said.log, said.code, said.signal, async () => run.provenance);
+      return result.state === "completed" ? result.load() : result;
+    };
+    const finished = (bytes: Buffer): CheckResult => ({ state: "completed", load: async () => bytes, identify: () => this.identify(run, backend, used) });
+    const largest = async (bytes: Buffer, name: string) => {
+      const file = path.join(work, name);
+      writeFileSync(file, bytes, { mode: 0o600 });
+      const found = await this.faces(file).catch(() => null);
+      return found?.toSorted((a, b) => b.width * b.height - a.width * a.height)[0] ?? null;
+    };
+
+    const made = await paint(scene, 0, first, "the photograph");
+    if (!Buffer.isBuffer(made)) return made;
+    try {
+      const face = await largest(made, "scene.png");
+      if (active.stopped) return null;
+      if (!face) return finished(made);
+      let picture = made;
+      const own = !face.marks ? null : from ? readFileSync(from) : keep ? await this.portrait(keep.woman, keep.who) : null;
+      if (own && face.marks) {
+        const { default: sharp } = await import("sharp");
+        const profile = await sharp(own).removeAlpha().png().toBuffer(); // the finder reads the same points as the picture is made of
+        const hers = await largest(profile, "profile.png");
+        if (active.stopped) return null;
+        if (hers?.marks && fits(hers.marks, face.marks)) picture = await layOver(made, { ...face, marks: face.marks }, profile, { ...hers, marks: hers.marks });
+      }
+      const part = headOf([face], 0, run.size, pass.size);
+      const [file, outline] = [path.join(work, "part.png"), path.join(work, "mask.png")];
+      const mask = maskOf(part, [face], 0, run.size, "face");
+      writeFileSync(file, await cut(picture, part, pass.size), { mode: 0o600 });
+      writeFileSync(outline, await maskFile(mask, part, pass.size), { mode: 0o600 });
+      const painted = await paint({ ...pass, from: { file, mask: outline, change: FACE_CHANGE } }, first, length, "her face");
+      if (!Buffer.isBuffer(painted)) return painted && finished(made);
+      return finished(await putBack(picture, painted, part, mask));
+    } catch (error) {
+      if (active.stopped) return null;
+      console.error("[azulejo] the pass over a face failed, so the picture stays as it was:", error instanceof Error ? error.message : "unknown error");
+      return finished(made);
+    }
   }
 
   /** The scene first, and then each person in a pass of her own that only sees her part of the picture. */

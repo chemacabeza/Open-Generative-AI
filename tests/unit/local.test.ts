@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { copyFormats, relativePath, sortLoras } from "../../src/lib/loraList";
 import { DEFAULT_LOCAL_SETTINGS, type AppliedLora, type LocalLora, type LoraSort } from "../../src/lib/models";
+import { AUTO_LOOK } from "../../src/lib/women";
 import { openDb, type Db } from "../../src/lib/server/db";
 import { JobConflict, JobService } from "../../src/lib/server/jobService";
 import { inspectFile } from "../../src/lib/server/local/checkpoint";
@@ -442,6 +443,55 @@ esac`,
       expect(calls()).toHaveLength(10);
     }, 15_000);
 
+    describe("the face of an invented character", () => {
+      const who = "created-11111111-1111-4111-8111-111111111111";
+      const marks = [[530, 210], [590, 210], [560, 240], [540, 270], [580, 270]] as const;
+      const face = { prompt: "her face", negative: "somebody else", who: "her", seed: 77, keep: true };
+      beforeEach(() => {
+        input = { mode: "local", model, prompt: "the photograph", aspectRatio: "2:3", woman: { id: who, look: AUTO_LOOK }, settings: { ...DEFAULT_LOCAL_SETTINGS, seed: 5, negativePrompt: "blur", face } };
+        engine.faces = async () => [{ ...box(500), marks }];
+      });
+
+      it("is painted once more, with words and a seed of its own", async () => {
+        await make();
+        await until(1, "completed");
+        expect(jobs.get(uuid(1))).toMatchObject({ width: 832, height: 1216 });
+        const [scene, close, ...more] = calls();
+        expect(more).toEqual([]);
+        expect(scene).toContain("|-p|the photograph|-n|blur|-W|832|-H|1216|");
+        expect(close).toContain("|-p|her face|-n|somebody else|");
+        for (const part of ["|-W|1024|-H|1024|", "--seed|77|", "|-i|", "|--mask|"]) expect(close).toContain(part);
+      });
+
+      it("begins with her profile picture when that is kept, and only then", async () => {
+        const asked: string[][] = [];
+        const looked: string[] = [];
+        const { default: sharp } = await import("sharp");
+        const own = await sharp({ create: { width: 832, height: 1216, channels: 3, background: "#c88" } }).webp().toBuffer();
+        engine.portrait = async (...words) => (asked.push(words), own);
+        engine.faces = async (file) => (looked.push(path.basename(file)), [{ ...box(500), marks }]);
+        await make();
+        await until(1, "completed");
+        expect([asked, looked]).toEqual([[[who, "her"]], ["scene.png", "profile.png"]]);
+        await jobs.create(uuid(2), { ...input, settings: { ...input.settings!, face: { ...face, seed: null, keep: false } } }, "xl").submission;
+        await until(2, "completed");
+        expect(asked).toHaveLength(1);
+        expect(calls().at(-1)).toContain("--seed|6|");
+      });
+
+      it("is left as it is when it can't be found", async () => {
+        for (const [n, faces] of [[1, null], [2, []]] as const) {
+          engine.faces = async () => faces && [...faces];
+          await jobs.create(uuid(n), input, "xl").submission;
+          await until(n, "completed");
+          expect(calls()).toHaveLength(n);
+        }
+        engine.faces = async () => Promise.reject(new Error("no detector"));
+        await jobs.create(uuid(3), input, "xl").submission;
+        await until(3, "completed");
+      });
+    });
+
     it("works without a face detector, and stops between passes", async () => {
       await make();
       await until(1, "completed");
@@ -643,7 +693,7 @@ esac`,
 
 it("brings an older library up to date without losing anything", () => {
   const db = openDb(root);
-  db.exec("DROP TABLE combinations; DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; ALTER TABLE jobs DROP COLUMN settings; ALTER TABLE jobs DROP COLUMN model_name; ALTER TABLE jobs DROP COLUMN device; ALTER TABLE jobs DROP COLUMN provenance; ALTER TABLE jobs DROP COLUMN cloud; ALTER TABLE jobs DROP COLUMN media; ALTER TABLE jobs DROP COLUMN extra_files; DROP TABLE presets; PRAGMA user_version = 1;");
+  db.exec("DROP TABLE women_covers; ALTER TABLE jobs DROP COLUMN regenerated; ALTER TABLE jobs DROP COLUMN saved_at; DROP TABLE women_photos; DROP TABLE combinations; DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; ALTER TABLE jobs DROP COLUMN settings; ALTER TABLE jobs DROP COLUMN model_name; ALTER TABLE jobs DROP COLUMN device; ALTER TABLE jobs DROP COLUMN provenance; ALTER TABLE jobs DROP COLUMN cloud; ALTER TABLE jobs DROP COLUMN media; ALTER TABLE jobs DROP COLUMN extra_files; DROP TABLE presets; PRAGMA user_version = 1;");
   db.prepare("INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, created_at) VALUES (?, 'h', 'demo', 'demo-print', 'old', '1:1', 'failed', 1, 1)").run(uuid(1));
   db.close();
   const upgraded = openDb(root);

@@ -8,7 +8,7 @@
 | Azulejo Studio in Docker | Leave it as it is. Models and LoRAs are used where they are. `./run.sh adopt` copies albums, people, favorites and combinations. |
 | Azulejo Studio for the desktop | The Open Generative AI app keeps its own library. **Bring in images from the web version** in the README describes how to import one. |
 
-The database is now version 11. Every step is made at the first start, in one transaction, and only adds. The steps up to 8 are described below. Versions 9 to 11 add tables for people, saved combinations and picture quality.
+The database is now version 13. Every step is made at the first start, in one transaction, and only adds. The steps up to 8 are described below. Versions 9 to 11 add tables for people, saved combinations and picture quality.
 
 ## Database versions up to 8
 
@@ -18,7 +18,7 @@ Version 0.5.0 updates a version 3 library (0.4.x) the first time it opens it, in
 - A new table `presets`.
 - A new folder `uploads` next to `images`.
 
-No existing column, row or image is changed. Version 5 only adds four empty tables for the Google Photos library (`photo_albums`, `photo_images`, `photo_items` and `photo_datasets`). Version 6 adds two empty columns to `jobs` (`woman` and `look`) and the empty table `women`, for Women Studio. **An older version refuses to open a newer library**, so make a backup first. Version 7 adds one more empty column to `jobs` (`reference`) and four empty tables for the Prompt Gallery (`image_prompts`, `prompt_notes`, `prompt_templates` and `prompt_settings`). Version 8 adds one more empty table, `prompt_presets`, for looks from a table.
+No existing column, row or image is changed. Version 5 only adds four empty tables for the Google Photos library (`photo_albums`, `photo_images`, `photo_items` and `photo_datasets`). Version 6 adds two empty columns to `jobs` (`woman` and `look`) and the empty table `women`, for Women Studio. **An older version refuses to open a newer library**, so make a backup first. Version 7 adds one more empty column to `jobs` (`reference`) and four empty tables for the Prompt Gallery (`image_prompts`, `prompt_notes`, `prompt_templates` and `prompt_settings`). Version 8 adds one more empty table, `prompt_presets`, for looks from a table. Versions 9 to 11 add tables for whom each LoRA shows, the quality of pictures and the LoRA Mixer’s combinations. Version 12 adds one empty column to `women` (`profile`) and the empty table `women_photos`, for “Create a Woman”. Version 13 adds two empty columns to `jobs` (`regenerated` and `saved_at`) and the empty table `women_covers` for earlier profile pictures, for “Regenerate Woman”.
 
 ## Back up
 

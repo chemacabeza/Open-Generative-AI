@@ -157,6 +157,7 @@ describe.skipIf(process.platform !== "linux")("the graphics card", { timeout: 40
     writeFileSync(path.join(fake.app, "modules/async_worker.py"), WORKER);
     writeFileSync(path.join(fake.app, "main.py"), MAIN);
     writeFileSync(path.join(fake.app, "modules/default_pipeline.py"), PIPELINE);
+    writeFileSync(path.join(fake.app, "torch.py"), "class cuda:\n  is_available = staticmethod(lambda: True)\n  mem_get_info = staticmethod(lambda *_: (20_000_000_000, 24_000_000_000))\n  memory_reserved = staticmethod(lambda *_: 0)\n"); // the same answer on every computer
     const child = run("main.py");
     let said = "";
     child.stdout!.on("data", (text) => (said += text));

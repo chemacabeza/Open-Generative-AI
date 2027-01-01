@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { JobList, JobView } from "@/lib/jobs";
+import type { Original } from "@/lib/regenerate";
 import type { CivitaiOffer, WomenState } from "@/lib/women";
 
-export type WomenAnswer = WomenState & { added?: string; offer?: CivitaiOffer };
+export type WomenAnswer = WomenState & { added?: string; saved?: string; offer?: CivitaiOffer; original?: Original };
 /** Sends one action. Null means that it wasn't done, and why is told to whoever asked. */
 export type WomenAct = (action: string, body?: object) => Promise<WomenAnswer | null>;
 
@@ -44,7 +45,7 @@ export function useWomen(setProblem: (problem: string | null) => void) {
       },
     [take],
   );
-  return { state, actFor };
+  return { state, actFor, read };
 }
 
 /** Everything that was made of one woman. What the studio follows right now is newer than what was read. */
@@ -52,6 +53,7 @@ export function useHistory(woman: string | null, live: readonly JobView[]) {
   const [read, setRead] = useState<{ woman: string; jobs: JobView[] } | null>(null);
   const [limit, setLimit] = useState(60);
   const [total, setTotal] = useState(0);
+  const [asked, setAsked] = useState(0);
   // Changes when a picture of hers begins, ends or is deleted.
   const stamp = live.filter((job) => job.woman?.id === woman).map(({ id, status }) => `${id}${status}`).join();
   useEffect(() => {
@@ -67,9 +69,9 @@ export function useHistory(woman: string | null, live: readonly JobView[]) {
     return () => {
       late = true;
     };
-  }, [woman, stamp, limit]);
+  }, [woman, stamp, limit, asked]);
   const known = new Map(live.map((job) => [job.id, job]));
   const old = read?.woman === woman ? read.jobs : [];
   const fresh = live.filter((job) => job.woman?.id === woman && !old.some(({ id }) => id === job.id));
-  return { jobs: [...fresh, ...old.map((job) => known.get(job.id) ?? job)], total, more: () => setLimit((now) => now + 60) };
+  return { jobs: [...fresh, ...old.map((job) => known.get(job.id) ?? job)], total, more: () => setLimit((now) => now + 60), refresh: () => setAsked((now) => now + 1) };
 }

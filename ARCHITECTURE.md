@@ -30,6 +30,11 @@ The same server runs in the browser version, inside Electron (`desktop/`) and in
 | `src/app/studio`, `workflow`, `agents`, `canvas`, `assistant` | Their pages, in the shared frame `src/components/cloud/CloudStudio.tsx` |
 | `docker/adopt.py` | Copies albums, people, favorites and combinations from an Azulejo Studio, which it only reads |
 | `src/lib/women.ts` | Women Studio's choices, prompt and automatic settings, shared by page and server |
+| `src/lib/profile.ts`, `countries.ts`, `people.ts` (names), `draft.ts` | "Create a Woman": who a character is, what "Automatic" stands for, the random buttons and the words for the prompt |
+| `src/lib/details.ts`, `languages.ts` | The finer points of her looks with what contradicts what, and the native languages. "auto" adds nothing to a prompt, so characters from before stay the same |
+| `src/lib/regenerate.ts` | Regenerate Woman: its modes, prompts and requests for Local AI and MuAPI, shared by page and server |
+| `src/lib/womenFilter.ts` | The filters for women, from what the user entered and then from their own pages |
+| `public/women/` | One picture per option. All were made with RealVisXL on this computer, of the same invented person |
 | `src/lib/server/women/` | Finds the women in the LoRA library, and remembers names, favorites and settings |
 | `src/lib/server/photos/` | Google Photos links, imported pictures stored once by SHA-256, and the official Photos Picker |
 | `src/lib/server/previews/` | Pictures of published LoRAs: synchronization, one folder per model, matching by SHA-256 |

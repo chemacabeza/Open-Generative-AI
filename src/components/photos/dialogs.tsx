@@ -1,5 +1,5 @@
 /* eslint-disable @next/next/no-img-element -- the user's own files */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { linksIn, personOf, thumbUrl, type PhotoAlbum, type PhotoImage, type PhotosState } from "@/lib/photos";
 import type { LocalLora } from "@/lib/models";
 import { LoraPicture } from "../LoraPicture";
@@ -9,10 +9,11 @@ import type { PhotoAct } from "./usePhotos";
 
 export function Dialog({ title, wide, children, onClose }: { title: string; wide?: boolean | "full"; children: (close: () => void) => ReactNode; onClose: () => void }) {
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
+  const id = useId(); // one may open on top of another
   useEffect(() => dialog?.showModal(), [dialog]);
   return (
-    <dialog ref={setDialog} aria-labelledby="photo-dialog" onClose={onClose} className={`m-auto max-h-[calc(100vh-2rem)] ${wide === "full" ? "w-[min(84rem,calc(100vw-2rem))]" : wide ? "w-[min(44rem,calc(100vw-2rem))]" : "w-[min(32rem,calc(100vw-2rem))]"} overflow-y-auto rounded-xl border border-edge bg-card p-5 text-ink backdrop:bg-shade/55 sm:p-6`}>
-      <h2 id="photo-dialog" className="font-display text-xl font-semibold">{title}</h2>
+    <dialog ref={setDialog} aria-labelledby={id} onClose={(event) => event.target === event.currentTarget && onClose()} className={`m-auto max-h-[calc(100vh-2rem)] ${wide === "full" ? "w-[min(84rem,calc(100vw-2rem))]" : wide ? "w-[min(44rem,calc(100vw-2rem))]" : "w-[min(32rem,calc(100vw-2rem))]"} overflow-y-auto rounded-xl border border-edge bg-card p-5 text-ink backdrop:bg-shade/55 sm:p-6`}>
+      <h2 id={id} className="font-display text-xl font-semibold">{title}</h2>
       {children(() => dialog?.close())}
     </dialog>
   );

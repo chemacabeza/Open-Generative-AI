@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { FAMILY_LABEL } from "@/lib/models";
 import type { Candidate, CivitaiOffer } from "@/lib/women";
 import { upload as uploadPicture } from "../FilePicker";
@@ -9,7 +9,7 @@ import { Dialog } from "../photos/dialogs";
 import type { WomenAct } from "./useWomen";
 
 const PART = 32 * 1024 * 1024;
-const WAYS = { here: "A LoRA on this computer", file: "A LoRA file", civitai: "From Civitai" } as const;
+const WAYS = { details: "Create from Details", here: "A LoRA on this computer", file: "A LoRA file", civitai: "From Civitai" } as const;
 type Way = keyof typeof WAYS;
 type Review = { kind: "lora"; candidate: Candidate } | { kind: "civitai"; offer: CivitaiOffer };
 
@@ -33,12 +33,14 @@ interface Props {
   start: Candidate | null;
   pictures: PreviewLibrary;
   actFor: (tell: (problem: string | null) => void) => WomenAct;
+  /** The form for somebody who has no LoRA. */
+  details: (close: () => void) => ReactNode;
   onAdded: (id: string) => void;
   onClose: () => void;
 }
 
-export function AddWoman({ candidates, start, pictures, actFor, onAdded, onClose }: Props) {
-  const [way, setWay] = useState<Way>("here");
+export function AddWoman({ candidates, start, pictures, actFor, details, onAdded, onClose }: Props) {
+  const [way, setWay] = useState<Way>("details");
   const [review, setReview] = useState<Review | null>(start && { kind: "lora", candidate: start });
   const [problem, setProblem] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -66,16 +68,17 @@ export function AddWoman({ candidates, start, pictures, actFor, onAdded, onClose
   };
 
   return (
-    <Dialog title={review ? "Check and save" : "Add another woman"} wide onClose={onClose}>
+    <Dialog title={review ? "Check and save" : way === "details" ? "Create a Woman" : "Add another woman"} wide={!review && way === "details" ? "full" : true} onClose={onClose}>
       {(close) => (
         <div className="mt-4 grid gap-4">
           {review ? (
             <ReviewForm review={review} pictures={pictures} actFor={actFor} onBack={start ? null : () => setReview(null)} onAdded={(id) => (close(), onAdded(id))} />
           ) : (
             <>
-              <div role="group" aria-label="Where her LoRA is" className="flex flex-wrap gap-2">
+              <div role="group" aria-label="How to add her" className="flex flex-wrap gap-2">
                 {(Object.keys(WAYS) as Way[]).map((each) => <button key={each} type="button" aria-pressed={way === each} className={`btn rounded-xl ${way === each ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={() => (setWay(each), setProblem(null))}>{WAYS[each]}</button>)}
               </div>
+              {way === "details" && details(close)}
               {way === "here" && (
                 <>
                   <p className="text-sm leading-relaxed text-soft">These LoRAs belong to nobody in the studio yet. New trainings appear here by themselves.</p>
@@ -127,7 +130,7 @@ export function AddWoman({ candidates, start, pictures, actFor, onAdded, onClose
                 </form>
               )}
               {problem && <p role="alert" className="rounded-xl bg-clay-wash px-3 py-2 text-sm">{problem}</p>}
-              <button type="button" className="btn justify-self-end rounded-xl" onClick={close}>Close</button>
+              {way !== "details" && <button type="button" className="btn justify-self-end rounded-xl" onClick={close}>Close</button>}
             </>
           )}
         </div>

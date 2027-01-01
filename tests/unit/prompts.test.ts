@@ -14,7 +14,7 @@ import type { LocalModel } from "@/lib/models";
 import { FakeOllama, SEEN } from "../support/fakeOllama";
 
 const LORA = { sha256: "a".repeat(64), name: "Elif", family: "sdxl", origin: "trained", strength: 0.7, why: "", words: ["elifazl woman"] } as const;
-const woman = (id: string, name: string, model: number, words: string[] = []): Woman => ({ id, name, about: null, cover: null, gallery: { model, pictures: 1 }, album: null, loras: [{ ...LORA, name, words }], problem: null, favorite: false, added: false, prefs: NEW_PREFS, looks: [], images: 0 });
+const woman = (id: string, name: string, model: number, words: string[] = []): Woman => ({ id, name, about: null, profile: null, page: null, cover: null, portrait: null, earlier: [], gallery: { model, pictures: 1 }, album: null, loras: [{ ...LORA, name, words }], problem: null, favorite: false, added: false, prefs: NEW_PREFS, looks: [], images: 0 });
 const MODEL = { id: "m", name: "RealVisXL", family: "sdxl", variant: "standard", available: true } as LocalModel;
 
 describe("the words for a photograph", () => {

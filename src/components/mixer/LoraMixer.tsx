@@ -7,7 +7,7 @@ import {
 import { LORA_LIMITS, PRESETS, sizesFor, type CatalogView, type LocalState } from "@/lib/models";
 import { LOOKS } from "@/lib/looks";
 import { TESTED } from "@/lib/tested";
-import { DEFAULT_STRENGTH, type Woman } from "@/lib/women";
+import { DEFAULT_STRENGTH, isCreated, type Woman } from "@/lib/women";
 import type { Confirmation } from "../ConfirmDialog";
 import { describe, type Shown } from "../library/describe";
 import { FIELD } from "../library/shared";
@@ -99,7 +99,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
 
   const all = useMemo(() => describe(local.loras, catalog, pictures.previews), [local.loras, catalog, pictures.previews]);
   // Files that were recognized as the same person are more versions of her, not somebody else.
-  const women = useMemo(() => (state?.women ?? []).map((woman) => {
+  const women = useMemo(() => (state?.women ?? []).filter(({ id, loras }) => !isCreated(id) || loras.length > 0).map((woman) => {
     const known = new Set(woman.loras.map(({ sha256 }) => sha256));
     const more = woman.loras.length === 0 ? [] : all.filter(({ sha256, model }) => model && woman.id === `civitai-${model.id}` && !known.has(sha256));
     return more.length === 0 ? woman : { ...woman, loras: [...woman.loras, ...more.map(({ sha256, name, family, allWords }) => ({ ...woman.loras[0], sha256, name, family, words: allWords, strength: DEFAULT_STRENGTH, origin: "added" as const, why: "Recognized as the same person. The studio’s usual strength." }))] };

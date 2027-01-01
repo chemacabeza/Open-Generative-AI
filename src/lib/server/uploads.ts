@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
 import type { MediaType } from "../cloud/tools";
@@ -54,7 +54,26 @@ export class Uploads {
     }
   }
 
-  /** Only IDs that `save` made are accepted, so a request can never name another file. */
+  /** Keeps a picture that is on this computer already. The same content is there once, under the same ID. */
+  keep(bytes: Buffer): Upload {
+    const info = inspectImage(bytes);
+    if (!info) throw new ValidationError("That picture can't be read.");
+    const id = createHash("sha256").update(bytes).digest("hex").replace(/^(.{8})(.{4})(.{3})(.{3})(.{12}).*$/, "$1-$2-8$3-8$4-$5"); // a UUID of the kind that may say anything
+    const target = path.join(this.dir, `${id}.${info.ext}`);
+    if (existsSync(target)) utimesSync(target, new Date(), new Date()); // it is about to be used again
+    else {
+      const part = path.join(this.dir, `.${randomUUID()}.part`);
+      try {
+        writeFileSync(part, bytes, { flag: "wx", mode: 0o600, flush: true });
+        renameSync(part, target);
+      } finally {
+        rmSync(part, { force: true });
+      }
+    }
+    return { id, size: bytes.length, path: target, type: "image", ...info };
+  }
+
+  /** Only IDs that `save` and `keep` made are accepted, so a request can never name another file. */
   find(id: unknown): Upload | null {
     if (typeof id !== "string" || !ID.test(id) || !existsSync(this.dir)) return null;
     const name = readdirSync(this.dir).find((each) => FILE.exec(each)?.[1] === id);

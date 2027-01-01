@@ -19,8 +19,8 @@ const SOURCES = { preset: SOURCE_LABEL.preset, unassigned: "Looks without a char
 const COLOR: Record<string, string> = { preset: "bg-wash text-ink", original: "bg-cobalt text-on-cobalt", suggested: "bg-wash text-cobalt-deep", edited: "bg-clay-wash text-clay" };
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-export type Change = "woman" | "clothing" | "location" | "background" | "pose" | "lighting";
-export const CHANGE_LABEL: Record<Change, string> = { woman: "Change Woman", clothing: "Change Clothing", location: "Change Location", background: "Change Background", pose: "Change Pose", lighting: "Change Lighting" };
+export type Change = "woman" | "clothing" | "location" | "background" | "pose" | "expression" | "lighting";
+export const CHANGE_LABEL: Record<Change, string> = { woman: "Change Woman", clothing: "Change Clothing", location: "Change Location", background: "Change Background", pose: "Change Pose", expression: "Change Expression", lighting: "Change Lighting" };
 
 interface Props {
   cards: PromptCard[] | null;

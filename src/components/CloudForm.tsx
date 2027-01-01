@@ -182,7 +182,7 @@ export function CloudForm({ kinds, draft: saved, liveSetup, busy, onDraft, onGen
   );
 }
 
-function Setting({ field, value, onChange }: { field: CloudField; value: CloudValue | undefined; onChange: (value: CloudValue | undefined) => void }) {
+export function Setting({ field, value, onChange }: { field: CloudField; value: CloudValue | undefined; onChange: (value: CloudValue | undefined) => void }) {
   const { key, type, label, help, options, min, max, step, required } = field;
   if (type === "list") return <ListSetting field={field} value={Array.isArray(value) ? value : []} onChange={(next) => onChange(next.length > 0 ? next : undefined)} />;
   if (type === "switch") {

@@ -5,6 +5,8 @@ import sharp from "sharp";
 import type { Offer, OffersView, OfferView } from "../../offers";
 import { OFFER_FOLDERS } from "../../offers";
 import type { Downloads, Wanted } from "../hub/downloads";
+import type { LocalLora } from "../../models";
+import type { Extra } from "../../women";
 import { ModelError } from "../local/checkpoint";
 import known from "./offers.json";
 
@@ -42,6 +44,15 @@ export class Offers {
     private readonly get: typeof fetch = fetch,
   ) {
     this.folder = path.join(data, "mixer-offers");
+  }
+
+  /** Those that are on this computer, as Women Studio adds them to a picture. */
+  installed(loras: readonly Pick<LocalLora, "sha256" | "family">[]): Extra[] {
+    const here = new Map(loras.map((each) => [each.sha256, each]));
+    return this.list.flatMap(({ sha256, title, words, strength }) => {
+      const file = here.get(sha256);
+      return file ? [{ sha256, name: title, family: file.family, words, strength }] : [];
+    });
   }
 
   view(): OffersView {
