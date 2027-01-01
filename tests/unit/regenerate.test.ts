@@ -61,14 +61,15 @@ describe("regenerating", () => {
   });
 
   it("paints a face from a photograph with her own colors, and not with what goes with a country", () => {
-    const her = { ...vera, profile: { ...profile, nationalities: ["NG"], country: "NG", city: "Enugu", traits: { ...profile.traits, skin: "light", hair: "blonde", eyes: "blue" } } } as typeof vera;
+    const her = { ...vera, profile: { ...profile, nationalities: ["NG"], country: "NG", city: "Enugu", traits: { ...profile.traits, skin: "light", hair: "blonde", eyes: "blue" }, accessories: ["glasses"] } } as typeof vera;
     for (const mode of MODE_NAMES) {
       const { form, prompt, settings } = of(her, mode, { face: true, ...(mode === "custom" && { change: "reading a book" }) });
       expect(form.face).toBe(true);
       expect(settings.face!.prompt, mode).toMatch(/^A photorealistic close-up portrait of \(a fair-skinned woman:1\.25\), \(light skin:1\.2\), .*hair.*blue eyes/);
       expect(settings.face!.prompt).not.toContain("Nigeria");
       for (const each of ["dark skin", "brown eyes"]) expect(settings.face!.negative).toContain(each);
-      expect(prompt).toContain("(light skin:1.2)");
+      expect(prompt).toContain("(light skin:1.2), with "); // her glasses stay as well
+      for (const text of [prompt, settings.face!.prompt]) expect(text).toMatch(/with [^,]*glasses/);
     }
   });
 
