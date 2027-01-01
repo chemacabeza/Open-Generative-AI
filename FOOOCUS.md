@@ -44,7 +44,7 @@ Without `OGA_FOOOCUS_MODELS`, the studio's own `Models` and `LoRAs` folders are 
 
 - At every start, all folders inside are searched, except hidden ones and those called `cache` or `caches`. The first bytes of each `.safetensors` file say whether it is an SDXL or Stable Diffusion 1.5 checkpoint, a LoRA, an SDXL refiner, a VAE, an embedding or a ControlNet model. Names don't matter.
 - Files are **linked, not copied**, in `Fooocus/.service/library`. A file that appears under several names or in several folders is listed once. The originals are only read.
-- Only `.safetensors` files are linked. Older formats such as `.ckpt`, `.pt` and `.bin` can contain programs, which Fooocus would run. Fooocus' own helpers have such formats and come from its makers.
+- Only `.safetensors` files are linked. Older formats such as `.ckpt`, `.pt` and `.bin` can contain programs, which Fooocus would run. The exception are Fooocus' own helpers and the prompt expansion model, which only exist like that. So only use helper folders whose files came from Fooocus itself.
 - Fooocus makes pictures with SDXL models. Stable Diffusion 1.5 models can only be its refiner.
 - Fooocus knows only its own ControlNet, inpainting, upscaling, CLIP vision and safety models, and downloads the one that a function needs when you first use it. If your model folder has folders called `controlnet`, `inpaint`, `upscale_models`, `clip_vision`, `safety_checker` or `vae_approx`, they are used and downloads go there. Otherwise they go to `Fooocus/models`.
 - The prompt expansion model (350 MB) is linked if a `fooocus_expansion` folder has it. Otherwise it is downloaded once.

@@ -5,6 +5,7 @@ requests through a socket file that only this account can use. Nothing that is a
 path or an option: everything comes from the settings in .env. Only Python's own library is needed."""
 import contextlib
 import fcntl
+import filecmp
 import hashlib
 import http.client
 import json
@@ -139,22 +140,19 @@ def files(roots):
                     yield file
 
 
-def same(one, other):
-    """Whether two files of the same size are copies. 64 places are compared, because whole models would take minutes."""
-    size = one.stat().st_size
-    with open(one, "rb") as first, open(other, "rb") as second:
-        for at in range(64):
-            for file in (first, second):
-                file.seek(max(0, size - 4096) * at // 63)
-            if first.read(4096) != second.read(4096):
-                return False
-    return True
+def same(one, other, known):
+    """Whether two files of the same size are copies. They are read completely once, and the answer is remembered."""
+    key = " ".join("{0.st_dev}:{0.st_ino}:{0.st_size}:{0.st_mtime_ns}".format(file.stat()) for file in (one, other))
+    if key not in known:
+        known[key] = filecmp.cmp(one, other, shallow=False)
+    return known[key]
 
 
 def discover(roots):
     """Finds the models once each: several names of one file, or copies with the same name, count as one."""
     kinds = {"checkpoint": [], "lora": [], "vae": [], "embedding": [], "controlnet": []}
     places, expansion, seen, named = {}, None, set(), {}
+    known = read(OWN / "copies.json", {})
     for file in files(roots):
         try:
             about = file.stat()
@@ -173,10 +171,11 @@ def discover(roots):
             continue
         seen.add((about.st_dev, about.st_ino))
         twins = named.setdefault((file.name, about.st_size), [])
-        if any(same(file, twin) for twin in twins):
+        if any(same(file, twin, known) for twin in twins):
             continue
         twins.append(file)
         kinds[kind].append({"name": file.name, "path": str(file), "bytes": about.st_size, "family": family})
+    write(OWN / "copies.json", known)
     return kinds, places, expansion
 
 

@@ -83,12 +83,15 @@ describe.skipIf(process.platform !== "linux")("Fooocus", { timeout: 40_000 }, ()
     weights("a/mine.safetensors", "first");
     weights("b/mine.safetensors", "first");
     weights("c/mine.safetensors", "other");
+    const middle = path.join(fake.models, "d/mine.safetensors"); // differs in one place only
+    mkdirSync(path.dirname(middle));
+    writeFileSync(middle, readFileSync(path.join(fake.models, "a/mine.safetensors")).fill("y", 20_001, 20_002));
     fake.checkpoint("refiner.safetensors", { "model.diffusion_model.input_blocks.0.0.weight": [1], "first_stage_model.decoder.conv_in.weight": [1], "conditioner.embedders.0.model.weight": [1] });
     const list = Buffer.from("[]");
     writeFileSync(path.join(fake.models, "list.safetensors"), Buffer.concat([Buffer.from([2, 0, 0, 0, 0, 0, 0, 0]), list]));
     fake.set({ OGA_FOOOCUS_MODELS: "central" }); // from the app's own folder
     const { out } = await fake.run("models");
-    expect(linked("lora")).toEqual(["mine (c).safetensors", "mine.safetensors"]);
+    expect(linked("lora")).toEqual(["mine (c).safetensors", "mine (d).safetensors", "mine.safetensors"]);
     expect(out).toContain("refiner refiner.safetensors");
     expect(existsSync(path.join(fake.app, ".service/library/checkpoint/refiner.safetensors"))).toBe(true); // the link works
     await expect(studio().act("start")).rejects.toThrow("No SDXL model was found"); // a refiner alone isn't enough
