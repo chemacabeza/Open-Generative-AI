@@ -232,7 +232,7 @@ export function randomAppearance(profile: Profile, locked: ReadonlySet<string>, 
 // ---------- The prompt ----------
 
 const joined = (all: string[]) => (all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : (all[0] ?? ""));
-const article = (text: string) => `${/^(?:[aeiou]|8|18\b|11\b)/i.test(text) ? "an" : "a"} ${text}`;
+export const article = (text: string) => `${/^(?:[aeiou]|8|18\b|11\b)/i.test(text) ? "an" : "a"} ${text}`;
 
 /** "Seville, Andalusia, Spain" */
 export const originOf = ({ city, region, country }: Pick<Profile, "city" | "region" | "country">) => [city, region === city ? "" : region, country ? placeName(country) : ""].filter(Boolean).join(", ");

@@ -198,7 +198,7 @@ OGA_FOOOCUS_MODELS=/path/to/AI-Models
 
 The quickest way is **+ Add Another Woman**. Choose a nationality and press **Save and Generate**: everything else is filled in. She needs no LoRA.
 
-- **What a nationality suggests.** First and last name, a real country, region and city, and a native language, for 203 nationalities. All of it comes from lists in the app, without the internet. Her looks are chosen by chance, and never by her nationality. Nobody is younger than 18.
+- **What a nationality suggests.** First and last name, a real country, region and city, and a native language, for 203 nationalities. All of it comes from lists in the app, without the internet. Her looks are chosen by chance, and never by her nationality. What you choose comes first in the prompt, so a model’s idea of a country doesn’t replace it. Nobody is younger than 18.
 - **Changing it.** Every field can be changed. What you change stays when you press a random button, and a lock keeps the rest too. *Generate Complete Profile* makes somebody new with the same nationality, *Randomize All* and *Surprise Me* anybody, and the small buttons only one part. *Reset Form* begins again.
 - **What goes together.** Hair that is very short can’t be tied, and nobody of 20 has silver strands. Suggestions avoid that. When you choose it yourself, the form says what the picture leaves out.
 - **The prompt** is written while you choose, and can be edited, improved, copied and restored. Later choices are still worked into your own text. **Custom instructions** are always added at the end. While Fooocus runs, **Use in Fooocus** copies the prompt and opens it.

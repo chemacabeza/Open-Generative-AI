@@ -85,7 +85,7 @@ describe("a draft", () => {
     const setup = made(profile);
     expect(setup).toMatchObject({ lora: null, model: { name: "RealVisXL_V5.0_fp16" }, ratio: "2:3", size: [832, 1216], settings: { steps: 30, guidance: 6.5, sampler: "euler_a", seed: null } });
     expect(setup.settings.loras).toBeUndefined();
-    expect(setup.prompt).toMatch(/^A photorealistic professional portrait of \(a 41-year-old Japanese woman from Tokyo, Japan:1\.15\), short stature, about 160 cm tall, \(face in her early forties.*eyes.*hair.* skin, /);
+    expect(setup.prompt).toMatch(/^A photorealistic professional portrait of \(an? [a-z -]+-skinned woman:1\.25\), \(a 41-year-old Japanese woman from Tokyo, Japan:0\.8\), \([a-z ]+ skin:1\.\d+\), short stature, about 160 cm tall, .*hair.*eyes.*\(face in her early forties.*, /);
     expect(setup.settings.negativePrompt).toContain("child, teenager");
     const { input } = parseCreateRequest({ requestId: randomUUID(), ...requestFor({ id }, NEW_PREFS, setup) }, () => ({ id: setup.model.id, label: "x", mode: "local", ratios: ["2:3"], variant: "standard", family: "sdxl" }));
     expect(input.woman?.id).toBe(id);
