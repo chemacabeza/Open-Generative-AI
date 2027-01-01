@@ -2,6 +2,8 @@
 
 Start with `./run.sh doctor`. It checks Docker, the storage, the card and the app, and says what to do. `./run.sh logs` shows the log.
 
+For Fooocus, see [FOOOCUS.md](FOOOCUS.md#when-something-doesnt-work).
+
 ## Starting
 
 | What you see | What to do |

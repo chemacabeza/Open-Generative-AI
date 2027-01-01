@@ -37,6 +37,7 @@ services:
       AZULEJO_TRAINER_SOCKET: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/run/trainer.sock
       AZULEJO_TRAINER_CLIENT: /app/docker/trainer-client.cjs
       AZULEJO_VISION: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/vision/ollama.sock # the vision model on this computer
+      AZULEJO_FOOOCUS: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/fooocus/manager.sock # starts and stops Fooocus on this computer
       AZULEJO_KEY_FILE: ${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/config/keys.env
       TZ: ${TZ:-UTC}
     secrets: [azulejo_keys]
@@ -54,6 +55,7 @@ services:
       - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/run", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/run", bind: { create_host_path: false } }
       - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/backups", target: /backups, bind: { create_host_path: false } }
       - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/vision", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/vision", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/fooocus", target: "${OGA_STORAGE:?Start with ./run.sh, or set OGA_STORAGE in .env}/Docker/fooocus", bind: { create_host_path: false } }
     healthcheck:
       test: ["CMD", "/app/docker/healthcheck.sh"]
       interval: 10s

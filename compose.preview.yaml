@@ -31,6 +31,7 @@ services:
       AZULEJO_IMAGES_FOLDER: ${OGA_STORAGE}/Docker/preview/data/images
       AZULEJO_PHOTOS_FOLDER: ${OGA_STORAGE}/Google-Photos
       AZULEJO_VISION: ${OGA_STORAGE}/Docker/vision/ollama.sock
+      AZULEJO_FOOOCUS: ${OGA_STORAGE}/Docker/fooocus/manager.sock
       TZ: ${TZ:-UTC}
     volumes:
       - { type: bind, source: "${OGA_STORAGE}/Models", target: "${OGA_STORAGE}/Models", read_only: true, bind: { create_host_path: false } }
@@ -42,6 +43,7 @@ services:
       - { type: bind, source: "${OGA_STORAGE}/Docker/preview/data", target: /data, bind: { create_host_path: false } }
       - { type: bind, source: "${OGA_STORAGE}/Docker/preview/cache", target: /cache, bind: { create_host_path: false } }
       - { type: bind, source: "${OGA_STORAGE}/Docker/vision", target: "${OGA_STORAGE}/Docker/vision", bind: { create_host_path: false } }
+      - { type: bind, source: "${OGA_STORAGE}/Docker/fooocus", target: "${OGA_STORAGE}/Docker/fooocus", bind: { create_host_path: false } }
     healthcheck:
       test: ["CMD", "/app/docker/healthcheck.sh"]
       interval: 10s

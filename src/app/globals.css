@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* A program of its own, with pages and styles of its own. */
+@source not "../../Fooocus";
 
 @theme {
   --color-paper: #faf5ea;

@@ -3,7 +3,7 @@ import type { JobInput, JobView } from "./jobs";
 import { isStudio, type StudioId } from "./studios";
 import type { Tab } from "@/components/library/ModelLibrary";
 
-export type Section = "dashboard" | "women" | "mixer" | "image" | "editing" | "video" | "audio" | "training" | "photos" | "queue" | "history";
+export type Section = "dashboard" | "women" | "mixer" | "image" | "editing" | "video" | "audio" | "training" | "fooocus" | "photos" | "queue" | "history";
 export type Making = "image" | "editing" | "video" | "audio";
 
 export const SECTION_LABEL: Record<Section, string> = {
@@ -15,6 +15,7 @@ export const SECTION_LABEL: Record<Section, string> = {
   video: "Video Generation",
   audio: "Audio Generation",
   training: "LoRA Training Studio",
+  fooocus: "Fooocus",
   photos: "Google Photos",
   queue: "Generation Queue",
   history: "History",

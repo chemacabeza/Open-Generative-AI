@@ -60,3 +60,6 @@ venv/
 /screenshots/
 /.claude/settings.local.json
 .DS_Store
+
+# Fooocus: its program, log and links for this computer. Its other private files are in Fooocus/.gitignore
+/Fooocus/.service/

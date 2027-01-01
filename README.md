@@ -22,6 +22,7 @@ That checks the computer, builds the app the first time, starts it and opens <ht
 | [INSTALLATION.md](INSTALLATION.md) | First installation, in English and Spanish |
 | [DOCKER.md](DOCKER.md) | Commands, folders, keys, backups, security |
 | [GPU-SETUP.md](GPU-SETUP.md) | NVIDIA cards, memory, training, local video |
+| [FOOOCUS.md](FOOOCUS.md) | Fooocus: installation, models, commands, problems |
 | [MACOS-SETUP.md](MACOS-SETUP.md) | The Mac app for Apple silicon |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | When something doesn't work |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How it is built |
@@ -48,6 +49,7 @@ You always choose, and one is never swapped for another:
 | Image Editing | Changes a whole picture, a painted part, or extends it. Cloud models also upscale, remove backgrounds and combine references | Local, MuAPI |
 | Video Generation | From text, pictures or video, recasting, motion control and lip sync | Wan2GP, MuAPI |
 | Audio Generation | Music, speech and sound | MuAPI |
+| Fooocus | Starts and stops [Fooocus](FOOOCUS.md), a separate program for SDXL pictures with its own page | Local, NVIDIA |
 | Local Models, Hugging Face, Civitai, LoRA Manager, Downloads | The Model Library | Local |
 | Layers, Cinema, Marketing, AI Influencer, AI Clipping, Vibe Motion, Design Agent, Agents, Workflows, Explore Apps, MCP and CLI | The cloud studios of the original Open Generative AI | MuAPI |
 | Google Photos | A private library for your shared albums and pictures | Local |
@@ -165,6 +167,24 @@ npm run desktop:smoke -- release/open-generative-ai_3.0.0_amd64.deb --model /pat
 
 The build needs `unzip` and, the first time, internet. The smoke tests need `bubblewrap` and `xvfb`, or Docker for `--installed`. `--model` takes an SDXL checkpoint, which is only read. Neither installs anything on this computer or opens your library. For a new release, raise `version` in `package.json` first. The code is in `desktop/`, and the build scripts are in `scripts/`.
 
+## Fooocus
+
+[Fooocus](https://github.com/lllyasviel/Fooocus) is included in `Fooocus/`. It is a program of its own with its own Python, and it is installed only if you ask for it:
+
+```bash
+./fooocus.sh install   # once, about 3 GB; nothing outside Fooocus/ changes
+./fooocus.sh start     # finds models, LoRAs and a free port, usually http://127.0.0.1:7865
+./fooocus.sh check     # tries Python, the packages, CUDA, the card and the folders
+```
+
+To use models that are already on this computer, put their folder into `.env`. They are linked, never copied:
+
+```bash
+OGA_FOOOCUS_MODELS=/path/to/AI-Models
+```
+
+**Fooocus** in the studio's sidebar starts, stops and restarts it, opens its page, and shows its models and problems. Everything else is in [FOOOCUS.md](FOOOCUS.md).
+
 ## Women Studio
 
 **Women Studio** in the sidebar, or `/women-studio`, makes photographs of the characters in your LoRAs. Choose a portrait and press **Generate Image**. Nothing else has to be filled in.
@@ -269,3 +289,7 @@ The second tab of Women Studio shows your published photographs, imported from C
 - **Use This Look** fills in the prompt, the size and every setting for the woman in the photograph, or for the one you choose under “Who to photograph”. Nothing is made until you press Generate Image.
 - **Import looks…** adds looks from a table with a Civitai model ID, a profile, a title, a shape and a prompt in each row. They are matched by ID, stay in your own library, and the same table adds nothing twice.
 - `AZULEJO_VISION=off` turns reading off. Everything else keeps working.
+
+## License
+
+[MIT](LICENSE), except for `Fooocus/`. That is a separate program under the [GNU General Public License 3.0](Fooocus/LICENSE), see [FOOOCUS.md](FOOOCUS.md#where-it-came-from-and-its-license). The studios in `src/cloud-studios/` have their licenses next to them. Models aren't included and have their own.

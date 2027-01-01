@@ -1,0 +1,154 @@
+import { spawn } from "node:child_process";
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo, type Server } from "node:net";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FooocusView } from "../../src/lib/fooocus";
+import { Fooocus } from "../../src/lib/server/fooocus";
+import { FakeFooocus } from "../support/fakeFooocus";
+import { TENSORS } from "../support/fakeCheckpoint";
+
+const opened = (port = 0) => new Promise<Server>((resolve) => { const server = createServer().listen(port, "127.0.0.1", () => resolve(server)); });
+const portOf = (server: Server) => (server.address() as AddressInfo).port;
+const freePort = async () => {
+  const server = await opened();
+  const port = portOf(server);
+  await new Promise((resolve) => server.close(resolve));
+  return Math.min(port, 65000);
+};
+
+describe.skipIf(process.platform !== "linux")("Fooocus", { timeout: 40_000 }, () => {
+  let fake: FakeFooocus;
+  let port: number;
+  beforeEach(async () => {
+    port = await freePort();
+    fake = new FakeFooocus(port);
+  });
+  afterEach(() => fake.dispose());
+  const config = () => JSON.parse(readFileSync(path.join(fake.app, "config.txt"), "utf8")) as Record<string, unknown>;
+  const linked = (kind: string) => readdirSync(path.join(fake.app, ".service/library", kind)).sort();
+  const studio = (busy: string | null = null, socket: string | null = null) => new Fooocus({ socket, tool: fake.tool, busy: () => busy });
+  const until = async (state: FooocusView["state"], ask = studio()) => {
+    await vi.waitFor(async () => expect((await ask.view()).state).toBe(state), { timeout: 15_000, interval: 200 });
+    return ask.view();
+  };
+
+  it("finds models by their content, links each once, and leaves the files alone", async () => {
+    fake.checkpoint("one/liked.safetensors");
+    mkdirSync(path.join(fake.models, "two"));
+    linkSync(path.join(fake.models, "one/liked.safetensors"), path.join(fake.models, "two/other name.safetensors"));
+    fake.checkpoint("one/old.safetensors", TENSORS.sd1);
+    fake.lora("one/misleading checkpoint name.safetensors");
+    fake.lora("a/same.safetensors", "1");
+    fake.lora("b/same.safetensors", "22");
+    fake.checkpoint("video/part.safetensors", { "model.diffusion_model.time_stack.weight": [1] });
+    fake.checkpoint("caches/hidden.safetensors");
+    writeFileSync(path.join(fake.models, "broken.safetensors"), "not a model");
+    mkdirSync(path.join(fake.models, "helpers/controlnet"), { recursive: true });
+    const before = statSync(path.join(fake.models, "one/liked.safetensors"));
+
+    expect((await fake.run("models")).code).toBe(0);
+    expect(linked("checkpoint")).toEqual(["liked.safetensors", "old.safetensors"]);
+    expect(linked("lora")).toEqual(["misleading checkpoint name.safetensors", "same (b).safetensors", "same.safetensors"]);
+    expect(readlinkSync(path.join(fake.app, ".service/library/lora/same.safetensors"))).toBe(path.join(fake.models, "a/same.safetensors"));
+    expect(statSync(path.join(fake.models, "one/liked.safetensors")).mtimeMs).toBe(before.mtimeMs);
+    expect(config()).toMatchObject({ default_model: "liked.safetensors", path_controlnet: path.join(fake.models, "helpers/controlnet"), path_inpaint: path.join(fake.app, "models/inpaint") });
+  });
+
+  it("keeps the user's own settings and Fooocus' own downloads, and drops links to files that are gone", async () => {
+    fake.checkpoint("b.safetensors");
+    await fake.run("models");
+    writeFileSync(path.join(fake.app, "config.txt"), JSON.stringify({ ...config(), default_cfg_scale: 5, default_model: "gone.safetensors", path_outputs: "/somewhere" }));
+    writeFileSync(path.join(fake.app, ".service/library/lora/downloaded.safetensors"), "its own");
+    fake.lora("new.safetensors");
+    fake.set({ OGA_FOOOCUS_MODELS: fake.models });
+    await fake.run("models");
+    expect(config()).toMatchObject({ default_cfg_scale: 5, default_model: "b.safetensors", path_outputs: "/somewhere" });
+    expect(linked("lora")).toEqual(["downloaded.safetensors", "new.safetensors"]);
+    fake.set({ OGA_FOOOCUS_MODELS: path.join(fake.root, "elsewhere") });
+    await fake.run("models");
+    expect(linked("lora")).toEqual(["downloaded.safetensors"]);
+    writeFileSync(path.join(fake.app, "config.txt"), "{broken");
+    expect((await fake.run("models")).err).toContain("isn't valid JSON");
+    expect(readFileSync(path.join(fake.app, "config.txt"), "utf8")).toBe("{broken");
+  });
+
+  it("starts, answers, restarts on a free port and stops", async () => {
+    fake.checkpoint("liked.safetensors");
+    const fooocus = studio();
+    expect((await fooocus.view()).state).toBe("stopped");
+    const taken = await opened(port);
+    expect((await fooocus.act("start")).state).toMatch(/starting|running/);
+    const first = await until("running");
+    expect(first.port).toBe(port + 1);
+    expect((await fetch(first.url!)).status).toBe(200);
+    await fooocus.act("start"); // it runs already, so nothing happens
+    expect((await fooocus.view()).startedAt).toBe(first.startedAt);
+    await new Promise((resolve) => taken.close(resolve));
+
+    await fooocus.act("restart");
+    const second = await until("running");
+    expect(second.port).toBe(port);
+    expect(second.startedAt).toBeGreaterThan(first.startedAt!);
+    await expect(fetch(first.url!)).rejects.toThrow();
+    expect((await fooocus.act("stop")).state).toBe("stopped");
+    await expect(fetch(second.url!)).rejects.toThrow();
+
+    const log = readFileSync(path.join(fake.app, ".service/fooocus.log"), "utf8");
+    expect(log).toContain("--disable-preset-download"); // nothing large is downloaded unasked
+    expect(log).toContain("keys []");
+    expect(lstatSync(path.join(fake.app, ".service/fooocus.log")).mode & 0o077).toBe(0);
+  });
+
+  it("says why it stopped, without showing prompts", async () => {
+    fake.checkpoint("liked.safetensors");
+    writeFileSync(path.join(fake.app, "broken"), "");
+    await studio().act("start");
+    const view = await until("failed");
+    expect(view.problem).toContain("too little free memory");
+    expect(JSON.stringify(view)).not.toContain("secret prompt");
+    expect((await studio().act("stop")).state).toBe("stopped");
+  });
+
+  it("refuses to start without what it needs, and says what to do", async () => {
+    const fooocus = studio();
+    await expect(fooocus.act("start")).rejects.toMatchObject({ httpStatus: 409, message: expect.stringContaining("No SDXL model was found") });
+    fake.checkpoint("old.safetensors", TENSORS.sd1);
+    await expect(fooocus.act("start")).rejects.toThrow("No SDXL model was found");
+    fake.set({ OGA_FOOOCUS_MODELS: "/media/not-connected/models" });
+    await expect(fooocus.act("start")).rejects.toThrow("/media/not-connected/models");
+    fake.set({ OGA_FOOOCUS_PORT: "80" });
+    await expect(fooocus.act("start")).rejects.toThrow("OGA_FOOOCUS_PORT");
+    await expect(studio("A LoRA is being trained").act("start")).rejects.toMatchObject({ httpStatus: 409 });
+    await expect(fooocus.act("rm -rf")).rejects.toMatchObject({ httpStatus: 400 });
+    expect(existsSync(path.join(fake.app, ".service/run.json"))).toBe(false);
+  });
+
+  it("works the same through the socket that Docker uses, and offers nothing else there", async () => {
+    fake.checkpoint("liked.safetensors");
+    const server = spawn("python3", ["-I", "-B", fake.tool, "serve", fake.socket]);
+    try {
+      await vi.waitFor(() => expect(existsSync(fake.socket)).toBe(true), { timeout: 5000 });
+      expect(statSync(fake.socket).mode & 0o077).toBe(0);
+      const fooocus = studio(null, fake.socket);
+      await fooocus.act("start");
+      await until("running", fooocus);
+      const ask = (method: string, url: string) => new Promise<number>((resolve) => void import("node:http").then(({ request }) => request({ socketPath: fake.socket, method, path: url }, (answer) => resolve(answer.statusCode!)).end()));
+      expect(await ask("GET", "/stop")).toBe(404);
+      expect(await ask("POST", "/../../etc/passwd")).toBe(404);
+      expect((await fooocus.view()).state).toBe("running");
+      expect((await fooocus.act("stop")).state).toBe("stopped");
+    } finally {
+      server.kill();
+    }
+    expect(await studio(null, path.join(fake.root, "nobody.sock")).view()).toMatchObject({ state: "offline" });
+  });
+});
+
+it("keeps models, environments, pictures and settings of Fooocus out of Git", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const root = path.resolve(import.meta.dirname, "../..");
+  if (!existsSync(path.join(root, ".git"))) return; // in Docker
+  const secret = ["fooocus_env/bin/python", ".service/library/lora/a.safetensors", "outputs/2027/a.png", "config.txt", "auth.json", "models/loras/a.safetensors", "models/prompt_expansion/fooocus_expansion/pytorch_model.bin"].map((file) => `Fooocus/${file}`);
+  expect(execFileSync("git", ["-C", root, "check-ignore", ...secret], { encoding: "utf8" }).trim().split("\n")).toEqual(secret);
+});

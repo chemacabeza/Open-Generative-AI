@@ -12,6 +12,7 @@ import { Wan2gpForm } from "./cloud/Wan2gpForm";
 import { CloudForm, type CloudDraft } from "./CloudForm";
 import { adjust, Controls } from "./Controls";
 import { Dashboard } from "./Dashboard";
+import { FooocusStudio } from "./FooocusStudio";
 import { History } from "./History";
 import { ModelLibrary, type Tab } from "./library/ModelLibrary";
 import { usePreviews } from "./library/usePreviews";
@@ -508,6 +509,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
             onGenerate={(next) => make(next, 1)} onCancel={cancel} onEdit={(job) => editPicture(job, 0)} onDelete={askToDelete} onConfirm={setConfirmation} onLocal={changeLocal}
           />
         ) : <p className="rounded-2xl bg-wash p-6 leading-relaxed">The LoRA Mixer makes its pictures with Local AI, which is part of the desktop app and of the Docker version.</p>)}
+        {section === "fooocus" && <FooocusStudio onConfirm={setConfirmation} />}
         {section === "photos" && <PhotosStudio opened={routed} loras={local?.loras ?? []} inBrowser={inBrowser} onReference={(url) => editFrom(url)} onDataset={showDataset} onConfirm={setConfirmation} />}
         {section === "history" && <History jobs={jobs} total={total} selectedId={null} title="History" empty="Everything you make is kept here, on this computer." onOpen={open} onShowMore={showMore} onMixer={local ? (job) => openInMixer({ job: job.id }) : null} />}
         {making && (

@@ -87,6 +87,7 @@ export function Sidebar({ section, library, training, counts, onSettings, names 
             </li>
           )),
         )}
+        {group("Other programs", place("fooocus"))}
         {group("Pictures", place("photos"))}
         {training && group("Train", place("training"))}
         {group("Activity", (["queue", "history"] as const).map(place))}
