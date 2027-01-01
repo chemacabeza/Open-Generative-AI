@@ -136,11 +136,11 @@ check_storage() {
 
 make_folders() {
   local name
-  for name in data images config cache downloads backups run vision; do mkdir -p -- "$STORAGE/Docker/$name"; done
+  for name in data images config cache downloads backups run vision fooocus; do mkdir -p -- "$STORAGE/Docker/$name"; done
   mkdir -p -- "$STORAGE/LoRA-Training"
   # Private pictures and links: nobody else on this computer may look.
   mkdir -p -m 700 -- "$STORAGE/Google-Photos"
-  chmod 700 -- "$STORAGE/Docker/config" "$STORAGE/Docker/data" "$STORAGE/Docker/backups" "$STORAGE/Docker/run" "$STORAGE/Docker/vision"
+  chmod 700 -- "$STORAGE/Docker/config" "$STORAGE/Docker/data" "$STORAGE/Docker/backups" "$STORAGE/Docker/run" "$STORAGE/Docker/vision" "$STORAGE/Docker/fooocus"
   local keys="$STORAGE/Docker/config/keys.env"
   if [[ ! -e "$keys" ]]; then
     ( umask 077; cat > "$keys" <<'KEYS'
@@ -241,7 +241,7 @@ PY
 # ---------- Vision model ----------
 # The Prompt Gallery asks a model in Ollama. Ollama stays closed to the network: a small program passes on what
 # the container asks through a socket file. Without Ollama the gallery works too, only without suggested prompts.
-vision_pid() { local pid; pid="$(cat "$STORAGE/Docker/vision/bridge.pid" 2>/dev/null)" || return 1; [[ "$pid" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -qF "docker/vision-bridge.py $STORAGE/Docker/vision/ollama.sock" && echo "$pid"; }
+vision_pid() { local pid; pid="$(cat "$STORAGE/Docker/vision/bridge.pid" 2>/dev/null)" || return 1; [[ "$pid" =~ ^[0-9]+$ ]] && tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -qF "docker/vision-bridge.py $STORAGE/Docker/vision/ollama.sock" && echo "$pid"; }
 vision() {
   if vision_pid >/dev/null; then return 0; fi
   curl --silent --fail --max-time 3 http://127.0.0.1:11434/api/version >/dev/null || { info "Ollama isn't running, so the Prompt Gallery can't suggest prompts. Everything else works."; return 0; }
@@ -251,6 +251,19 @@ vision() {
   if vision_pid >/dev/null; then ok "Vision models of this computer connected"; else warn "The vision model couldn't be connected. Everything else works."; fi
 }
 vision_stop() { local pid; if pid="$(vision_pid)"; then kill "$pid" 2>/dev/null || true; fi; rm -f -- "$STORAGE/Docker/vision/bridge.pid"; }
+
+# ---------- Fooocus ----------
+# A program of its own in Fooocus/, see FOOOCUS.md. The container can't start programs here. A small program does it, and
+# only takes the requests to start, stop or look. It ends with the studio, and Fooocus itself goes on until it is stopped.
+fooocus_pid() { local pid; pid="$(cat "$STORAGE/Docker/fooocus/manager.pid" 2>/dev/null)" || return 1; [[ "$pid" =~ ^[0-9]+$ ]] && tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -qF "scripts/fooocus/manager.py serve $STORAGE/Docker/fooocus/manager.sock" && echo "$pid"; }
+fooocus() {
+  fooocus_stop # so that a new version of it takes over after an update
+  setsid python3 -I -B "$ROOT/scripts/fooocus/manager.py" serve "$STORAGE/Docker/fooocus/manager.sock" </dev/null >/dev/null 2>&1 9>&- &
+  echo $! > "$STORAGE/Docker/fooocus/manager.pid"
+  for _ in $(seq 20); do [[ -S "$STORAGE/Docker/fooocus/manager.sock" ]] && break; sleep 0.1; done
+  if fooocus_pid >/dev/null; then ok "Fooocus can be started from the studio"; else warn "Fooocus couldn't be connected. Everything else works."; fi
+}
+fooocus_stop() { local pid; if pid="$(fooocus_pid)"; then kill "$pid" 2>/dev/null || true; fi; rm -f -- "$STORAGE/Docker/fooocus/manager.pid" "$STORAGE/Docker/fooocus/manager.sock"; }
 
 # Sets GPU_NAME, or GPU_PROBLEM with the exact reason.
 detect_gpu() {
@@ -409,6 +422,7 @@ start() {
   local services=("$SERVICE"); if (( TRAINING )); then services+=(trainer); fi
   retire_preview
   vision
+  fooocus
   # One fixed project and container name: starting again changes nothing, or replaces it.
   compose up -d --no-build --remove-orphans "${services[@]}" || { show_logs; die "The container couldn't start." "The reason is in the output above." "Check the setup with: $ROOT/run.sh doctor"; }
   remember_mode
@@ -458,7 +472,7 @@ stop() {
   info "Stopping. Unfinished downloads and trainings are kept. Resume them in the studio."
   compose stop "$SERVICE" # first, because it has a running training saved
   if [[ "$(state "$TRAINER")" == running* ]]; then quiet docker stop --time 100 "$TRAINER"; fi
-  [[ "$(state "$PREVIEW")" == running* ]] || vision_stop
+  [[ "$(state "$PREVIEW")" == running* ]] || { vision_stop; fooocus_stop; }
   ok "Stopped. Your images, history and models are kept."
 }
 
@@ -723,6 +737,8 @@ Open Generative AI in Docker
 
   ./run.sh vision           connect the vision models of Ollama, for the Prompt Gallery
 
+  ./run.sh fooocus          connect Fooocus to the studio; ./fooocus.sh help has its own commands
+
   ./run.sh preview          run this version separately on port 4322, without touching the main studio
   ./run.sh preview-stop     stop that copy; the next update of the main studio takes over its library
 
@@ -909,6 +925,7 @@ preview() {
     [[ -z "$(ss -Hltn "sport = :$PREVIEW_PORT")" ]] || die "Port $PREVIEW_PORT is already used by another program." "See which one: ss -ltnp 'sport = :$PREVIEW_PORT'"
   fi
   vision
+  fooocus_pid >/dev/null || fooocus
   info "Building the separate copy. The main studio keeps running."
   preview_compose build --quiet || die "The copy couldn't be built." "The reason is in the output above. The main studio wasn't touched."
   preview_compose up -d --no-build || die "The copy couldn't start." "The main studio wasn't touched."
@@ -1060,6 +1077,7 @@ main() {
     photos) photos "${2:-}" ;;
     photos-status) photos_status || exit 1 ;;
     vision) prepare; vision; if vision_pid >/dev/null; then ok "The Prompt Gallery can use the vision models in Ollama"; else exit 1; fi ;;
+    fooocus) prepare; fooocus; fooocus_pid >/dev/null || exit 1 ;;
     preview) preview ;;
     preview-stop) preview_stop ;;
     launcher) launcher ;;

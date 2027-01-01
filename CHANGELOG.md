@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fooocus is included in `Fooocus/`, with its history and its own license (GPL-3.0). `./fooocus.sh` installs, starts, stops and checks it, and **Fooocus** in the sidebar does so from the studio. It has its own Python and PyTorch, finds a free port, and links models and LoRAs that are already on the computer instead of copying them. See [FOOOCUS.md](FOOOCUS.md).
+
 ## 3.1.0
 
 - LoRA Mixer: eight categories, each with pictures, search, favorites, a strength slider and one-click choice and removal. Poses and Accessories are new, for each person separately.

@@ -4,6 +4,7 @@ import path from "node:path";
 import { CloudProxy } from "./cloudProxy";
 import { Combinations } from "./combinations";
 import { openDb } from "./db";
+import { Fooocus } from "./fooocus";
 import { JobService } from "./jobService";
 import { SdxlWorker } from "./hub/sdxl";
 import { LocalAi } from "./local/localAi";
@@ -34,6 +35,8 @@ interface Runtime {
   uploads: Uploads;
   /** Videos made on the user's own computer. */
   wan2gp: Wan2gp;
+  /** Starts and stops the program Fooocus, which runs beside the studio. */
+  fooocus: Fooocus;
   presets: Presets;
   /** Only the desktop app bundles the engine. */
   local: LocalAi | null;
@@ -203,6 +206,12 @@ function start(): Runtime {
     cloud: new CloudProxy({ key: apiKey || null, base: process.env.MUAPI_BASE_URL || undefined, accepted: (what) => jobs.adopt(what) }),
     uploads,
     wan2gp,
+    fooocus: new Fooocus({
+      socket: process.env.AZULEJO_FOOOCUS || null,
+      tool: path.join(/* turbopackIgnore: true */ process.cwd(), "scripts/fooocus/manager.py"),
+      busy: () => (training.usesCard() ? "A LoRA is being trained" : local?.engine.working || wan2gp.working ? "Something is being made" : null),
+      onStart: async () => local?.engine.letGo(), // a model that was kept loaded
+    }),
     presets: new Presets(db),
     local,
     training,

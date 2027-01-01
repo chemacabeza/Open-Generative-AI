@@ -44,7 +44,7 @@ export class StudioServer {
       {
         cwd: ROOT,
         // An empty key also hides any real one in .env.local, so tests can never spend credits.
-        env: { ...process.env, MUAPI_API_KEY: "", AZULEJO_DEMO_DELAY_MS: "2500", AZULEJO_DATA_DIR: this.dataDir, AZULEJO_TRAINING_FOLDER: path.join(this.dataDir, "training"), AZULEJO_PHOTOS_FOLDER: path.join(this.dataDir, "photos"), AZULEJO_GOOGLE_URL: "http://127.0.0.1:9", AZULEJO_VISION: "off", ...this.env },
+        env: { ...process.env, MUAPI_API_KEY: "", AZULEJO_DEMO_DELAY_MS: "2500", AZULEJO_DATA_DIR: this.dataDir, AZULEJO_TRAINING_FOLDER: path.join(this.dataDir, "training"), AZULEJO_PHOTOS_FOLDER: path.join(this.dataDir, "photos"), AZULEJO_GOOGLE_URL: "http://127.0.0.1:9", AZULEJO_VISION: "off", AZULEJO_FOOOCUS: path.join(this.dataDir, "no-fooocus.sock"), ...this.env },
       },
     );
     this.child = child;
