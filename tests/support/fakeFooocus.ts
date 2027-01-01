@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fakeCheckpoint, TENSORS } from "./fakeCheckpoint";
@@ -9,6 +9,11 @@ import { fakeLora } from "./fakeLora";
 const LAUNCH = `import json, os, sys, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 print("started with", sys.argv[1:], "keys", [name for name in os.environ if "TOKEN" in name], flush=True)
+import ssl, http.client
+ssl._create_default_https_context = ssl._create_unverified_context # as Fooocus does
+print("verified", http.client.HTTPSConnection("example.com")._context.verify_mode == ssl.CERT_REQUIRED, flush=True)
+if os.path.exists("gone"):
+    os._exit(1)
 if os.path.exists("broken"):
     print("the user's secret prompt", flush=True)
     raise RuntimeError("CUDA out of memory. Tried to allocate 20 MiB")
@@ -31,6 +36,7 @@ export class FakeFooocus {
   constructor(port: number) {
     for (const folder of ["scripts/fooocus", "Fooocus/fooocus_env/bin", "Fooocus/presets", "central"]) mkdirSync(path.join(this.root, folder), { recursive: true });
     copyFileSync(path.resolve("scripts/fooocus/manager.py"), this.tool);
+    cpSync(path.resolve("scripts/fooocus/python"), path.join(this.root, "scripts/fooocus/python"), { recursive: true });
     writeFileSync(path.join(this.app, "launch.py"), LAUNCH);
     writeFileSync(path.join(this.app, "fooocus_version.py"), "version = '2.4.3'\n");
     writeFileSync(path.join(this.app, "presets/default.json"), JSON.stringify({ default_model: "liked.safetensors" }));

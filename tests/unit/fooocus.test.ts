@@ -44,11 +44,16 @@ describe.skipIf(process.platform !== "linux")("Fooocus", { timeout: 40_000 }, ()
     fake.checkpoint("video/part.safetensors", { "model.diffusion_model.time_stack.weight": [1] });
     fake.checkpoint("caches/hidden.safetensors");
     writeFileSync(path.join(fake.models, "broken.safetensors"), "not a model");
+    for (const name of ["vae/program.pt", "embeddings/program.bin", "one/program.ckpt"]) { // these formats can contain programs
+      mkdirSync(path.dirname(path.join(fake.models, name)), { recursive: true });
+      writeFileSync(path.join(fake.models, name), "pickled");
+    }
     mkdirSync(path.join(fake.models, "helpers/controlnet"), { recursive: true });
     const before = statSync(path.join(fake.models, "one/liked.safetensors"));
 
     expect((await fake.run("models")).code).toBe(0);
     expect(linked("checkpoint")).toEqual(["liked.safetensors", "old.safetensors"]);
+    expect([...linked("vae"), ...linked("embedding")]).toEqual([]);
     expect(linked("lora")).toEqual(["misleading checkpoint name.safetensors", "same (b).safetensors", "same.safetensors"]);
     expect(readlinkSync(path.join(fake.app, ".service/library/lora/same.safetensors"))).toBe(path.join(fake.models, "a/same.safetensors"));
     expect(statSync(path.join(fake.models, "one/liked.safetensors")).mtimeMs).toBe(before.mtimeMs);
@@ -71,6 +76,32 @@ describe.skipIf(process.platform !== "linux")("Fooocus", { timeout: 40_000 }, ()
     writeFileSync(path.join(fake.app, "config.txt"), "{broken");
     expect((await fake.run("models")).err).toContain("isn't valid JSON");
     expect(readFileSync(path.join(fake.app, "config.txt"), "utf8")).toBe("{broken");
+  });
+
+  it("tells revisions from copies, knows refiners, and isn't stopped by a strange file", async () => {
+    const weights = (name: string, last: string) => (fake.lora(name, "1"), writeFileSync(path.join(fake.models, name), `${"x".repeat(50_000)}${last}`, { flag: "a" }));
+    weights("a/mine.safetensors", "first");
+    weights("b/mine.safetensors", "first");
+    weights("c/mine.safetensors", "other");
+    fake.checkpoint("refiner.safetensors", { "model.diffusion_model.input_blocks.0.0.weight": [1], "first_stage_model.decoder.conv_in.weight": [1], "conditioner.embedders.0.model.weight": [1] });
+    const list = Buffer.from("[]");
+    writeFileSync(path.join(fake.models, "list.safetensors"), Buffer.concat([Buffer.from([2, 0, 0, 0, 0, 0, 0, 0]), list]));
+    fake.set({ OGA_FOOOCUS_MODELS: "central" }); // from the app's own folder
+    const { out } = await fake.run("models");
+    expect(linked("lora")).toEqual(["mine (c).safetensors", "mine.safetensors"]);
+    expect(out).toContain("refiner refiner.safetensors");
+    expect(existsSync(path.join(fake.app, ".service/library/checkpoint/refiner.safetensors"))).toBe(true); // the link works
+    await expect(studio().act("start")).rejects.toThrow("No SDXL model was found"); // a refiner alone isn't enough
+  });
+
+  it("notices a program that ended at once, and can start again", async () => {
+    fake.checkpoint("liked.safetensors");
+    writeFileSync(path.join(fake.app, "gone"), "");
+    await studio().act("start");
+    await until("failed");
+    const file = path.join(fake.app, ".service/run.json");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), pid: 999_999_999, born: null })); // it was gone before anyone looked
+    expect((await studio().view()).state).toBe("failed");
   });
 
   it("starts, answers, restarts on a free port and stops", async () => {
@@ -97,7 +128,19 @@ describe.skipIf(process.platform !== "linux")("Fooocus", { timeout: 40_000 }, ()
     const log = readFileSync(path.join(fake.app, ".service/fooocus.log"), "utf8");
     expect(log).toContain("--disable-preset-download"); // nothing large is downloaded unasked
     expect(log).toContain("keys []");
+    expect(log).toContain("verified True");
     expect(lstatSync(path.join(fake.app, ".service/fooocus.log")).mode & 0o077).toBe(0);
+  });
+
+  it("has the studio give the card back first, and only when it starts", async () => {
+    fake.checkpoint("liked.safetensors");
+    const gave: string[] = [];
+    const fooocus = new Fooocus({ socket: null, tool: fake.tool, busy: () => null, onStart: async () => void gave.push((await studio().view()).state) });
+    await fooocus.view();
+    await fooocus.act("models");
+    await fooocus.act("start");
+    await fooocus.act("stop");
+    expect(gave).toEqual(["stopped"]);
   });
 
   it("says why it stopped, without showing prompts", async () => {
@@ -133,7 +176,7 @@ describe.skipIf(process.platform !== "linux")("Fooocus", { timeout: 40_000 }, ()
     expect(options).toContain(`--mount=type=bind,source=${fake.models},target=${fake.models},readonly`);
     expect(options).toContain("--env=default_model=liked.safetensors");
     const writable = options.filter((option) => option.startsWith("--mount") && !option.endsWith(",readonly")).map((option) => /source=([^,]+)/.exec(option)![1]);
-    expect(writable).toHaveLength(6);
+    expect(writable).toHaveLength(7);
     expect(writable).toContain(path.join(fake.models, "helpers/controlnet"));
     for (const folder of writable) expect(folder === path.join(fake.models, "helpers/controlnet") || folder.startsWith(path.join(fake.app, "models/"))).toBe(true);
   });

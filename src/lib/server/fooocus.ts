@@ -16,6 +16,8 @@ interface Options {
   tool: string;
   /** What needs the graphics card now, or null. */
   busy: () => string | null;
+  /** Called before it uses that card. */
+  onStart?: () => Promise<void>;
 }
 
 /** Nobody is there to ask. */
@@ -36,8 +38,10 @@ export class Fooocus {
 
   async act(action: unknown): Promise<FooocusView> {
     if (!FOOOCUS_ACTIONS.includes(action as FooocusAction)) throw new FooocusError("Fooocus can be started, stopped and restarted, and its models can be looked for.");
-    const busy = action === "start" || action === "restart" ? this.options.busy() : null;
+    const starts = action === "start" || action === "restart";
+    const busy = starts ? this.options.busy() : null;
     if (busy) throw new FooocusError(`${busy}, and both don’t fit on the graphics card. Start Fooocus when that is done.`, 409);
+    if (starts) await this.options.onStart?.();
     try {
       return await this.ask(action as FooocusAction);
     } catch (error) {

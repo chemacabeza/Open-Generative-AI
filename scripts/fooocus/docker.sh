@@ -22,10 +22,10 @@ case "${1:-}" in
     # Fooocus names only its main packages. The newest versions of the others don't work with its Gradio, and its page
     # stays empty. So they get the versions of ./fooocus.sh install. PyTorch stays as it is,
     # and gets the xFormers that was made for it: 0.0.23 is for PyTorch 2.1.1. The image's Python 3.10 needs async-timeout.
-    mkdir "$work/last"
+    mkdir "$work/last"; cp -r "$ROOT/scripts/fooocus/python" "$work/last/python"
     grep -vE '^(#|torch==|torchvision==|nvidia-|triton==|setuptools==)' "$ROOT/scripts/fooocus/requirements.lock" > "$work/last/packages.txt"
     printf '%s\n' xformers==0.0.22.post7 async-timeout==4.0.3 >> "$work/last/packages.txt"
-    printf 'FROM %s\nUSER root\nCOPY packages.txt /content/packages.txt\nRUN pip install --no-cache-dir --no-deps -r /content/packages.txt && pip uninstall --yes typing-inspection\nUSER user\n' "$PLAIN" > "$work/last/Dockerfile"
+    printf 'FROM %s\nUSER root\nCOPY packages.txt /content/packages.txt\nRUN pip install --no-cache-dir --no-deps -r /content/packages.txt && pip uninstall --yes typing-inspection\nCOPY python/sitecustomize.py /content/python/\nENV PYTHONPATH=/content/python\nUSER user\n' "$PLAIN" > "$work/last/Dockerfile"
     docker build --tag "$IMAGE" "$work/last"
     echo "[OK] Image built. Start it with: ./fooocus.sh docker start" ;;
   start)
@@ -50,9 +50,11 @@ case "${1:-}" in
     docker exec --interactive "$NAME" python -I - < "$ROOT/scripts/fooocus/packages.py"
     docker exec "$NAME" python -c 'import torch, torchvision, xformers, xformers.ops as ops
 x = torch.rand(1, 4096, 64, device="cuda")
+import http.client, ssl
+assert http.client.HTTPSConnection("localhost")._context.verify_mode == ssl.CERT_REQUIRED
 assert ops.memory_efficient_attention(x, x, x).isfinite().all()
 print("[OK] PyTorch", torch.__version__, "| CUDA", torch.version.cuda, "| xFormers", xformers.__version__, "| calculated on", torch.cuda.get_device_name(0))'
-    docker run --rm --interactive --network host --user "$(id -u):$(id -g)" --mount "type=bind,source=$ROOT,target=$ROOT" --env HOME=/tmp --env PYTHONDONTWRITEBYTECODE=1 --entrypoint python "$IMAGE" "$ROOT/scripts/fooocus/picture.py" "http://$(address)" "$@" ;;
+    docker run --rm --interactive --network host --user "$(id -u):$(id -g)" --mount "type=bind,source=$ROOT,target=$ROOT" --env HOME=/tmp --env PYTHONDONTWRITEBYTECODE=1 --entrypoint python "$IMAGE" "$ROOT/scripts/fooocus/picture.py" "http://$(address)" --outputs "$ROOT/Fooocus/outputs" "$@" ;;
   logs) exec docker logs --follow --tail 60 "$NAME" ;;
   stop) if [[ -n "$(address)" ]]; then docker stop "$NAME" >/dev/null; fi; echo "[OK] Fooocus doesn't run in Docker. Pictures are kept in Fooocus/outputs." ;;
   *) echo "Usage: ./fooocus.sh docker build|start|test|logs|stop"; [[ -z "${1:-}" ]] ;;

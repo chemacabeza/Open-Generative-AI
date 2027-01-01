@@ -150,7 +150,7 @@ const Files = ({ title, files }: { title: string; files: FooocusFile[] }) =>
         {files.map(({ name, family, bytes }) => (
           <li key={name} className="flex justify-between gap-4 border-b border-line py-1.5 text-sm">
             <span className="min-w-0 break-all">{name}</span>
-            <span className="shrink-0 text-soft">{family === "sd15" ? "SD 1.5, only as refiner · " : ""}{bytes < 1e8 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`}</span>
+            <span className="shrink-0 text-soft">{family === "sd15" ? "SD 1.5, only as refiner · " : family === "refiner" ? "Refiner · " : ""}{bytes < 1e8 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`}</span>
           </li>
         ))}
       </ul>

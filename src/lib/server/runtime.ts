@@ -210,6 +210,7 @@ function start(): Runtime {
       socket: process.env.AZULEJO_FOOOCUS || null,
       tool: path.join(/* turbopackIgnore: true */ process.cwd(), "scripts/fooocus/manager.py"),
       busy: () => (training.usesCard() ? "A LoRA is being trained" : local?.engine.working || wan2gp.working ? "Something is being made" : null),
+      onStart: async () => local?.engine.letGo(), // a model that was kept loaded
     }),
     presets: new Presets(db),
     local,

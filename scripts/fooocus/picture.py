@@ -1,5 +1,6 @@
 """Makes one real picture with a Fooocus that is running, through its own page's interface. ./fooocus.sh test runs it."""
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -13,6 +14,7 @@ asked.add_argument("--lora", help="file name of a LoRA")
 asked.add_argument("--weight", type=float, default=0.8)
 asked.add_argument("--prompt", default="a small white lighthouse on a rocky coast at sunset, waves, photograph")
 asked.add_argument("--seed", default="2027")
+asked.add_argument("--outputs", type=Path, help="where this Fooocus saves pictures; otherwise its config.txt says so")
 asked = asked.parse_args()
 
 client = Client(asked.url, verbose=False)
@@ -37,6 +39,7 @@ def choose(label, name):
 
 values[labels.index("Image Number")] = 1
 values[labels.index("Seed")] = asked.seed
+values[labels.index("Output Format")] = "png"
 values[next(at for at, each in enumerate(inputs) if each["props"].get("elem_id") == "positive_prompt")] = asked.prompt
 if asked.model:
     choose("Base Model (SDXL only)", asked.model)
@@ -44,7 +47,8 @@ if asked.lora:
     at = choose("LoRA 2", asked.lora)
     values[at - 1], values[at + 1] = True, asked.weight
 
-outputs = Path(__file__).resolve().parents[2] / "Fooocus/outputs"
+app = Path(__file__).resolve().parents[2] / "Fooocus"
+outputs = asked.outputs or app / json.loads((app / "config.txt").read_text())["path_outputs"]
 before = set(outputs.rglob("*.png"))
 began = time.time()
 client.predict(*values, fn_index=collect)

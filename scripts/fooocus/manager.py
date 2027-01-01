@@ -53,7 +53,7 @@ def settings():
     home = str(Path.home())
 
     def folder(text):
-        return Path(re.sub(r"^(\$HOME|~)(?=/|$)", lambda _: home, text))
+        return ROOT / re.sub(r"^(\$HOME|~)(?=/|$)", lambda _: home, text)
 
     storage = folder(found.get("OGA_STORAGE") or "~/Open-Generative-AI")
     wanted = found.get("OGA_FOOOCUS_MODELS")
@@ -98,6 +98,8 @@ def kind_of(file):
             names = json.loads(source.read(size))
     except (OSError, ValueError, struct.error):
         return None, None
+    if not isinstance(names, dict):
+        return None, None
     names.pop("__metadata__", None)
     has = lambda *starts: any(name.startswith(starts) for name in names)
     inside = lambda *parts: any(part in name for name in names for part in parts)
@@ -106,6 +108,8 @@ def kind_of(file):
             return None, None  # for video, or only one part of a model
         if has("conditioner.embedders.1."):
             return "checkpoint", "sdxl"
+        if has("conditioner.embedders.0.model."):
+            return "checkpoint", "refiner"
         return ("checkpoint", "sd15") if has("cond_stage_model.transformer.") else (None, None)
     if inside("lora_up", "lora_down", ".lora_A.", ".lora_B.", "hada_w1", "lokr_w"):
         return "lora", "sdxl" if has("lora_te1_", "lora_te2_") or inside("input_blocks_7_1", "input_blocks_8_1", "down_blocks_2_attentions_1_transformer_blocks_9") else None
@@ -135,10 +139,22 @@ def files(roots):
                     yield file
 
 
+def same(one, other):
+    """Whether two files of the same size are copies. 64 places are compared, because whole models would take minutes."""
+    size = one.stat().st_size
+    with open(one, "rb") as first, open(other, "rb") as second:
+        for at in range(64):
+            for file in (first, second):
+                file.seek(max(0, size - 4096) * at // 63)
+            if first.read(4096) != second.read(4096):
+                return False
+    return True
+
+
 def discover(roots):
-    """Finds the models once each: several names of one file, or copies with the same name and size, count as one."""
+    """Finds the models once each: several names of one file, or copies with the same name, count as one."""
     kinds = {"checkpoint": [], "lora": [], "vae": [], "embedding": [], "controlnet": []}
-    places, expansion, seen = {}, None, set()
+    places, expansion, seen, named = {}, None, set(), {}
     for file in files(roots):
         try:
             about = file.stat()
@@ -151,13 +167,15 @@ def discover(roots):
         if parent == "fooocus_expansion" and file.name == "pytorch_model.bin":
             expansion = expansion or file
             continue
+        # The older formats can contain programs, which Fooocus would run. So they aren't offered to it.
         kind, family = kind_of(file) if file.suffix.lower() == ".safetensors" else (None, None)
-        # These formats can't be looked into safely, so the folder's name has to say what they are.
-        if kind is None and file.suffix.lower() != ".safetensors":
-            kind = {"embeddings": "embedding", "vae": "vae"}.get(parent)
-        if kind is None or (about.st_dev, about.st_ino) in seen or (file.name, about.st_size) in seen:
+        if kind is None or (about.st_dev, about.st_ino) in seen:
             continue
-        seen |= {(about.st_dev, about.st_ino), (file.name, about.st_size)}
+        seen.add((about.st_dev, about.st_ino))
+        twins = named.setdefault((file.name, about.st_size), [])
+        if any(same(file, twin) for twin in twins):
+            continue
+        twins.append(file)
         kinds[kind].append({"name": file.name, "path": str(file), "bytes": about.st_size, "family": family})
     return kinds, places, expansion
 
@@ -255,7 +273,7 @@ def born(pid):
 
 
 def alive(run):
-    return bool(run) and born(run["pid"]) == run["born"]
+    return bool(run) and run["born"] is not None and born(run["pid"]) == run["born"]
 
 
 def answers(port):
@@ -313,9 +331,9 @@ def status():
         if state == "starting" and run.get("ready"):
             problem = "Fooocus is running, but doesn't answer at the moment."
         elif state == "running" and not run.get("ready"):
-            run["ready"] = True
-            with contextlib.suppress(OSError):
-                write(OWN / "run.json", run)
+            with contextlib.suppress(OSError), alone():
+                if read(OWN / "run.json") == run:  # it wasn't restarted in the meantime
+                    write(OWN / "run.json", {**run, "ready": True})
     elif run:
         state, problem = "failed", why()
     elif not installed():
@@ -355,7 +373,7 @@ def start():
         options = ["--port", str(port), "--disable-in-browser", "--disable-analytics"] + ([] if wanted["downloads"] else ["--disable-preset-download"])
         # Keys of other services are none of its business.
         env = {name: value for name, value in os.environ.items() if not re.search(r"KEY|TOKEN|SECRET|PASSWORD|^(GRADIO_|PYTHON|path_|default_)", name)}
-        env.update(PYTHONNOUSERSITE="1", PYTHONUNBUFFERED="1", GRADIO_ANALYTICS_ENABLED="False", TORCH_CUDNN_V8_API_LRU_CACHE_LIMIT="1")
+        env.update(PYTHONNOUSERSITE="1", PYTHONUNBUFFERED="1", PYTHONPATH=str(ROOT / "scripts/fooocus/python"), GRADIO_ANALYTICS_ENABLED="False", TORCH_CUDNN_V8_API_LRU_CACHE_LIMIT="1")
         with contextlib.suppress(OSError):
             LOG.replace(f"{LOG}.1")
         with open(os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab") as log:
@@ -532,11 +550,12 @@ def container():
     expansion = APP / "models/prompt_expansion/fooocus_expansion"
     options = [f"--publish={HOST}:{port}:7865"]
     # The same paths inside as outside, because the library is made of links. Models can only be read there.
-    mounted = [*found["roots"], str(LIBRARY), str(expansion)]
+    mounted = [*found["roots"], str(LIBRARY)]
     options += [f"--mount=type=bind,source={place},target={place},readonly" for place in mounted]
     for name, key in FOLDERS.items():  # what Fooocus downloads for itself
         Path(config[key]).mkdir(parents=True, exist_ok=True)
         options += [f"--mount=type=bind,source={config[key]},target={config[key]}", f"--env={key}={config[key]}"]
+    options += [f"--mount=type=bind,source={expansion},target={expansion}"]  # it is downloaded there if it is missing
     options += [f"--env=path_{name}={LIBRARY / kind}" for name, kind in (("checkpoints", "checkpoint"), ("loras", "lora"), ("vae", "vae"), ("embeddings", "embedding"))]
     options += [f"--env=path_fooocus_expansion={expansion}", f"--env=default_model={config['default_model']}"]
     print(*options, sep="\n")
