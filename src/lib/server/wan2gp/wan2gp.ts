@@ -19,6 +19,8 @@ export class Wan2gpError extends KnownError {}
 const EMPTY: Wan2gpConfig = { dir: "", python: "", url: "" };
 const PREFIX = "wan2gp_";
 const LOOK_MS = 1000;
+/** How long a server elsewhere may take to stop a job, and how long this app waits for anything when it is closed. */
+const STOP_MS = 10_000;
 const AGAIN = "Open Generative AI was closed while this was being made. Generate it again.";
 
 const toolOf = (model: Wan2gpModel): CloudTool => {
@@ -83,6 +85,9 @@ export class Wan2gp implements ImageProvider {
   private readonly queue: string[] = [];
   private active: { id: string; local: boolean } | null = null;
   private closed = false;
+  /** It was closed, and waited long enough. */
+  private over = false;
+  private ending: Promise<unknown> = Promise.resolve();
   private readonly file: string;
   private readonly work: string;
 
@@ -190,6 +195,7 @@ export class Wan2gp implements ImageProvider {
     this.runs.delete(id);
     const at = this.queue.indexOf(id);
     if (at >= 0) this.queue.splice(at, 1);
+    if (this.active?.id === id && !run?.stop) this.options.card?.leave("video"); // it waits for Fooocus, and nothing runs yet
     run?.stop?.();
   }
 
@@ -198,17 +204,22 @@ export class Wan2gp implements ImageProvider {
     rmSync(path.join(this.work, id), { recursive: true, force: true });
   }
 
-  close() {
+  /** Resolves when the program that used the graphics card is gone. */
+  async close() {
     this.closed = true;
     this.queue.length = 0;
+    const { active } = this;
+    if (active && this.runs.has(active.id) && !this.runs.get(active.id)!.stop) this.options.card?.leave("video"); // it waits for Fooocus
     for (const run of this.runs.values()) run.stop?.();
+    await within(this.ending, STOP_MS).catch(() => undefined);
+    this.over = true;
   }
 
   private next() {
     if (this.closed || this.active || this.queue.length === 0) return;
     const id = this.queue[0];
     const run = this.runs.get(id)!;
-    const local = run.config.dir !== "";
+    const local = run.config.dir !== "" || isHere(run.config.url);
     if (local && this.options.busy?.()) {
       run.result = { state: "queued", message: "Waiting until the graphics card is free." };
       setTimeout(() => this.next(), LOOK_MS).unref();
@@ -217,8 +228,8 @@ export class Wan2gp implements ImageProvider {
     this.queue.shift();
     this.active = { id, local };
     run.result = { state: "processing", message: "Starting Wan2GP." };
-    void (local ? this.prepare(id, run) : Promise.resolve())
-      .then(() => this.make(id, run, local))
+    this.ending = (local ? this.prepare(id, run) : Promise.resolve())
+      .then(() => this.make(id, run, run.config.dir !== ""))
       .then((file) => (run.result = { state: "completed", load: () => readFile(file) }))
       .catch((error: unknown) => {
         const [first, ...log] = (error instanceof Error ? error.message : "Wan2GP failed.").split("\n");
@@ -241,6 +252,7 @@ export class Wan2gp implements ImageProvider {
     if (card && !(await Card.wait(card, "video", (message) => (run.result = { state: "queued", message }), () => this.closed || !this.runs.has(id)))) throw new Error(AGAIN);
     run.result = { state: "processing", message: "Starting Wan2GP." };
     await onStart?.();
+    if (this.closed || !this.runs.has(id)) throw new Error(AGAIN); // it was canceled in the meantime
   }
 
   private async make(id: string, run: Run, local: boolean): Promise<string> {
@@ -260,14 +272,20 @@ export class Wan2gp implements ImageProvider {
     }
     const client = this.connect(config.url);
     const abort = new AbortController();
+    const { signal } = abort;
     let job: string | null = null;
-    run.stop = () => {
-      abort.abort();
-      void client.cancel(job).catch(() => undefined);
-    };
-    const start = picture ? await client.uploadImage({ name: `start.${picture.ext}`, bytes: await readFile(picture.path), mime: picture.mime }) : undefined;
-    const { media_id } = await client.generate(settings(start), { onProgress, onJobId: (said) => (job = said), signal: abort.signal });
-    const { bytes } = await client.download(media_id);
+    run.stop = () => abort.abort();
+    let bytes;
+    try {
+      const start = picture ? await client.uploadImage({ name: `start.${picture.ext}`, bytes: await readFile(picture.path), mime: picture.mime }, { signal }) : undefined;
+      const { media_id } = await client.generate(settings(start), { onProgress, onJobId: (said) => (job = said), signal });
+      ({ bytes } = await client.download(media_id, { signal }));
+    } catch (error) {
+      // A server on this computer uses the graphics card until the job has really ended.
+      const until = isHere(config.url) ? Infinity : Date.now() + STOP_MS;
+      if (job) await client.cancel(job, { over: () => this.over || Date.now() > until }).catch(() => undefined);
+      throw error;
+    }
     const file = path.join(folder, "result");
     writeFileSync(file, bytes);
     return file;
@@ -304,17 +322,20 @@ function checkAddress(value: string) {
   try {
     url = new URL(value);
   } catch {
-    throw new Wan2gpError("That address isn’t valid. It looks like http://127.0.0.1:7866/mcp");
+    throw new Wan2gpError("That address isn’t valid. It looks like http://127.0.0.1:7867/mcp");
   }
-  const near = /^(localhost|\[::1\]|host\.docker\.internal|[^.]+|.+\.(local|lan|home\.arpa)|127\..+|10\..+|192\.168\..+|172\.(1[6-9]|2\d|3[01])\..+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\..+)$/.test(url.hostname);
+  const near = /^(localhost|\[::1\]|host\.docker\.internal|[^.]+|.+\.(local|lan|home\.arpa)|127(\.\d+){3}|10\..+|192\.168\..+|172\.(1[6-9]|2\d|3[01])\..+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\..+)$/.test(url.hostname);
   if (url.username || url.password) throw new Wan2gpError("Leave the name and password out of the address.");
   if (url.protocol !== "https:" && !(url.protocol === "http:" && near)) throw new Wan2gpError("An address outside your own network has to start with https://, because your prompts and pictures are sent there.");
 }
 
+/** A server on this computer uses the same graphics card. In a container, this computer has another name. */
+const isHere = (url: string) => url !== "" && /^(localhost|\[::1\]|127(\.\d+){3}|0\.0\.0\.0|host\.docker\.internal)$/.test(new URL(url).hostname);
+
 /** The most common mistake is the address of Wan2GP's own page. */
 async function explain(url: string) {
   const page = await fetch(`${url.replace(/\/mcp$/, "")}/config`, { signal: AbortSignal.timeout(4000), redirect: "error" }).then((answer) => (answer.ok ? (answer.json() as Promise<{ mode?: string }>) : null)).catch(() => null);
-  if (page?.mode === "blocks") return "That is the address of Wan2GP’s own page, which other programs can’t use. Start Wan2GP with: python wgp.py --mcp --mcp-api-version 1 --mcp-transport streamable-http --mcp-port 7866";
+  if (page?.mode === "blocks") return "That is the address of Wan2GP’s own page, which other programs can’t use. Start Wan2GP with: python wgp.py --mcp --mcp-api-version 1 --mcp-transport streamable-http --mcp-port 7867";
   return `Wan2GP didn’t answer at ${normalizeMcpUrl(url)}.`;
 }
 

@@ -84,10 +84,11 @@ describe("Wan2GP in its folder", () => {
     const second = await wan.submit("", video("ok"));
     await vi.waitFor(async () => expect(await wan.check(first.providerJobId)).toEqual({ state: "queued", message: "Waiting for Fooocus" }));
     wan.cancel(first.providerJobId);
-    await vi.waitFor(() => expect(happened).toEqual(["left"]), 5000);
+    await vi.waitFor(() => expect(happened).toContain("left"), 5000);
+    expect(happened).not.toContain("took");
     fooocus = false;
     expect((await finished(wan, second.providerJobId)).state).toBe("completed");
-    await vi.waitFor(() => expect(happened).toEqual(["left", "took", "left"]));
+    await vi.waitFor(() => expect(happened.slice(happened.indexOf("took"))).toEqual(["took", "left"]));
   });
 
   it("waits while something else uses the card, and can be canceled then", async () => {
@@ -142,6 +143,98 @@ it("Wan2GP on another computer uploads nothing it wasn't given, and doesn't hold
   expect(result.state === "completed" && (await result.load()).toString()).toBe("far video");
   expect(client.uploadImage).not.toHaveBeenCalled();
   expect(existsSync(path.join(dataDir, "../../x.mp4"))).toBe(false);
+});
+
+it("Wan2GP as a server on this computer shares the card, until the server has stopped", async () => {
+  const happened: string[] = [];
+  let begun = () => {};
+  const client: McpClient = {
+    endpoint: "", probe: async () => ({ server: "WanGP", version: "1" }), modelAvailability: async () => "available", uploadImage: vi.fn(), download: vi.fn(),
+    cancel: async () => { await new Promise((resolve) => setTimeout(resolve, 200)); happened.push("server stopped"); return undefined; },
+    generate: async (_settings, options) => {
+      options?.onJobId?.("j");
+      happened.push("began");
+      begun();
+      return new Promise((_, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+    },
+  };
+  for (const url of ["http://host.docker.internal:7866/mcp", "http://127.0.0.1:7866/mcp", "http://localhost:7866/mcp"]) {
+    happened.length = 0;
+    const wan = create({ connect: () => client, card: { take: async () => (happened.push("took"), true), leave: () => void happened.push("left") } });
+    wan.configure({ url });
+    const began = new Promise<void>((resolve) => (begun = resolve));
+    const { providerJobId } = await wan.submit("", video("ok"));
+    expect(wan.working).toBe(true);
+    await began;
+    if (url.includes("localhost")) await wan.close(); // it waits for the same
+    else wan.cancel(providerJobId);
+    await vi.waitFor(() => expect(happened).toEqual(["took", "began", "server stopped", "left"]));
+  }
+});
+
+it("stops waiting for Fooocus when it is closed, and never for a server that doesn't answer", async () => {
+  let give: (taken: boolean) => void = () => {};
+  const left = vi.fn(() => give(false));
+  const wan = create({ card: { take: () => new Promise<boolean>((resolve) => (give = resolve)), leave: left } });
+  wan.configure({ dir: install(), python: process.execPath });
+  await wan.submit("", video("ok"));
+  await wan.close();
+  expect(left).toHaveBeenCalled();
+  expect(wan.working).toBe(false);
+
+  vi.useFakeTimers();
+  try {
+    const silent = create({ connect: () => ({ probe: async () => ({}), modelAvailability: async () => "available", generate: () => new Promise(() => {}), cancel: vi.fn() }) as unknown as McpClient });
+    silent.configure({ url: "http://127.0.0.1:7867/mcp" });
+    await silent.submit("", video("ok"));
+    const closed = vi.fn();
+    void silent.close().then(closed);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(closed).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the card after an error until the server has really stopped", async () => {
+  const left = vi.fn();
+  let ended = () => {};
+  const cancel = vi.fn(() => new Promise<void>((resolve) => (ended = resolve)));
+  const client = {
+    probe: async () => ({}), modelAvailability: async () => "available", cancel,
+    generate: async (_settings: object, options: { onJobId: (id: string) => void }) => { options.onJobId("j"); throw new Error("no answer"); },
+  } as unknown as McpClient;
+  const wan = create({ connect: () => client, card: { take: async () => true, leave: left } });
+  wan.configure({ url: "http://localhost:7867" });
+  const { providerJobId } = await wan.submit("", video("ok"));
+  await vi.waitFor(() => expect(cancel).toHaveBeenCalledWith("j", expect.anything()));
+  expect(left).not.toHaveBeenCalled();
+  ended();
+  expect(await finished(wan, providerJobId)).toMatchObject({ state: "failed", message: "no answer" });
+  expect(left).toHaveBeenCalledTimes(1);
+});
+
+it("doesn't take a name that only looks like this computer's address for it", async () => {
+  const take = vi.fn(async () => true);
+  const client = { probe: async () => ({}), modelAvailability: async () => "available", generate: () => new Promise(() => {}), cancel: vi.fn() } as unknown as McpClient;
+  const wan = create({ connect: () => client, card: { take, leave: vi.fn() } });
+  expect(() => wan.configure({ url: "http://127.example.com:7867" })).toThrow(/https/);
+  wan.configure({ url: "https://127.example.com/mcp" });
+  await wan.submit("", video("ok"));
+  expect(wan.working).toBe(false);
+  expect(take).not.toHaveBeenCalled();
+});
+
+it("keeps the card until a canceled program has ended", async () => {
+  const left = vi.fn();
+  const wan = create({ card: { take: async () => true, leave: left } });
+  wan.configure({ dir: install(), python: process.execPath });
+  const { providerJobId } = await wan.submit("", video("hang"));
+  await vi.waitFor(async () => expect(await wan.check(providerJobId)).toMatchObject({ message: "Step 1 of 30." }), 10_000);
+  wan.cancel(providerJobId);
+  expect(left).not.toHaveBeenCalled();
+  await wan.close();
+  expect(left).toHaveBeenCalledTimes(1);
 });
 
 it("local jobs reach the engine that they are for", async () => {

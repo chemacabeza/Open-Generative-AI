@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Card } from "../../src/lib/server/card";
@@ -23,6 +23,8 @@ def worker():
             print("end", task.args[0], flush=True)
             task.yields.append(["finish", task.results])
 threading.Thread(target=worker, daemon=True).start()
+`.replace("import os, time", "import os, time, modules.default_pipeline");
+const PIPELINE = `print("loading", flush=True)
 `;
 const MAIN = `import sys
 import modules.async_worker as worker
@@ -45,7 +47,7 @@ def later(seconds): now[0] += seconds; return len(tasks)
 def other(name):
     lock = o.Lock(sys.argv[2] + "/" + name)
     return lock if lock.take() else None
-tasks = o.Tasks([], sys.argv[2])
+tasks = o.Tasks([], o.Lock(sys.argv[2] + "/card"), o.Lock(sys.argv[2] + "/turn"))
 assert len(tasks) == 0 and later(31) == 0 and len(unloaded) == 1 # what it loaded at its start
 
 studio = other("card")
@@ -85,6 +87,35 @@ assert later(50) == 0 and len(unloaded) == 2 # only once
 fifth = Task(); tasks.append(fifth); assert later(1) == 1; tasks.pop(0)
 assert later(1) == 0 and later(25) == 0 and not other("card") and later(10) == 0 and other("card") and len(unloaded) == 3
 
+sixth = Task(); tasks.append(sixth); assert later(1) == 1 # Stop, in the moment before it begins
+sixth.last_stop = "stop"; assert later(0) == 0 and not other("card")
+assert later(50) == 0; lock = other("card"); assert lock; lock.give()
+
+# While Fooocus waits to load its models at its start.
+import types
+sys.modules["torch"] = types.ModuleType("torch")
+folder = sys.argv[2]
+finder = o.Finder(folder)
+worker = sys.modules["modules.async_worker"] = types.ModuleType("worker"); worker.async_tasks = []
+finder.worker(lambda module: None, worker)
+stopped, kept = Task(), Task(); worker.async_tasks.extend([stopped, kept]); studio = other("card"); looks = []
+def sleep(seconds):
+    looks.append(seconds)
+    if len(looks) == 2: stopped.last_stop = "stop"
+    if len(looks) == 5: studio.give(); free[0] = 5e9
+    if len(looks) == 6: lock = other("card"); assert lock and other("turn"); lock.give() # it waits for memory now, and keeps nobody waiting
+    if len(looks) == 8: free[0] = 9e9
+o.time.sleep = sleep
+finder.pipeline(lambda module: None, None)
+assert [each[0] for each in stopped.yields] == ["preview", "finish"] and [each[1][1][:31] for each in kept.yields] == [o.STUDIO[:31], "Waiting for graphics memory: 5."]
+assert len(looks) == 8
+assert not other("card") and other("turn")
+finder.card.give(); unloaded.clear()
+def fails(module): raise ImportError("no pipeline")
+try: finder.pipeline(fails, None); raise SystemExit("it went on")
+except ImportError: pass
+assert other("card") and len(unloaded) == 1 # the worker is gone, so nobody else would give it back
+
 def broken(): raise RuntimeError("no card")
 o.memory = broken
 tasks.append(Task()); assert later(1) == 1 # Fooocus works as without this
@@ -119,11 +150,13 @@ describe.skipIf(process.platform !== "linux")("the graphics card", { timeout: 40
     return card;
   };
   const fooocus = () => {
-    mkdirSync(path.join(fake.app, ".service/card"), { recursive: true });
-    for (const name of ["card", "turn"]) writeFileSync(path.join(fake.app, ".service/card", name), "");
+    mkdirSync(path.join(fake.app, ".service"), { recursive: true });
+    chmodSync(path.join(fake.app, ".service"), 0o755); // as an earlier version left it
+    execFileSync("python3", ["-I", "-B", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(path.dirname(fake.tool))}); import manager; manager.card_locks()`]);
     mkdirSync(path.join(fake.app, "modules"), { recursive: true });
     writeFileSync(path.join(fake.app, "modules/async_worker.py"), WORKER);
     writeFileSync(path.join(fake.app, "main.py"), MAIN);
+    writeFileSync(path.join(fake.app, "modules/default_pipeline.py"), PIPELINE);
     const child = run("main.py");
     let said = "";
     child.stdout!.on("data", (text) => (said += text));
@@ -146,15 +179,16 @@ describe.skipIf(process.platform !== "linux")("the graphics card", { timeout: 40
   it.each(["through the socket", "directly"])("is used by one of them at a time, %s", async (way) => {
     await serve();
     const card = studio(way === "directly" ? null : fake.socket);
-    const program = fooocus();
     expect(await card.take("picture")).toBe(true);
     expect(await card.take("video")).toBe(true); // the studio's own parts see each other
+    const program = fooocus();
+    await program.until("the studio is using it"); // it loads models at its start, which has to wait too
+    const before = program.said();
+    expect(before).not.toContain("loading");
     program.make("one");
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    expect(program.said()).toBe("");
     card.leave("picture");
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(program.said()).toBe("");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(program.said()).toBe(before);
     writeFileSync(slow(), "");
     card.leave("video");
     await program.until("begin one");
@@ -162,13 +196,13 @@ describe.skipIf(process.platform !== "linux")("the graphics card", { timeout: 40
     const said: string[] = [];
     let taken = false;
     const waiting = card.take("training", (message) => said.push(message)).then((answer) => (taken = answer));
-    await vi.waitFor(() => expect(said).toEqual([expect.stringContaining("Fooocus is making a picture")]), { timeout: 5000 });
+    await vi.waitFor(() => expect(said).toEqual([expect.stringContaining("Fooocus is using it")]), { timeout: 5000 });
     program.make("two");
     expect(taken).toBe(false);
     execFileSync("rm", [slow()]);
     await waiting;
     expect(taken).toBe(true); // before the second picture, although Fooocus had that ready
-    expect(program.said()).toBe("begin one\nend one\n");
+    expect(program.said()).toBe(`${before}loading\nbegin one\nend one\n`);
     card.leave("training");
     await program.until("end two");
   });
@@ -184,16 +218,100 @@ describe.skipIf(process.platform !== "linux")("the graphics card", { timeout: 40
     expect(await card.take("picture")).toBe(true);
 
     const second = fooocus();
-    manager.kill("SIGKILL"); // as in an update, while the studio goes on: it asks the new one again
+    second.make("two");
+    await second.until("the studio is using it");
+    const before = second.said();
+    execFileSync("rm", [slow()]);
+    manager.kill("SIGKILL"); // as in an update, while the studio goes on
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(second.said()).toBe(before); // not for a moment was it free
     execFileSync("rm", [fake.socket]);
     await serve();
-    await new Promise((resolve) => setTimeout(resolve, 1800));
-    execFileSync("rm", [slow()]);
-    second.make("two");
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    expect(second.said()).toBe("");
+    expect(await card.take("video")).toBe(true);
+    expect(second.said()).toBe(before);
     card.close();
     await second.until("end two");
+  });
+
+  it.each(["through the socket", "directly"])("is asked for until somebody gives up, and a late answer changes nothing, %s", async (way) => {
+    await serve();
+    const program = fooocus();
+    writeFileSync(slow(), "");
+    program.make("one");
+    await program.until("begin one");
+    const card = studio(way === "directly" ? null : fake.socket);
+    const first = card.take("first");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    card.leave("first");
+    expect(await card.take("second")).toBe(false); // it came in the moment of giving up, and has to ask again
+    expect(await first).toBe(false);
+    const again = card.take("second");
+    execFileSync("rm", [slow()]);
+    expect(await again).toBe(true);
+    card.leave("first");
+    program.make("two");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(program.said()).not.toContain("begin two");
+    card.leave("second");
+    await program.until("end two");
+    expect(statSync(path.join(fake.app, ".service")).mode & 0o077).toBe(0);
+  });
+
+  it("lets one caller give up while another goes on waiting", async () => {
+    await serve();
+    const program = fooocus();
+    writeFileSync(slow(), "");
+    program.make("one");
+    await program.until("begin one");
+    const card = studio();
+    const video = card.take("video");
+    const picture = card.take("picture");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    card.leave("video");
+    expect(await video).toBe(false); // at once, although Fooocus is still busy
+    execFileSync("rm", [slow()]);
+    expect(await picture).toBe(true);
+    card.close();
+    expect(await card.take("video")).toBe(false);
+  });
+
+  it("isn't taken for free when the manager ends while somebody waits, or can't lend it", async () => {
+    const manager = await serve();
+    const program = fooocus();
+    writeFileSync(slow(), "");
+    program.make("one");
+    await program.until("begin one");
+    const card = studio();
+    const waiting = card.take("picture");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    manager.kill("SIGKILL");
+    expect(await waiting).toBe(false);
+    expect(await card.take("picture")).toBe(false); // the next one isn't there yet
+    execFileSync("rm", [fake.socket, slow()]);
+    await program.until("end one");
+
+    const tool = readFileSync(fake.tool, "utf8");
+    writeFileSync(fake.tool, tool.replace("[sys.executable, \"-I\", \"-c\", HOLD", "[\"/nothing\", \"-I\", \"-c\", HOLD"));
+    const broken = await serve();
+    expect(await studio().take("picture")).toBe(false);
+    broken.kill("SIGKILL");
+    execFileSync("rm", [fake.socket]);
+    writeFileSync(fake.tool, tool);
+    await serve();
+    expect(await card.take("picture")).toBe(true);
+  });
+
+  it("is also lent when the manager only starts while it is in use", async () => {
+    const card = studio();
+    expect(await card.take("training")).toBe(true); // nobody was there to ask
+    await serve();
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const program = fooocus();
+    program.make("one");
+    await program.until("the studio is using it");
+    expect(program.said()).not.toContain("loading");
+    card.leave("training");
+    await program.until("end one");
   });
 
   it("is never in the way where there is no Fooocus, or an older one", async () => {

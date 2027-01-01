@@ -68,7 +68,7 @@ export class Training {
   private task: Task | null = null;
   private problems: string[] = [];
   private jobs: SavedJob[] = [];
-  private running: { job: SavedJob; child: ReturnType<TrainerEngine["train"]>; folder: string; since: number; stopBy: number | null; /** Where this start of the trainer began. */ from: number; pace: Pace } | null = null;
+  private running: { /** Its name for the graphics card, or null while it is paused. */ user: string | null; job: SavedJob; child: ReturnType<TrainerEngine["train"]>; folder: string; since: number; stopBy: number | null; /** Where this start of the trainer began. */ from: number; pace: Pace } | null = null;
   private maker: Maker | null = null;
   private readonly owner = randomUUID();
   private owned = false;
@@ -93,9 +93,12 @@ export class Training {
     if (this.options.local) this.options.local.engine.hold = () => this.usesCard();
   }
 
+  /** Pictures are being described on the card. */
+  private describing = false;
+
   /** True while local images have to wait. A paused training has given the memory back. */
   usesCard() {
-    return this.running !== null && this.running.job.status !== "paused";
+    return this.describing || (this.running !== null && this.running.job.status !== "paused");
   }
 
   // ---------- State ----------
@@ -455,13 +458,26 @@ export class Training {
         if (used.length === 0) throw new TrainingError("Prepare the dataset first.");
         const pictures = used.filter((each) => !written.includes(each));
         if (pictures.length === 0) return;
-        if (this.usesCard()) throw new TrainingError("The graphics card is training. Pause it, or wait for it to finish.", 409);
+        const say = (message: string) => progress(0, pictures.length, `${name}: ${message}`);
         const { card } = this.options;
-        if (card && !(await Card.wait(card, "describing", (message) => progress(0, pictures.length, `${name}: ${message}`), () => this.closing))) return;
         try {
+          for (;;) {
+            // Also a paused one: the service runs one program at a time, so this would wait for it forever.
+            if (this.running) throw new TrainingError("The graphics card is training. Wait for it to finish, or cancel it. It can go on later.", 409);
+            if (card && !(await Card.wait(card, "describing", say, () => this.closing))) return;
+            const before = this.before();
+            if (!before && !this.running) break; // nothing began in the meantime
+            card?.leave("describing");
+            if (before) say(before);
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            if (this.closing) return;
+          }
+          this.describing = true;
           await this.engine.run("describe", { folder: this.store.at(id), trigger, subject, pictures }, (done, total) => progress(done, total, `${name}: describing pictures`));
         } finally {
+          this.describing = false;
           card?.leave("describing");
+          this.options.local?.engine.wake();
         }
         this.store.write(id, { ...this.store.read(id), approved: false });
       });
@@ -688,7 +704,10 @@ export class Training {
   cancel(id: unknown) {
     this.mustWork();
     const job = this.find(id);
-    if (job.status === "waiting") return this.set(job, { status: "canceled", finishedAt: this.now(), message: null });
+    if (job.status === "waiting") {
+      this.set(job, { status: "canceled", finishedAt: this.now(), message: null });
+      return this.stopAsking(job);
+    }
     if (this.running?.job !== job) throw new TrainingError("It isn't running.");
     this.stop("Saving, so that it can go on later.");
   }
@@ -700,6 +719,7 @@ export class Training {
     if (job.status === "starting") this.running!.child.kill("SIGTERM"); // it has nothing to save yet
     else this.command({ command: "stop", save: true, save_state: true });
     this.set(job, { status: "stopping", message });
+    this.stopAsking(job);
   }
 
   /** sd-scripts takes commands as files. It must never see one that is only half written. */
@@ -719,6 +739,13 @@ export class Training {
 
   /** Called every second by the server. */
   async tick() {
+    if (this.ticking && this.asking) {
+      // Fooocus may take long, and the folder stays this app's in the meantime.
+      try {
+        this.claim();
+      } catch {} // the next look tries again
+      return;
+    }
     if (this.ticking || this.problem() || !existsSync(this.store.studio)) return;
     if (!this.owned && Date.now() - this.checked < 5000) return;
     if (!this.running && !this.task && this.tasks.length === 0 && !(this.owned ? this.jobs : this.store.jobs()).some(({ status }) => isTrainingActive(status))) {
@@ -750,11 +777,12 @@ export class Training {
     const before = this.before();
     if (before) return this.wait(job, before);
     const { card } = this.options;
-    if (card && !(await card.take("training", (message) => job.status === "waiting" && this.wait(job, message)))) return;
+    const user = this.user();
     try {
-      await this.launch(job);
+      if (!(await this.ask(job, user, "waiting"))) return;
+      await this.launch(job, user);
     } finally {
-      if (!this.running) card?.leave("training");
+      if (this.running?.user !== user) card?.leave(user);
     }
   }
 
@@ -763,9 +791,31 @@ export class Training {
     return this.options.local?.engine.working ? "Waiting for local images to finish." : this.options.video?.() ? "Waiting for a local video to finish." : null;
   }
 
-  private async launch(job: SavedJob) {
+  /** A name for the card for each start and each time it goes on, so that an old request never gives back a newer one's. */
+  private user = () => `training ${randomUUID()}`;
+  /** Who waits for Fooocus. */
+  private asking: { job: SavedJob; user: string } | null = null;
+
+  private async ask(job: SavedJob, user: string, status: SavedJob["status"]) {
+    const { card } = this.options;
+    if (!card) return true;
+    const asking = (this.asking = { job, user });
+    try {
+      return await card.take(user, (message) => job.status === status && this.wait(job, message));
+    } finally {
+      if (this.asking === asking) this.asking = null;
+    }
+  }
+
+  /** Nobody waits for the card for this training anymore. */
+  private stopAsking(job: SavedJob | undefined = this.asking?.job) {
+    if (this.asking && this.asking.job === job) this.options.card?.leave(this.asking.user);
+  }
+
+  private async launch(job: SavedJob, user: string) {
     await this.options.local?.engine.letGo();
     const gpu = await (this.options.gpu ?? readTrainerGpu)();
+    if (job.status !== "waiting" || this.closing || this.task || !this.owned) return; // it was canceled, or something else began in the meantime
     if (!gpu) return this.fail(job, process.platform === "darwin" ? "Training needs an NVIDIA card. Train on your remote computer, in Remote Mode." : "No NVIDIA card was found. Training never moves to the processor.");
     if (gpu.totalMb - gpu.usedMb < NEEDED_MB) return this.wait(job, `Waiting for ${Math.round(NEEDED_MB / 1000)} GB of free graphics memory. Another program is using ${Math.round(gpu.usedMb / 1000)} GB.`);
     if (freeAt(this.options.folder) < NEEDED_BYTES) return this.fail(job, "There is less than 5 GB free on the training drive.");
@@ -774,7 +824,6 @@ export class Training {
     } catch (error) {
       return this.fail(job, (error as Error).message);
     }
-    if (job.status !== "waiting" || this.closing) return; // it was canceled in the meantime
     const before = this.before();
     if (before) return this.wait(job, before);
     const state = this.lastState(job);
@@ -782,7 +831,7 @@ export class Training {
     const child = this.engine.train("sdxl_train_network.py", this.args(job, state), this.logOf(job));
     const epoch = job.steps / job.epochs;
     const from = state ? Math.floor(state.step / epoch) * epoch : 0; // it repeats the epoch in which it was stopped
-    this.running = { job, child, folder, since: this.now(), stopBy: null, from, pace: { active: 0, last: null, first: null } };
+    this.running = { user, job, child, folder, since: this.now(), stopBy: null, from, pace: { active: 0, last: null, first: null } };
     this.set(job, { status: "starting", message: "Loading the model and reading the pictures.", startedAt: job.startedAt ?? this.now(), pid: child.pid ?? null, device: gpu.name });
     let ended = false;
     const end = (code: number | null) => {
@@ -790,8 +839,9 @@ export class Training {
       ended = true;
       const status = readStatus(path.join(folder, `${job.name}_run`, "status.json"));
       if (this.running && status && status.started_at * 1000 >= this.running.since - 5000) this.rememberState(job, status, from);
+      this.leaveCard();
+      this.stopAsking(job);
       this.running = null;
-      this.options.card?.leave("training");
       void this.end(job, code).catch((error: unknown) => this.fail(job, error instanceof Error && "httpStatus" in error ? error.message : "The finished file couldn't be installed. Details are in the log."));
       this.options.local?.engine.wake();
     };
@@ -812,26 +862,38 @@ export class Training {
   }
 
   /** A paused training needs the card again. */
-  private goOn(job: SavedJob) {
+  private async goOn(job: SavedJob) {
     if (this.resuming) return;
+    this.resuming = true;
     const { card } = this.options;
-    this.resuming = Promise.resolve(card ? card.take("training", (message) => job.status === "resuming" && this.wait(job, message)) : true).then((taken) => {
-      this.resuming = null;
-      if (!taken) return;
-      if (this.running?.job !== job) return card?.leave("training");
-      if (job.status !== "resuming" || this.before()) return; // canceled, or a picture was faster: the next look sees to it
-      void this.options.local?.engine.letGo();
+    const user = this.user();
+    try {
+      if (!(await this.ask(job, user, "resuming"))) return;
+      await this.options.local?.engine.letGo();
+      if (this.running?.job !== job || job.status !== "resuming" || this.before()) return; // it was canceled, or a picture was faster
       this.command({ command: "resume" });
+      this.leaveCard(); // what it had before the pause, if that was still there
+      this.running.user = user;
       this.set(job, { status: "training", message: "Going on." });
-    });
+    } catch (error) {
+      console.error("[azulejo] a paused training couldn't go on:", error instanceof Error ? error.message : "unknown error"); // the next look tries again
+    } finally {
+      this.resuming = false;
+      if (this.running?.user !== user) card?.leave(user);
+    }
   }
-  private resuming: Promise<void> | null = null;
+  private resuming = false;
+
+  private leaveCard() {
+    if (this.running?.user) this.options.card?.leave(this.running.user);
+    if (this.running) this.running.user = null;
+  }
 
   private follow() {
     const { job, folder, child, since, stopBy, from, pace } = this.running!;
     if (stopBy !== null && this.now() > stopBy) child.kill("SIGKILL");
-    if (job.status === "paused") this.options.card?.leave("training");
-    if (job.status === "resuming" && !this.before()) return this.goOn(job);
+    if (job.status === "paused") this.leaveCard();
+    if (job.status === "resuming" && !this.before()) return void this.goOn(job);
     const status = readStatus(path.join(folder, `${job.name}_run`, "status.json"));
     if (!status || status.started_at * 1000 < since - 5000) return; // from an earlier run
     const { progress, loss, vram, state } = status;
@@ -952,6 +1014,8 @@ export class Training {
   /** Saves the state of a running training, for as long as the app may take to close. */
   async close() {
     this.closing = true;
+    this.stopAsking();
+    if (!this.describing) this.options.card?.leave("describing"); // it may be waiting
     const { running } = this;
     if (running) {
       this.stop("The app is closing. Saving, so that it can go on later.");

@@ -11,6 +11,7 @@ import http.client
 import json
 import os
 import re
+import select
 import signal
 import socket
 import socketserver
@@ -32,7 +33,6 @@ CARD = OWN / "card"  # the locks for the graphics card, see python/oga_card.py
 HOST = "127.0.0.1"
 PORTS = 20  # how many after the wanted one are tried
 START_SECONDS = 240
-TURN_SECONDS = 20  # how long the studio waits for the card before it is told that Fooocus still uses it
 NEEDED_MEMORY = 6_000_000_000  # the same as for the studio's own engine
 WEIGHTS = {".safetensors", ".ckpt", ".pt", ".pth", ".bin"}
 # Folders of Fooocus that it may also download small helpers to. They are found by name in the central folder.
@@ -103,15 +103,23 @@ def alone():
 
 # ---------- The graphics card ----------
 def card_locks():
+    for folder in (OWN, CARD):
+        folder.mkdir(mode=0o700, exist_ok=True)
+        folder.chmod(0o700)  # an earlier version let others look inside
     for name in ("card", "turn"):
-        CARD.mkdir(mode=0o700, parents=True, exist_ok=True)
         (CARD / name).touch(mode=0o600)
     return CARD
 
 
-def borrow(seconds=TURN_SECONDS):
-    """The card for the studio, as an open file that holds it until it is closed. None while Fooocus uses it."""
-    folder, last, got = card_locks(), time.monotonic() + seconds, []
+def ended(channel):
+    """Whether the other side of a connection is gone. Nothing else ever arrives there."""
+    return bool(select.select([channel], [], [], 0)[0])
+
+
+def borrow(channel):
+    """The card for the studio, as an open file that holds it until it is closed. It waits while Fooocus uses the card.
+    None if nobody is there anymore."""
+    folder, got = card_locks(), []
     try:
         for name in ("turn", "card"):  # whoever waits keeps the turn, so the other one can't be faster again
             got.append(open(folder / name))
@@ -120,7 +128,7 @@ def borrow(seconds=TURN_SECONDS):
                     fcntl.flock(got[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
                 except BlockingIOError:
-                    if time.monotonic() >= last:
+                    if ended(channel):
                         return None
                     time.sleep(0.05)
         return got.pop()
@@ -468,6 +476,11 @@ def perform(action):
         return 500, {"error": f"{problem.strerror or type(problem).__name__}: {problem.filename or 'Fooocus'}"}
 
 
+# Holds the card until the studio closes the connection. Only this says that it is lent, so that is never said in vain.
+# The answer has no length, so that it, and with it the connection, doesn't end.
+HOLD = r"import socket, sys; studio = socket.socket(fileno=int(sys.argv[1])); studio.sendall(b'HTTP/1.0 200 OK\r\n\r\n'); studio.recv(1)"
+
+
 class Answer(BaseHTTPRequestHandler):
     def handle_request(self):
         action = self.path.removeprefix("/")
@@ -489,13 +502,18 @@ class Answer(BaseHTTPRequestHandler):
 
     def lend(self):
         """The studio has the card for as long as it keeps this connection open."""
-        card = borrow()
+        card = borrow(self.connection)
         if card is None:
-            return self.say(409, {"error": "Fooocus is using the graphics card."})
-        with card, contextlib.suppress(OSError):
-            self.send_response(200)
-            self.end_headers()  # without a length, so the answer, and with it the connection, doesn't end
-            self.connection.recv(1)
+            return
+        with card:
+            # A program of its own holds both, so the studio keeps the card when this one ends, as in an update.
+            keep = [self.connection.fileno(), card.fileno()]
+            try:
+                holder = subprocess.Popen([sys.executable, "-I", "-c", HOLD, str(keep[0])], pass_fds=keep, start_new_session=True,
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError as problem:
+                return self.say(409, {"error": f"The card can't be lent now: {problem.strerror}."})  # the studio asks again
+            holder.wait()
 
     do_GET = do_POST = handle_request
 
@@ -628,9 +646,9 @@ def main(arguments):
         print(json.dumps({"code": code, "answer": answer}))
         return 0
     if command == "card":  # the same as Answer.lend, until the input ends
-        card = borrow()
-        print(json.dumps({"held": card is not None}), flush=True)
+        card = borrow(sys.stdin)
         if card:
+            print(json.dumps({"held": True}), flush=True)
             sys.stdin.read()
         return 0
     if command in ("start", "restart"):

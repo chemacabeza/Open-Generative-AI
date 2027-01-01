@@ -34,7 +34,7 @@ export function Wan2gpForm({ kinds, draft, busy, onDraft, onGenerate }: { kinds:
           const given = new FormData(event.currentTarget);
           void ask({ dir: String(given.get("dir")), python: String(given.get("python")), url: String(given.get("url")) });
         }}>
-          {([["dir", "Its folder", "/full/path/to/Wan2GP"], ["url", "Or its server", "http://127.0.0.1:7866/mcp"], ["python", "Its Python, if it isn’t in that folder", "/full/path/to/python"]] as const).map(([name, label, hint]) => (
+          {([["dir", "Its folder", "/full/path/to/Wan2GP"], ["url", "Or its server", "http://127.0.0.1:7867/mcp"], ["python", "Its Python, if it isn’t in that folder", "/full/path/to/python"]] as const).map(([name, label, hint]) => (
             <label key={name} className="font-semibold">
               {label}
               <input name={name} type="text" spellCheck={false} autoComplete="off" className={`${FIELD} mt-1 font-normal`} placeholder={hint} defaultValue={view.config[name]} />

@@ -585,7 +585,7 @@ esac`,
         await jobs.tick();
         expect(jobs.get(uuid(1))).toMatchObject({ status: "queued", message: expect.stringContaining(text) });
       }, 5000);
-      await said("a LoRA is being trained");
+      await said("a LoRA is being trained or a video is being made");
       held = false;
       engine.wake();
       await said("Waiting for graphics memory: 1.0 GB are free");
@@ -627,7 +627,8 @@ esac`,
       await vi.waitFor(() => expect(happened).toEqual(["took", "looked", "left", "took", "left"]));
       jobs.cancel(uuid(2));
       await vi.advanceTimersByTimeAsync(6000);
-      expect(happened.filter((each) => each === "took").length).toBe(happened.filter((each) => each === "left").length);
+      expect(happened.at(-1)).toBe("left");
+      expect(happened.filter((each, at) => each === "took" && happened[at + 1] === "took")).toEqual([]);
     } finally {
       vi.useRealTimers();
     }

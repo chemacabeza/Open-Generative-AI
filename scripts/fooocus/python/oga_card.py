@@ -28,6 +28,14 @@ def memory():
     return free + torch.cuda.memory_reserved(), total
 
 
+def short():
+    """What to say while other programs leave too little memory, or None."""
+    found = memory()
+    if not found or found[0] >= min(NEEDED, found[1] * 0.6):
+        return None
+    return f"Waiting for graphics memory: {found[0] / 1e9:.1f} GB are free, and about {min(NEEDED, found[1] * 0.6) / 1e9:.1f} GB are needed. Another program is using the rest."
+
+
 def unload():
     models = sys.modules.get(MODELS)
     if models:
@@ -59,10 +67,10 @@ class Lock:
 class Tasks(list):
     """Only Fooocus' worker asks for the length, a hundred times a second and never while it makes a picture."""
 
-    def __init__(self, tasks, folder):
+    def __init__(self, tasks, card, turn):
         super().__init__(tasks)
-        self.card, self.turn = Lock(os.path.join(folder, "card")), Lock(os.path.join(folder, "turn"))
-        self.working, self.loaded = False, True  # Fooocus loads a part at its start
+        self.card, self.turn = card, turn
+        self.working, self.loaded = False, True  # Fooocus loads a part at its start, see Finder
         self.ended, self.next, self.asked = time.monotonic(), 0, 0
         self.said, self.others = None, False
 
@@ -88,15 +96,12 @@ class Tasks(list):
             self.rest()
         if not waiting:
             self.turn.give()
-            if self.loaded and now - self.ended > IDLE:
+            if (self.loaded or self.card.open) and now - self.ended > IDLE:
                 self.rest()
             return 0
         task = self[0]
-        if task.last_stop == "stop":
-            super().pop(0)
+        if self.stopped(task):
             self.turn.give()
-            self.said = None
-            task.yields.append(["finish", task.results])
             return 0
         task.last_stop = False  # there is nothing to skip yet
         if now < self.next:
@@ -105,12 +110,25 @@ class Tasks(list):
         if not self.card.open and not (self.turn.take() and self.card.take()):
             return self.wait(task, STUDIO)
         self.turn.give()
-        found = memory()
-        if found and found[0] < min(NEEDED, found[1] * 0.6):
+        text = short()
+        if text:
             self.rest()
             self.next = now + LOOK_MEMORY
-            return self.wait(task, f"Waiting for graphics memory: {found[0] / 1e9:.1f} GB are free, and about {min(NEEDED, found[1] * 0.6) / 1e9:.1f} GB are needed. Another program is using the rest.")
+            return self.wait(task, text)
         return waiting
+
+    def stopped(self, task):
+        if task.last_stop != "stop":
+            return False
+        super().pop(0)
+        self.said = None
+        task.yields.append(["finish", task.results])
+        return True
+
+    def starting(self, text):
+        """While Fooocus still waits to load its models. Its worker doesn't ask for anything yet."""
+        if super().__len__() and not self.stopped(self[0]):
+            self.wait(self[0], text)
 
     def wanted(self, now):
         """Whether the studio waits. It is looked up a few times a second, and the answer holds until the card is given."""
@@ -135,24 +153,63 @@ class Tasks(list):
 
 
 class Finder:
-    """Puts the list in place as soon as Fooocus has loaded its worker."""
+    """Puts the list in place as soon as Fooocus has loaded its worker. That worker first loads a part of the models to
+    the card, when it imports the pipeline. So it waits for the card there too, and then has it like after a picture."""
 
     def __init__(self, folder):
-        self.folder = folder
+        self.card, self.turn = (Lock(os.path.join(folder, name)) for name in ("card", "turn"))
+        self.busy = False
 
     def find_spec(self, name, path=None, target=None):
-        if name != "modules.async_worker":
+        around = {"modules.async_worker": self.worker, "modules.default_pipeline": self.pipeline}.get(name)
+        if around is None or self.busy:
             return None
-        sys.meta_path.remove(self)
-        spec = importlib.util.find_spec(name)
+        self.busy = True  # only to ask the usual finders
+        try:
+            spec = importlib.util.find_spec(name)
+        finally:
+            self.busy = False
         run = spec.loader.exec_module
-
-        def load(module):
-            run(module)
-            module.async_tasks = Tasks(module.async_tasks, self.folder)
-
-        spec.loader.exec_module = load
+        spec.loader.exec_module = lambda module: around(run, module)
         return spec
+
+    def short(self):
+        try:
+            import torch  # Fooocus needs it next
+            return short()
+        except Exception as problem:  # without a card, for example
+            print(f"[Studio] The graphics memory can't be read: {problem}", flush=True)
+            return None
+
+    def worker(self, run, module):
+        run(module)
+        module.async_tasks = Tasks(module.async_tasks, self.card, self.turn)
+
+    def pipeline(self, run, module):
+        said = None
+        while True:
+            text = STUDIO
+            if self.turn.take() and self.card.take():
+                self.turn.give()
+                text = self.short()
+                if not text:
+                    break
+                self.card.give()  # nobody else has to wait for that
+            if said is None or said.split(":")[0] != text.split(":")[0]:
+                print(f"[Studio] {text}", flush=True)
+                said = text
+            tasks = getattr(sys.modules.get("modules.async_worker"), "async_tasks", None)
+            if isinstance(tasks, Tasks):
+                tasks.starting(text)
+            time.sleep(LOOK if text is STUDIO else LOOK_MEMORY)
+        try:
+            run(module)
+        except BaseException:  # the worker ends with it, and would never give the card back
+            try:
+                unload()
+            finally:
+                self.card.give()
+            raise
 
 
 def install(folder):
