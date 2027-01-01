@@ -95,16 +95,19 @@ test("every attribute can be chosen, locked and made up again, and stays after a
   const dialog = await open(page);
   const LISTS: [string, string][] = [["Body type", "Athletic"], ["Body proportions", "Long legs"], ["Posture", "Upright"], ["Face shape", "Oval"], ["Eyebrows", "Arched"], ["Lips", "Full"], ["Eye shape", "Almond"], ["Nose shape", "Button"], ["Cheekbones", "High"], ["Jawline", "Defined"], ["Freckles", "Subtle"], ["Dimples", "In her cheeks"], ["Beauty marks", "Above her lip"], ["Hair length", "Long"], ["Hair texture", "Silky"], ["Hair volume", "Full"], ["Highlights", "Caramel"], ["Parting", "Left side"], ["Skin tone", "A little deeper"], ["Undertone", "Warm"], ["Skin texture", "Visible pores"], ["Complexion", "Radiant"], ["Natural skin details", "Small imperfections"], ["Makeup", "Natural"], ["Gaze direction", "Into the distance"], ["Head position", "Tilted"]];
   const CARDS: [string, string][] = [["Hair color", "Dark brown"], ["Hairstyle", "Wavy"], ["Eye color", "Hazel"], ["Skin color", "Olive"], ["Facial expression", "Gentle smile"]];
-  await dialog.getByRole("slider", { name: "Age slider" }).fill("28");
-  await dialog.getByRole("spinbutton", { name: "Height" }).fill("168");
-  await dialog.getByRole("spinbutton", { name: "Height" }).press("Enter");
+  for (const years of ["40", "28"]) await dialog.getByRole("slider", { name: "Age slider" }).fill(years);
+  for (const height of ["180", "168"]) {
+    await dialog.getByRole("spinbutton", { name: "Height" }).fill(height);
+    await dialog.getByRole("spinbutton", { name: "Height" }).press("Enter");
+  }
   // Another one first, so that every choice is a change.
   for (const [field, option] of CARDS) { await dialog.getByRole("group", { name: field, exact: true }).locator("button[aria-pressed=false]").nth(1).click(); await pick(dialog, field, option); }
-  for (const [field, option] of LISTS) {
+  const put = async ([field, option]: [string, string]) => {
     const other = await box(dialog, field).evaluate((list: HTMLSelectElement, wanted) => [...list.options].find(({ value, text }) => value !== "auto" && text !== wanted)!.value, option);
     await box(dialog, field).selectOption(other);
     await box(dialog, field).selectOption(option);
-  }
+  };
+  for (const each of LISTS) await put(each);
   for (const each of ["Warm", "Creative"]) await dialog.getByRole("group", { name: "Personality", exact: true }).getByRole("button", { name: each, exact: true }).click();
   await choose(dialog, "Occupation", "archi", /Architect/);
   const prompt = dialog.getByRole("textbox", { name: "Positive prompt" });
@@ -136,7 +139,7 @@ test("every attribute can be chosen, locked and made up again, and stays after a
   expect([await chosen(dialog, "Facial expression"), await chosen(dialog, "Hairstyle")]).toEqual([before, "Wavy"]);
   await box(dialog, "Head position").selectOption("Tilted");
   for (let count = 0; count < 3; count++) await press(dialog, "Randomize Hairstyle");
-  for (const [field, option] of LISTS.filter(([field]) => /^(Hair |Highlights|Parting)/.test(field))) await box(dialog, field).selectOption(option);
+  for (const each of LISTS.filter(([field]) => /^(Hair |Highlights|Parting)/.test(field))) await put(each); // chance may have chosen the same
   await same(dialog);
 
   // Hair that short can't be tied, and the form says so instead of changing a lock.

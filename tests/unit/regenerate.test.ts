@@ -46,6 +46,32 @@ describe("regenerating", () => {
     expect(missing({ ...startWith("portrait", before), positive: " " })).toContain("positive");
   });
 
+  it("keeps the skin color and the finer points of somebody invented, in every mode", () => {
+    const her = { ...vera, profile: { ...profile, traits: { ...profile.traits, skin: "dark-brown" }, details: { ...profile.details, freckles: "many", undertone: "cool" } } } as typeof vera;
+    for (const mode of MODE_NAMES.filter((each) => each !== "improve")) for (const begin of [true, false]) {
+      const { prompt, settings } = of(her, mode, { begin, ...(mode === "custom" && { change: "reading a book" }) });
+      expect(prompt, mode).toContain("(dark brown skin:1.3)");
+      expect(prompt).toContain("green eyes");
+      expect(prompt).toContain(`(a dark-skinned woman:1.4), (a 34-year-old ${begin ? "Spanish woman from Seville, Spain" : "woman"}:0.4), (dark brown skin:1.3)`);
+      if (begin || /half-body|full-body/.test(prompt)) continue; // the photograph shows the rest, and nobody sees freckles from there
+      expect(prompt).toContain("many freckles across the face");
+      expect(prompt).toContain("cool rosy undertone");
+      if (settings.face) expect(settings.face.prompt).toContain("(dark brown skin:1.3)");
+    }
+  });
+
+  it("paints a face from a photograph with her own colors, and not with what goes with a country", () => {
+    const her = { ...vera, profile: { ...profile, nationalities: ["NG"], country: "NG", city: "Enugu", traits: { ...profile.traits, skin: "light", hair: "blonde", eyes: "blue" } } } as typeof vera;
+    for (const mode of MODE_NAMES) {
+      const { form, prompt, settings } = of(her, mode, { face: true, ...(mode === "custom" && { change: "reading a book" }) });
+      expect(form.face).toBe(true);
+      expect(settings.face!.prompt, mode).toMatch(/^A photorealistic close-up portrait of \(a fair-skinned woman:1\.25\), \(light skin:1\.2\), .*hair.*blue eyes/);
+      expect(settings.face!.prompt).not.toContain("Nigeria");
+      for (const each of ["dark skin", "brown eyes"]) expect(settings.face!.negative).toContain(each);
+      expect(prompt).toContain("(light skin:1.2)");
+    }
+  });
+
   it("changes what the mode is for, in front of everything that stays", () => {
     expect(of(sofia, "pose", { choice: "sitting" }).prompt).toContain("(sitting on a chair, her knees and lap visible:1.35)");
     expect(of(sofia, "pose", { change: "leaning against a wall" }).prompt).toContain("(leaning against a wall:1.35)");
