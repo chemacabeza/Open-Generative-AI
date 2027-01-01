@@ -4,7 +4,7 @@
 
 - Fooocus is included in `Fooocus/`, with its history and its own license (GPL-3.0). `./fooocus.sh` installs, starts, stops and checks it, and **Fooocus** in the sidebar does so from the studio. It has its own Python and PyTorch, finds a free port, and links models and LoRAs that are already on the computer instead of copying them. See [FOOOCUS.md](FOOOCUS.md).
 - Fooocus and the studio take turns on the graphics card. Whoever comes second waits, says why, and starts by itself. Fooocus also waits while other programs leave it too little graphics memory, and gives its own back when it has nothing to do. Loading models at its start takes a turn too.
-- Wan2GP as a server on this computer takes turns like one in a folder, also from Docker. Describing pictures for a training does too.
+- Wan2GP as a server on this computer takes turns like one in a folder, also from Docker. Describing pictures for a training does too. The app now suggests port 7867 for it, because Fooocus uses 7866.
 - The separate copy of the studio (`./run.sh preview`) no longer starts Fooocus, because it can't see what the main studio does with the card.
 
 ## 3.1.0

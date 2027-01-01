@@ -1,6 +1,6 @@
 // Remote Wan2GP engine: WanGP's MCP server (API v1, Streamable HTTP), started with
-//   python wgp.py --mcp --mcp-api-version 1 --mcp-transport streamable-http --mcp-host 0.0.0.0 --mcp-port 7866
-// and reached at http://<host>:7866/mcp. Gradio's UI endpoints are not an API —
+//   python wgp.py --mcp --mcp-api-version 1 --mcp-transport streamable-http --mcp-host 0.0.0.0 --mcp-port 7867
+// and reached at http://<host>:7867/mcp. Gradio's UI endpoints are not an API —
 // this is the only remote surface WanGP documents (docs/API.md → "MCP Server").
 
 const PROTOCOL_VERSION = '2025-06-18';

@@ -315,7 +315,7 @@ function checkAddress(value: string) {
   try {
     url = new URL(value);
   } catch {
-    throw new Wan2gpError("That address isn’t valid. It looks like http://127.0.0.1:7866/mcp");
+    throw new Wan2gpError("That address isn’t valid. It looks like http://127.0.0.1:7867/mcp");
   }
   const near = /^(localhost|\[::1\]|host\.docker\.internal|[^.]+|.+\.(local|lan|home\.arpa)|127\..+|10\..+|192\.168\..+|172\.(1[6-9]|2\d|3[01])\..+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\..+)$/.test(url.hostname);
   if (url.username || url.password) throw new Wan2gpError("Leave the name and password out of the address.");
@@ -328,7 +328,7 @@ const isHere = (url: string) => url !== "" && /^(localhost|\[::1\]|127\..+|0\.0\
 /** The most common mistake is the address of Wan2GP's own page. */
 async function explain(url: string) {
   const page = await fetch(`${url.replace(/\/mcp$/, "")}/config`, { signal: AbortSignal.timeout(4000), redirect: "error" }).then((answer) => (answer.ok ? (answer.json() as Promise<{ mode?: string }>) : null)).catch(() => null);
-  if (page?.mode === "blocks") return "That is the address of Wan2GP’s own page, which other programs can’t use. Start Wan2GP with: python wgp.py --mcp --mcp-api-version 1 --mcp-transport streamable-http --mcp-port 7866";
+  if (page?.mode === "blocks") return "That is the address of Wan2GP’s own page, which other programs can’t use. Start Wan2GP with: python wgp.py --mcp --mcp-api-version 1 --mcp-transport streamable-http --mcp-port 7867";
   return `Wan2GP didn’t answer at ${normalizeMcpUrl(url)}.`;
 }
 
