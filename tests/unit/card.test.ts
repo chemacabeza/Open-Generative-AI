@@ -93,6 +93,7 @@ assert later(50) == 0; lock = other("card"); assert lock; lock.give()
 
 # While Fooocus waits to load its models at its start.
 import types
+sys.modules["torch"] = types.ModuleType("torch")
 folder = sys.argv[2]
 finder = o.Finder(folder)
 worker = sys.modules["modules.async_worker"] = types.ModuleType("worker"); worker.async_tasks = []
@@ -101,10 +102,13 @@ stopped, kept = Task(), Task(); worker.async_tasks.extend([stopped, kept]); stud
 def sleep(seconds):
     looks.append(seconds)
     if len(looks) == 2: stopped.last_stop = "stop"
-    if len(looks) == 5: studio.give()
+    if len(looks) == 5: studio.give(); free[0] = 5e9
+    if len(looks) == 6: lock = other("card"); assert lock and other("turn"); lock.give() # it waits for memory now, and keeps nobody waiting
+    if len(looks) == 8: free[0] = 9e9
 o.time.sleep = sleep
 finder.pipeline(lambda module: None, None)
-assert [each[0] for each in stopped.yields] == ["preview", "finish"] and kept.yields == [["preview", (1, o.STUDIO, None)]]
+assert [each[0] for each in stopped.yields] == ["preview", "finish"] and [each[1][1][:31] for each in kept.yields] == [o.STUDIO[:31], "Waiting for graphics memory: 5."]
+assert len(looks) == 8
 assert not other("card") and other("turn")
 finder.card.give(); unloaded.clear()
 def fails(module): raise ImportError("no pipeline")
@@ -295,6 +299,19 @@ describe.skipIf(process.platform !== "linux")("the graphics card", { timeout: 40
     writeFileSync(fake.tool, tool);
     await serve();
     expect(await card.take("picture")).toBe(true);
+  });
+
+  it("is also lent when the manager only starts while it is in use", async () => {
+    const card = studio();
+    expect(await card.take("training")).toBe(true); // nobody was there to ask
+    await serve();
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const program = fooocus();
+    program.make("one");
+    await program.until("the studio is using it");
+    expect(program.said()).not.toContain("loading");
+    card.leave("training");
+    await program.until("end one");
   });
 
   it("is never in the way where there is no Fooocus, or an older one", async () => {

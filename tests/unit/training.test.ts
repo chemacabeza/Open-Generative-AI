@@ -346,6 +346,21 @@ describe("training", () => {
     expect(waiting.size).toBe(0);
   });
 
+  it("stays canceled when that happens in the moment before it starts", async () => {
+    let answer: ((gpu: TrainerGpu | null) => void) | null = null;
+    let slow = false;
+    await training.close();
+    training = start({ gpu: () => (slow ? ((slow = false), new Promise<TrainerGpu | null>((resolve) => (answer = resolve))) : Promise.resolve(gpu)) });
+    training.train([await dataset("kate")]);
+    slow = true;
+    const starting = training.tick();
+    await vi.waitFor(() => expect(answer).not.toBeNull());
+    training.cancel((await job()).id);
+    answer!(null); // no card could be read
+    await starting;
+    expect(await job()).toMatchObject({ status: "canceled", message: null });
+  });
+
   it("has the card only once when it goes on right after a pause", async () => {
     const users = new Set<string>();
     await training.close();

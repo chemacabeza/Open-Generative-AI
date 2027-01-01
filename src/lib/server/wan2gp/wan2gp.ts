@@ -324,13 +324,13 @@ function checkAddress(value: string) {
   } catch {
     throw new Wan2gpError("That address isn’t valid. It looks like http://127.0.0.1:7867/mcp");
   }
-  const near = /^(localhost|\[::1\]|host\.docker\.internal|[^.]+|.+\.(local|lan|home\.arpa)|127\..+|10\..+|192\.168\..+|172\.(1[6-9]|2\d|3[01])\..+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\..+)$/.test(url.hostname);
+  const near = /^(localhost|\[::1\]|host\.docker\.internal|[^.]+|.+\.(local|lan|home\.arpa)|127(\.\d+){3}|10\..+|192\.168\..+|172\.(1[6-9]|2\d|3[01])\..+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\..+)$/.test(url.hostname);
   if (url.username || url.password) throw new Wan2gpError("Leave the name and password out of the address.");
   if (url.protocol !== "https:" && !(url.protocol === "http:" && near)) throw new Wan2gpError("An address outside your own network has to start with https://, because your prompts and pictures are sent there.");
 }
 
 /** A server on this computer uses the same graphics card. In a container, this computer has another name. */
-const isHere = (url: string) => url !== "" && /^(localhost|\[::1\]|127\..+|0\.0\.0\.0|host\.docker\.internal)$/.test(new URL(url).hostname);
+const isHere = (url: string) => url !== "" && /^(localhost|\[::1\]|127(\.\d+){3}|0\.0\.0\.0|host\.docker\.internal)$/.test(new URL(url).hostname);
 
 /** The most common mistake is the address of Wan2GP's own page. */
 async function explain(url: string) {

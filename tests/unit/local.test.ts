@@ -585,7 +585,7 @@ esac`,
         await jobs.tick();
         expect(jobs.get(uuid(1))).toMatchObject({ status: "queued", message: expect.stringContaining(text) });
       }, 5000);
-      await said("a LoRA is being trained");
+      await said("a LoRA is being trained or a video is being made");
       held = false;
       engine.wake();
       await said("Waiting for graphics memory: 1.0 GB are free");

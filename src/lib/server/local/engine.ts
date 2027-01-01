@@ -102,7 +102,7 @@ const SAVING = ["--max-vram", "4", "--vae-tiling"];
 const PATIENCE = 3;
 const OUT_OF_MEMORY = /out of memory|failed to allocate|OutOf(Device|Host)Memory|bad_alloc|kIOGPUCommandBufferCallbackErrorOutOfMemory|memory precheck|workspace allocation/i;
 const gigabytes = (bytes: number) => (bytes / 1e9).toFixed(1);
-export const HELD = "Waiting for the graphics card: a LoRA is being trained. This image starts by itself afterwards.";
+export const HELD = "Waiting for the graphics card: a LoRA is being trained or a video is being made. This image starts by itself afterwards.";
 
 /** The engine reads this in a prompt and loads any path it names, so prompts must never contain it. */
 export const LORA_TAG = /<\s*lora\s*:/i;

@@ -815,6 +815,7 @@ export class Training {
   private async launch(job: SavedJob, user: string) {
     await this.options.local?.engine.letGo();
     const gpu = await (this.options.gpu ?? readTrainerGpu)();
+    if (job.status !== "waiting" || this.closing || this.task || !this.owned) return; // it was canceled, or something else began in the meantime
     if (!gpu) return this.fail(job, process.platform === "darwin" ? "Training needs an NVIDIA card. Train on your remote computer, in Remote Mode." : "No NVIDIA card was found. Training never moves to the processor.");
     if (gpu.totalMb - gpu.usedMb < NEEDED_MB) return this.wait(job, `Waiting for ${Math.round(NEEDED_MB / 1000)} GB of free graphics memory. Another program is using ${Math.round(gpu.usedMb / 1000)} GB.`);
     if (freeAt(this.options.folder) < NEEDED_BYTES) return this.fail(job, "There is less than 5 GB free on the training drive.");
@@ -823,7 +824,6 @@ export class Training {
     } catch (error) {
       return this.fail(job, (error as Error).message);
     }
-    if (job.status !== "waiting" || this.closing || this.task || !this.owned) return; // it was canceled, or something else began in the meantime
     const before = this.before();
     if (before) return this.wait(job, before);
     const state = this.lastState(job);

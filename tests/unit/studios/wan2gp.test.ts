@@ -214,6 +214,17 @@ it("keeps the card after an error until the server has really stopped", async ()
   expect(left).toHaveBeenCalledTimes(1);
 });
 
+it("doesn't take a name that only looks like this computer's address for it", async () => {
+  const take = vi.fn(async () => true);
+  const client = { probe: async () => ({}), modelAvailability: async () => "available", generate: () => new Promise(() => {}), cancel: vi.fn() } as unknown as McpClient;
+  const wan = create({ connect: () => client, card: { take, leave: vi.fn() } });
+  expect(() => wan.configure({ url: "http://127.example.com:7867" })).toThrow(/https/);
+  wan.configure({ url: "https://127.example.com/mcp" });
+  await wan.submit("", video("ok"));
+  expect(wan.working).toBe(false);
+  expect(take).not.toHaveBeenCalled();
+});
+
 it("keeps the card until a canceled program has ended", async () => {
   const left = vi.fn();
   const wan = create({ card: { take: async () => true, leave: left } });

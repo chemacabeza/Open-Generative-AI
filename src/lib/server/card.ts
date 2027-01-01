@@ -95,7 +95,8 @@ export class Card {
       this.opening = this.giveUp = null;
       if (answer === "used") return false;
       if (this.users.size === 0) answer?.close(); // nobody needs it anymore
-      else this.link = answer;
+      else if (answer) this.link = answer;
+      else if (this.options.socket) this.askAgain(); // the manager may start while this is in use, and Fooocus after it
       return true;
     })());
   }
@@ -104,15 +105,18 @@ export class Card {
   private lost(link: Link) {
     if (this.link !== link) return;
     this.link = null;
-    const retry = () => {
-      this.again = setTimeout(async () => {
-        if (this.closed || this.users.size === 0 || this.link) return;
-        await this.open();
-        if (this.users.size > 0 && !this.link) retry();
-      }, AGAIN_MS);
-      this.again.unref();
-    };
-    retry();
+    this.askAgain();
+  }
+
+  private askAgain() {
+    if (this.again) return;
+    this.again = setTimeout(async () => {
+      this.again = null;
+      if (this.closed || this.users.size === 0 || this.link) return;
+      await this.open();
+      if (this.users.size > 0 && !this.link) this.askAgain();
+    }, AGAIN_MS);
+    this.again.unref();
   }
 
   private throughSocket(socketPath: string) {
