@@ -184,7 +184,7 @@ function copyImages(source: string, staging: string): ImportResult {
 /** What entries were made from. A file that is gone only means that entry can't be made again. */
 function copyUploads(db: Database.Database, source: string, staging: string) {
   const from = new Uploads(source, false);
-  const rows = db.prepare("SELECT cloud, settings FROM jobs WHERE deleted_at IS NULL AND (cloud IS NOT NULL OR settings IS NOT NULL)").all() as { cloud: string | null; settings: string | null }[];
+  const rows = db.prepare("SELECT * FROM jobs WHERE deleted_at IS NULL AND (cloud IS NOT NULL OR settings IS NOT NULL)").all() as { cloud: string | null; settings: string | null; regenerated: string | null }[];
   mkdirSync(path.join(staging, "uploads"), { recursive: true, mode: 0o700 });
   for (const id of new Set(rows.flatMap(uploadsOf))) {
     const found = from.find(id);

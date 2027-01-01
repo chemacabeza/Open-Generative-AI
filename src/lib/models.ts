@@ -95,6 +95,21 @@ export interface LocalSettings {
   mono?: true;
   /** The choices in the LoRA Mixer that led to this, so that it can be opened there again. */
   mixer?: MixState;
+  /** For an invented character: her face is painted once more at full detail. */
+  face?: FacePass;
+}
+
+export interface FacePass {
+  prompt: string;
+  negative: string;
+  /** How she looks, to tell whether an earlier picture still shows her. */
+  who: string;
+  /** The same for all pictures of one character, which makes her face alike in them. Null for another one each time. */
+  seed: number | null;
+  /** Begins with the face of her profile picture, so that she stays the same person. */
+  keep: boolean;
+  /** Begins with the face in this uploaded picture instead. */
+  from?: string;
 }
 
 /** One person in a picture of several. */

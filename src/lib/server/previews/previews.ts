@@ -612,11 +612,11 @@ export class Previews {
   }
 
   /** Keeps a copy of the user's own picture as the cover. Synchronizing never touches it. */
-  setOwnCover(lora: unknown, source: string) {
+  setOwnCover(lora: unknown, source: string | Buffer) {
     this.briefly(() => {
       if (typeof lora !== "string" || !this.options.loras().some(({ sha256 }) => sha256 === lora)) throw new PreviewError("That LoRA isn't on this computer.", 404);
-      if (statSync(source).size > MAX_COVER) throw new PreviewError("Choose a picture of up to 30 MB.");
-      const bytes = readFileSync(source);
+      if ((typeof source === "string" ? statSync(source).size : source.length) > MAX_COVER) throw new PreviewError("Choose a picture of up to 30 MB.");
+      const bytes = typeof source === "string" ? readFileSync(source) : source;
       const found = inspectImage(bytes);
       if (!found) throw new PreviewError("Choose a PNG, JPEG or WebP picture.");
       if (free(this.options.folder) < NEEDED_BYTES) throw new PreviewError("There is less than 1 GB free on the drive with the LoRAs.");

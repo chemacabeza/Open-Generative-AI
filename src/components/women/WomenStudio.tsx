@@ -1,9 +1,11 @@
 /* eslint-disable @next/next/no-img-element -- the user's own pictures */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isPending, type JobInput, type JobView } from "@/lib/jobs";
+import { inMixer, isPending, type JobInput, type JobView } from "@/lib/jobs";
+import { MODES } from "@/lib/regenerate";
 import type { LocalModel, LocalState } from "@/lib/models";
 import { applyLook, type PromptCard } from "@/lib/prompts";
-import { AUTO_LOOK, change, CHOICE_LABEL, CHOICES, configure, describeLook, forWoman, NEW_PREFS, ownOf, randomLocation, randomOutfit, randomStyle, requestFor, surprise, type Candidate, type Choice, type Look, type Reference, type Scene, type StyleId, type Woman, type WomanPrefs } from "@/lib/women";
+import { draftOf, example, newDraft, readDraft, ready, written, type Draft } from "@/lib/draft";
+import { AUTO_LOOK, change, CHOICE_LABEL, CHOICES, configure, describeLook, forWoman, introduce, isCreated, NEW_PREFS, ownOf, randomLocation, randomOutfit, randomStyle, requestFor, surprise, type Candidate, type Choice, type Extra, type Look, type Reference, type Scene, type StyleId, type Woman, type WomanPrefs } from "@/lib/women";
 import type { Confirmation } from "../ConfirmDialog";
 import { Gallery } from "../library/Gallery";
 import { FIELD } from "../library/shared";
@@ -13,8 +15,13 @@ import { minutes } from "../training/shared";
 import { openInMixer, takeLook, wearLook } from "../useRoute";
 import { AddWoman } from "./AddWoman";
 import { Advanced } from "./Advanced";
+import { Creator } from "./create/Creator";
+import { DetailsForm } from "./create/DetailsForm";
+import { Saved } from "./create/Saved";
+import { Regenerate, type Session, type Source } from "./Regenerate";
+import { Same } from "./Same";
 import { EditWoman } from "./EditWoman";
-import { Portrait, Portraits } from "./Portraits";
+import { FirstPicture, Portrait, Portraits } from "./Portraits";
 import { CHANGE_LABEL, PromptGallery, type Change } from "./PromptGallery";
 import { imageOf, Stage } from "./Stage";
 import { AlbumGallery } from "../photos/AlbumGallery";
@@ -23,8 +30,12 @@ import { usePrompts } from "./usePrompts";
 import { useHistory, useWomen } from "./useWomen";
 
 const LAST = "azulejo.woman";
+const DRAFT = "azulejo.new-woman";
+const TABS = [["studio", "My Women"], ["create", "Create a Woman"], ["saved", "Saved Characters"], ["gallery", "Prompt Gallery"]] as const;
+type Tab = (typeof TABS)[number][0];
 const NO_MODELS: LocalModel[] = [];
-const PART: Record<Choice, keyof Scene> = { clothing: "clothing", location: "location", background: "background", expression: "expression", pose: "pose", camera: "camera", lighting: "lighting" };
+const NO_EXTRAS: Extra[] = [];
+const PART: Partial<Record<Choice, keyof Scene>> = { clothing: "clothing", location: "location", background: "background", expression: "expression", pose: "pose", camera: "camera", lighting: "lighting" };
 const keyOf = (reference: Reference) => ("image" in reference ? `photo-${reference.image}` : "photo" in reference ? `google-${reference.photo}` : "preset" in reference ? `preset-${reference.preset}` : `template-${reference.template}`);
 
 interface Props {
@@ -47,21 +58,35 @@ interface Props {
   onReference: (url: string) => void;
   onDataset: (id: string) => void;
   onConfirm: (request: Confirmation) => void;
+  /** Why MuAPI can't be used, or null. */
+  liveSetup: string | null;
+  /** What the studio said about the last request. */
+  said: string | null;
+  /** Reads the history again. */
+  onRefresh: () => Promise<void>;
 }
 
 /** Choose a woman, press one button. Everything else is filled in, and can be changed. */
 export function WomenStudio(props: Props) {
   const { local, jobs, busy, pictures, onGenerate, onLocal } = props;
   const [notice, setNotice] = useState<string | null>(null);
-  const { state, actFor } = useWomen(setNotice);
+  const { state, actFor, read } = useWomen(setNotice);
+  // A finished picture may be the first one of somebody new, and is then the photograph on her card.
+  const finished = jobs.filter(({ status, woman }) => status === "completed" && woman && isCreated(woman.id)).length;
+  useEffect(() => { if (finished > 0) void read(); }, [finished, read]);
   const act = useMemo(() => actFor(setNotice), [actFor]);
   const [chosen, setChosen] = useState<string | null>(() => (typeof localStorage === "undefined" ? null : localStorage.getItem(LAST)));
   const [shown, setShown] = useState<string | null>(null);
   // What was changed here counts at once. The server hears about it a moment later.
   const [edited, setEdited] = useState<Record<string, WomanPrefs>>({});
   const unsaved = useRef(new Map<string, WomanPrefs>());
-  const [open, setOpen] = useState<{ kind: "add"; start: Candidate | null } | { kind: "edit" | "gallery"; id: string } | { kind: "folder" } | { kind: "change"; what: Change } | { kind: "template" } | null>(null);
-  const [tab, setTab] = useState<"studio" | "gallery">("studio");
+  type Open = { kind: "add"; start: Candidate | null } | { kind: "edit" | "gallery"; id: string } | { kind: "details"; draft: Draft; start: Draft } | { kind: "folder" } | { kind: "change"; what: Change } | { kind: "template" } | { kind: "regenerate"; session: Session } | null;
+  const [open, setOpen] = useState<Open>(null);
+  const [tab, setTab] = useState<Tab>("studio");
+  // Somebody new stays in this browser until she is saved. Somebody who is here already is edited apart from her.
+  const [fresh, setFresh] = useState<Draft>(() => (typeof localStorage === "undefined" ? null : readDraft(localStorage.getItem(DRAFT))) ?? newDraft(crypto.randomUUID()));
+  const [editingWoman, setEditingWoman] = useState<{ draft: Draft; start: string } | null>(null);
+  useEffect(() => localStorage.setItem(DRAFT, JSON.stringify(fresh)), [fresh]);
   const { cards, progress, act: actPrompts } = usePrompts(setNotice, tab === "gallery");
   // What a woman had before a look replaced it.
   const [undo, setUndo] = useState<{ id: string; prefs: WomanPrefs } | null>(null);
@@ -71,9 +96,14 @@ export function WomenStudio(props: Props) {
   const prefsOf = (each: Woman) => edited[each.id] ?? each.prefs;
   const prefs = woman ? prefsOf(woman) : NEW_PREFS;
   const models = local?.models ?? NO_MODELS;
-  const setup = woman && configure(woman, prefs, models);
-  const { jobs: photographs, total, more } = useHistory(woman?.id ?? null, jobs);
-  const job = photographs.find(({ id }) => id === shown) ?? photographs[0] ?? null;
+  const extras = state?.extras ?? NO_EXTRAS;
+  const setup = woman && configure(woman, prefs, models, extras);
+  const { jobs: photographs, total, more, refresh: readHistory } = useHistory(woman?.id ?? null, jobs);
+  const refresh = () => void props.onRefresh().then(readHistory);
+  const [onlySaved, setOnlySaved] = useState(false);
+  const saved = photographs.filter((each) => each.saved);
+  const strip = onlySaved && saved.length > 0 ? saved : photographs;
+  const job = strip.find(({ id }) => id === shown) ?? strip[0] ?? null;
 
   const flush = useCallback(() => {
     const waiting = [...unsaved.current];
@@ -105,9 +135,10 @@ export function WomenStudio(props: Props) {
     unsaved.current.set(id, next);
     setEdited((now) => ({ ...now, [id]: next }));
   };
-  const set = (part: Partial<WomanPrefs>) => woman && write(woman.id, { ...prefs, ...part });
-  const words = setup?.lora.words ?? [];
-  const dress = (look: Look) => woman && write(woman.id, change(prefs, words, { look }));
+  const set = (part: Partial<WomanPrefs>) => woman && write(woman.id, { ...("extras" in part ? change(prefs, words, { extras: part.extras }, about(woman)) : prefs), ...part });
+  const about = (who: Woman) => ({ profile: who.profile, extras, invented: isCreated(who.id), family: setup?.model.family });
+  const words = setup?.lora?.words ?? [];
+  const dress = (look: Look) => woman && write(woman.id, change(prefs, words, { look }, about(woman)));
 
   const select = ({ id }: Woman) => {
     localStorage.setItem(LAST, id);
@@ -115,7 +146,7 @@ export function WomenStudio(props: Props) {
     setShown(null);
   };
   const generate = (who: Woman, wanted: WomanPrefs, times = 1) => {
-    const setup = configure(who, wanted, models);
+    const setup = configure(who, wanted, models, extras);
     if (busy || !setup) return;
     setShown(null); // the new one comes first
     onGenerate(requestFor(who, wanted, setup), times);
@@ -124,7 +155,7 @@ export function WomenStudio(props: Props) {
   const wordsOf = (who: Woman) => (configure(who, prefsOf(who), models)?.lora ?? who.loras[0])?.words ?? [];
   const wear = (card: PromptCard, who: Woman): WomanPrefs => {
     const words = wordsOf(who);
-    const next = applyLook(card, words, prefsOf(who));
+    const next = introduce(applyLook(card, words, prefsOf(who)), words, who.profile);
     setUndo({ id: who.id, prefs: prefsOf(who) });
     select(who);
     write(who.id, next);
@@ -142,7 +173,7 @@ export function WomenStudio(props: Props) {
     asked.current = null;
     if ("add" in want) {
       const start = state.candidates.find(({ sha256 }) => sha256 === want.add);
-      if (start) setOpen({ kind: "add", start });
+      if (start) { setFresh((now) => ready(now)); setOpen({ kind: "add", start }); }
       return;
     }
     const card = cards.find(({ key }) => key === ("photo" in want ? `google-${want.photo}` : `photo-${want.image}`));
@@ -151,8 +182,16 @@ export function WomenStudio(props: Props) {
     else setNotice(who ? "That photograph hasn’t been described yet. It’s possible as soon as the photograph analysis has read it." : "She isn’t in Women Studio. Add her first, then choose the look in the Prompt Gallery.");
   });
   /** The same photograph once more, with other chances. */
-  const again = ({ mode, model, prompt, aspectRatio, settings, woman: shownWoman }: JobView, times: number) => {
-    if (busy || !settings) return;
+  const again = ({ mode, model, prompt, aspectRatio, settings, cloud, woman: shownWoman }: JobView, times: number) => {
+    if (busy) return;
+    if (cloud) {
+      props.onConfirm({
+        title: "Send this to MuAPI again?", body: `Her photograph and the prompt are sent to MuAPI, and your account is charged for ${times === 1 ? "one request" : `${times} requests`}.`, action: times === 1 ? "Generate (uses credits)" : `Generate ${times} (uses credits)`,
+        onConfirm: () => void setTimeout(() => (setShown(null), onGenerate({ mode, model, prompt, aspectRatio, cloud, woman: shownWoman }, times)), 60),
+      });
+      return;
+    }
+    if (!settings) return;
     setShown(null);
     onGenerate({ mode, model, prompt, aspectRatio, settings: { ...settings, seed: null }, woman: shownWoman }, times);
   };
@@ -170,10 +209,87 @@ export function WomenStudio(props: Props) {
   const examples: Partial<Record<StyleId, string>> = {};
   for (const each of photographs) if (each.status === "completed") examples[each.woman!.look.style] ??= imageOf(each);
   const blocked = busy || state.noGpu !== null;
+  const making = new Set(jobs.flatMap(({ status, woman }) => (woman && isPending(status) ? [woman.id] : [])));
+  const invented = woman !== null && isCreated(woman.id) && woman.loras.length === 0;
+  const quick = (each: Woman) => (select(each), generate(each, prefsOf(each)));
   const cannot = state.noGpu ?? woman?.problem ?? (woman && !setup ? "There is no model on this computer that fits her LoRA." : null);
-  const saved = woman?.looks.some((look) => describeLook(look) === describeLook(prefs.look)) ?? false;
+  const known = woman?.looks.some((look) => describeLook(look) === describeLook(prefs.look)) ?? false;
+  const openCreator = (who: Woman) => {
+    const draft = draftOf(who, prefsOf(who));
+    setEditingWoman({ draft, start: JSON.stringify(draft) });
+    setTab("create");
+    window.scrollTo({ top: 0 });
+  };
+  const editDetails = (who: Woman) => {
+    const draft = written(draftOf(who, prefsOf(who)));
+    setOpen({ kind: "details", draft, start: draft });
+  };
+  const photograph = (id: string) => {
+    localStorage.setItem(LAST, id);
+    setChosen(id);
+    setShown(null);
+    setTab("studio");
+    window.scrollTo({ top: 0 });
+  };
+  const draft = editingWoman?.draft ?? fresh;
+  const setDraft = (next: Draft) => (editingWoman ? setEditingWoman({ ...editingWoman, draft: next }) : setFresh(next));
+  const keep = async ({ id, name, profile, prefs }: Draft, photo: string | null, tell: (problem: string | null) => void = setNotice) => {
+    const done = await actFor(tell)("save-profile", { id, name, profile, prefs, photo });
+    if (!done) return null;
+    unsaved.current.delete(id);
+    setEdited((now) => ({ ...now, [id]: prefs }));
+    return done.women.find((each) => each.id === id) ?? null;
+  };
+  const saveDraft = async (next: Draft, photo: string | null) => {
+    const { prefs } = next;
+    const kept = await keep(next, photo);
+    if (!kept) return false;
+    const draft = { ...draftOf(kept, prefs), locks: next.locks };
+    setEditingWoman({ draft, start: JSON.stringify(draft) });
+    if (!editingWoman) setFresh(newDraft(crypto.randomUUID()));
+    return true;
+  };
+  /** The form never opens with anything missing, also not with what an earlier version left in this browser. */
+  const openAdd = (start: Candidate | null) => {
+    setFresh((now) => ready(now, { extras, taken: women.map(({ name }) => name) }));
+    setOpen({ kind: "add", start });
+  };
+  const details = {
+    names: women.map(({ name }) => name), models, extras, jobs, busy, cannot: state.noGpu, onCancelJob: props.onCancel, onRetry: props.onRetry, onRecheck: props.onRecheck,
+    onPreview: (next: Draft, wanted: WomanPrefs) => {
+      const who = { id: next.id, loras: women.find(({ id }) => id === next.id)?.loras ?? [], profile: next.profile };
+      const made = configure(who, wanted, models, extras);
+      if (!busy && made) onGenerate(requestFor(who, wanted, made), 1);
+    },
+  };
+  const saveDetails = async (next: Draft, photo: string | null, photographNow: boolean, tell: (problem: string | null) => void) => {
+    const kept = await keep(next, photo, tell);
+    if (!kept) return false;
+    if (next.id === fresh.id) {
+      const another = newDraft(crypto.randomUUID()); // the next one begins with the same nationality
+      setFresh({ ...another, profile: { ...another.profile, nationalities: next.profile.nationalities } });
+    }
+    photograph(kept.id);
+    if (photographNow) generate(kept, next.prefs);
+    return true;
+  };
+  const changedDraft = editingWoman !== null && JSON.stringify({ ...editingWoman.draft, locks: [] }) !== JSON.stringify({ ...(JSON.parse(editingWoman.start) as Draft), locks: [] });
+  const askToRemove = (who: Woman) => props.onConfirm({ title: `Remove ${who.name} from Women Studio?`, body: isCreated(who.id) ? "Her pictures stay in the history, and you can bring her back under Saved Characters." : "Her LoRA files and all of her pictures stay on this computer. You can add her again at any time.", action: "Remove", risky: true, onConfirm: () => void act("remove", { id: who.id }).then((done) => done && setEditingWoman((now) => (now?.draft.id === who.id ? null : now))) });
   const editing = open?.kind === "edit" || open?.kind === "gallery" ? women.find(({ id }) => id === open.id) : undefined;
   const button = "btn rounded-xl px-2";
+  // A photograph is needed to begin with: the one on the stage, or the one on her card.
+  const onStage = job?.status === "completed" && job.media === "image" ? job.id : null;
+  const regenerateButton = woman && (
+    <button type="button" className={`${button} col-span-2 border-cobalt text-cobalt`} disabled={!onStage && !woman.cover} title={!onStage && !woman.cover ? "She needs a photograph first." : "Makes a new photograph of her from this one, and compares both."} onClick={() => setOpen({ kind: "regenerate", session: { id: woman.id, source: onStage ? { job: onStage } : null, onStage, form: null, cloud: null, batch: null, shown: null } })}>Regenerate Woman</button>
+  );
+  /** What a photograph shows, as far as it was written down. */
+  const beforeOf = (source: Source) => {
+    const id = source ? ("job" in source ? source.job : (photographs.find((each) => each.id === source.of)?.woman?.regenerated?.job ?? null)) : (woman?.portrait?.job ?? null);
+    const made = photographs.find((each) => each.id === id);
+    const [, model, image] = (!source && /^\/api\/previews\/file\?model=(\d+)&image=(\d+)/.exec(woman?.cover ?? "")) || [];
+    const reference = made?.woman?.reference ?? (image ? { model: Number(model), image: Number(image) } : null);
+    return { look: made?.woman?.look ?? AUTO_LOOK, scene: (reference && cards?.find(({ key }) => key === keyOf(reference))?.scene) ?? null };
+  };
   const source = prefs.reference && cards?.find(({ key }) => key === keyOf(prefs.reference!));
 
   return (
@@ -181,7 +297,7 @@ export function WomenStudio(props: Props) {
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-3xl font-semibold">Women Studio</h2>
-          <p className="mt-1 text-soft">Choose a woman, then press Generate Image. Everything else is already set.</p>
+          <p className="mt-1 text-soft">{tab === "create" ? "Choose who she is. Everything else is filled in, and nothing is made before you ask for it." : "Choose a woman, then press Generate Image. Everything else is already set."}</p>
         </div>
         {state.training && (
           <p role="status" className="max-w-xl rounded-2xl bg-wash px-4 py-2.5 text-sm leading-relaxed">
@@ -190,17 +306,42 @@ export function WomenStudio(props: Props) {
           </p>
         )}
       </div>
-      <div role="tablist" aria-label="Women Studio" className="mb-5 inline-flex max-w-full gap-1 rounded-2xl border border-line bg-card p-1">
-        {([["studio", "Studio"], ["gallery", "Prompt Gallery"]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={`min-h-10 rounded-xl px-4 font-semibold transition ${tab === id ? "bg-cobalt text-on-cobalt" : "text-soft hover:bg-wash hover:text-cobalt"}`} onClick={() => setTab(id)}>{label}</button>)}
+      <div role="tablist" aria-label="Women Studio" className="mb-5 inline-flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-line bg-card p-1">
+        {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={`min-h-10 shrink-0 rounded-xl px-4 font-semibold whitespace-nowrap transition ${tab === id ? "bg-cobalt text-on-cobalt" : "text-soft hover:bg-wash hover:text-cobalt"}`} onClick={() => { if (id !== "create" && !changedDraft) setEditingWoman(null); setTab(id); }}>{label}</button>)}
       </div>
       {notice && <p role="alert" className="mb-4 rounded-xl border border-clay bg-clay-wash px-4 py-3">{notice}</p>}
       {tab === "gallery" ? (
         <PromptGallery
           cards={cards} progress={progress} act={actPrompts} women={women} selected={woman} chosen={women.some(({ id }) => id === chosen)} blocked={blocked} onConfirm={props.onConfirm}
-          setupOf={(card, who) => configure(who, applyLook(card, wordsOf(who), prefsOf(who)), models)}
+          setupOf={(card, who) => configure(who, introduce(applyLook(card, wordsOf(who), prefsOf(who)), wordsOf(who), who.profile), models, extras)}
           onUse={wear}
           onSimilar={(card, who) => generate(who, { ...wear(card, who), seed: null })}
           onChange={(card, who, what) => (wear(card, who), setTimeout(() => setOpen({ kind: "change", what })))}
+        />
+      ) : tab === "create" ? (
+        <Creator
+          key={`create-${draft.id}`} draft={draft} saved={women.find(({ id }) => id === draft.id) ?? null} changed={changedDraft} names={women.map(({ name }) => name)} models={models} extras={extras} jobs={jobs} device={props.device}
+          working={jobs.some(({ mode, status }) => mode === "local" && isPending(status))} busy={busy} cannot={state.noGpu}
+          onDraft={setDraft} onSave={saveDraft}
+          onGenerate={(next, wanted) => {
+            const who = { id: next.id, loras: women.find(({ id }) => id === next.id)?.loras ?? [], profile: next.profile };
+            const made = configure(who, wanted, models, extras);
+            if (!busy && made) onGenerate(requestFor(who, wanted, made), 1);
+          }}
+          onReset={() => setDraft(editingWoman ? (JSON.parse(editingWoman.start) as Draft) : { ...newDraft(crypto.randomUUID()), id: fresh.id })}
+          onExample={() => setDraft({ ...example(crypto.randomUUID()), id: draft.id })}
+          onNew={() => setEditingWoman(null)} onOpen={photograph} onCancel={props.onCancel} onRetry={props.onRetry} onRecheck={props.onRecheck}
+        />
+      ) : tab === "saved" ? (
+        <Saved
+          women={women} removed={state.removed} candidates={state.candidates} act={act} making={making} blocked={blocked} onQuick={(each) => (photograph(each.id), generate(each, prefsOf(each)))} onPhotograph={({ id }) => photograph(id)} onEdit={(each) => (each.loras.length === 0 ? editDetails(each) : openCreator(each))} onRemove={askToRemove}
+          onNew={() => (setEditingWoman(null), setTab("create"))}
+          onCopy={(who) => {
+            const { profile, prefs } = draftOf(who, prefsOf(who));
+            setEditingWoman(null);
+            setFresh({ ...newDraft(crypto.randomUUID()), profile, prefs });
+            setTab("create");
+          }}
         />
       ) : (
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[20rem_minmax(0,1fr)_21rem]">
@@ -212,13 +353,13 @@ export function WomenStudio(props: Props) {
             onSelect={select}
             onFavorite={({ id, favorite }) => void act("favorite", { id, on: !favorite })}
             onGallery={(each) => (each.gallery || each.album?.photos ? setOpen({ kind: "gallery", id: each.id }) : (select(each), setNotice(each.images > 0 ? null : `There are no published pictures of ${each.name} here. The photographs you make appear below the large one.`)))}
-            onQuick={(each) => (select(each), generate(each, prefsOf(each)))}
-            onEdit={({ id }) => setOpen({ kind: "edit", id })}
-            onAdd={() => setOpen({ kind: "add", start: null })}
+            making={making} onQuick={quick}
+            onEdit={(each) => (isCreated(each.id) && each.loras.length === 0 ? editDetails(each) : isCreated(each.id) ? openCreator(each) : setOpen({ kind: "edit", id: each.id }))}
+            onAdd={() => openAdd(null)}
             notice={offers.length > 0 && (
               <div className="rounded-xl bg-wash p-3 text-sm leading-relaxed">
                 <p>{offers.length === 1 ? `The training of ${offers[0].name} is finished.` : `${offers.length} new trainings are finished.`} Add {offers.length === 1 ? "her" : "them"} to the studio?</p>
-                <div className="mt-2 flex flex-wrap gap-2">{offers.slice(0, 3).map((each) => <button key={each.sha256} type="button" className={button} onClick={() => setOpen({ kind: "add", start: each })}>Add {each.name}</button>)}</div>
+                <div className="mt-2 flex flex-wrap gap-2">{offers.slice(0, 3).map((each) => <button key={each.sha256} type="button" className={button} onClick={() => openAdd(each)}>Add {each.name}</button>)}</div>
               </div>
             )}
           />
@@ -227,8 +368,10 @@ export function WomenStudio(props: Props) {
         {woman ? (
           <>
             <Stage
-              woman={woman} job={job} jobs={photographs} total={total} busy={busy} reference={pictureOf(job ? job.woman?.reference : prefs.reference, job ? imageOf(job) : undefined)}
-              onShow={setShown} onMore={more} onCancel={props.onCancel} onRetry={props.onRetry} onRecheck={props.onRecheck}
+              woman={woman} job={job} jobs={strip} total={onlySaved && saved.length > 0 ? saved.length : total} busy={busy} gallery={{ on: onlySaved && saved.length > 0, saved: saved.length, onToggle: () => (setShown(null), setOnlySaved(!onlySaved)) }} reference={job?.woman?.regenerated ? { src: `/api/uploads/${job.woman.regenerated.original}`, label: `before ${MODES[job.woman.regenerated.mode].label}`, title: "Original" } : pictureOf(job ? job.woman?.reference : prefs.reference, job ? imageOf(job) : undefined)}
+              chosen={invented ? woman.portrait?.job : null}
+              {...(invented && !woman.cover && { hint: "She has no profile picture. It is made from her profile when you ask for it.", first: <FirstPicture woman={woman} making={making.has(woman.id)} blocked={blocked} onQuick={quick} className="min-h-12 px-6 text-base" /> })}
+              onShow={setShown} onMore={more} onCancel={props.onCancel} onRetry={(each) => (each.cloud ? again(each, 1) : props.onRetry(each))} onRecheck={props.onRecheck}
               actions={(fullScreen) => (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {job?.status === "completed" && (
@@ -237,10 +380,12 @@ export function WomenStudio(props: Props) {
                       <button type="button" className={button} onClick={fullScreen}>Full Screen</button>
                       <button type="button" className={button} disabled={blocked} onClick={() => again(job, 1)}>Generate Similar</button>
                       <button type="button" className={button} disabled={blocked} onClick={() => again(job, 4)}>Generate 4 Variations</button>
-                      <button type="button" className={button} onClick={() => void act("cover", { id: woman.id, job: job.id })}>Use as cover</button>
+                      {job.woman?.regenerated && <button type="button" className={`${button} border-cobalt text-cobalt`} onClick={() => setOpen({ kind: "regenerate", session: { id: woman.id, source: { of: job.id }, onStage: null, form: null, cloud: null, batch: job.woman!.regenerated!.batch, shown: job.id } })}>Compare with Original</button>}
+                      <button type="button" className={button} aria-pressed={job.saved} onClick={() => void act("gallery", { id: woman.id, job: job.id, on: !job.saved }).then(refresh)}>{job.saved ? "♥ In her gallery" : "Save to Gallery"}</button>
+                      <button type="button" className={button} onClick={() => void act("cover", { id: woman.id, job: job.id })}>{isCreated(woman.id) ? "Use as Profile Picture" : "Use as cover"}</button>
                     </>
                   )}
-                  <button type="button" className={button} onClick={() => openInMixer(job?.status === "completed" ? { job: job.id } : { woman: woman.id })}>Open in LoRA Mixer</button>
+                  <button type="button" className={button} onClick={() => openInMixer(job?.status === "completed" && inMixer(job) ? { job: job.id } : { woman: woman.id })}>Open in LoRA Mixer</button>
                   <button type="button" className={button} onClick={props.onOpenFolder ?? (() => setOpen({ kind: "folder" }))}>Open Image Folder</button>
                   {job && !isPending(job.status) && <button type="button" className="btn btn-risk rounded-xl" onClick={() => props.onDelete(job)}>Delete</button>}
                 </div>
@@ -270,22 +415,37 @@ export function WomenStudio(props: Props) {
                 <button type="button" className="btn btn-main min-h-14 rounded-xl text-lg" disabled={blocked || cannot !== null} onClick={() => generate(woman, prefs)}>{busy ? "Sending…" : "Generate Image"}</button>
                 {cannot && <p className="-mt-1 text-sm leading-relaxed text-clay">{cannot}</p>}
                 <div className="grid grid-cols-2 gap-2">
-                  <button type="button" className={`${button} col-span-2`} disabled={blocked || cannot !== null} onClick={() => generate(woman, { ...prefs, seed: null })}>Generate Another</button>
+                  {!invented && <button type="button" className={`${button} col-span-2`} disabled={blocked || cannot !== null} onClick={() => generate(woman, { ...prefs, seed: null })}>Generate Another</button>}
+                  {!invented && regenerateButton}
                   <button type="button" className={button} disabled={blocked || cannot !== null} onClick={() => generate(woman, prefs, 4)}>Generate 4 Images</button>
                   <button type="button" className={button} disabled={blocked || cannot !== null} onClick={() => generate(woman, prefs, 8)}>Generate 8 Images</button>
                 </div>
               </div>
 
+              {invented && (
+                <Same
+                  key={`same-${woman.id}`} woman={woman} prefs={prefs} photographs={photographs} blocked={blocked || cannot !== null}
+                  onKeep={(keep) => write(woman.id, { ...prefs, keep })}
+                  onPhotograph={(next) => {
+                    const wanted = { ...(next ? change(prefs, words, next, about(woman)) : prefs), seed: null };
+                    if (next) write(woman.id, { ...wanted, seed: prefs.seed });
+                    generate(woman, wanted);
+                  }}
+                  onAnew={() => generate(woman, { ...prefs, seed: null, keep: false })}
+                  onProfilePicture={(job) => void act("cover", { id: woman.id, job: job.id })}
+                >{regenerateButton}</Same>
+              )}
+
               <div className="grid grid-cols-1 gap-4 rounded-2xl border border-line bg-card p-4">
                 <div className="grid grid-cols-2 gap-2">
                   <button type="button" className={`${button} col-span-2`} onClick={() => setTab("gallery")}>Choose a look from a photograph</button>
-                  {(Object.keys(CHANGE_LABEL) as Change[]).map((what) => <button key={what} type="button" className={button} onClick={() => setOpen({ kind: "change", what })}>{CHANGE_LABEL[what]}</button>)}
+                  {(Object.keys(CHANGE_LABEL) as Change[]).filter((what) => !invented || !["clothing", "location", "pose", "expression"].includes(what)).map((what) => <button key={what} type="button" className={button} onClick={() => setOpen({ kind: "change", what })}>{CHANGE_LABEL[what]}</button>)}
                   <button type="button" className={`${button} col-span-2`} disabled={!setup} onClick={() => setOpen({ kind: "template" })}>Save as Template</button>
                   <button type="button" className={`${button} col-span-2 border-cobalt text-cobalt`} onClick={() => dress(surprise(prefs.look))}>Surprise Me</button>
                   <button type="button" className={button} onClick={() => dress(randomOutfit(prefs.look))}>Random Outfit</button>
                   <button type="button" className={button} onClick={() => dress(randomLocation(prefs.look))}>Random Location</button>
                   <button type="button" className={button} onClick={() => dress(randomStyle(prefs.look))}>Random Style</button>
-                  <button type="button" className={`${button} ${prefs.improved ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} aria-pressed={prefs.improved} title="Adds details that make faces and skin look sharper. It works on this computer." onClick={() => write(woman.id, change(prefs, words, { improved: !prefs.improved }))}>{prefs.improved ? "Prompt improved" : "Improve Prompt"}</button>
+                  <button type="button" className={`${button} ${prefs.improved ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} aria-pressed={prefs.improved} title="Adds details that make faces and skin look sharper. It works on this computer." onClick={() => write(woman.id, change(prefs, words, { improved: !prefs.improved }, about(woman)))}>{prefs.improved ? "Prompt improved" : "Improve Prompt"}</button>
                 </div>
                 <StyleCards chosen={prefs.look.style} examples={examples} onChoose={(style) => dress({ ...prefs.look, style })} />
                 <div className="grid grid-cols-2 gap-3">
@@ -293,14 +453,14 @@ export function WomenStudio(props: Props) {
                     <label key={choice} className="text-sm font-semibold">
                       {CHOICE_LABEL[choice]}
                       <select aria-label={CHOICE_LABEL[choice]} className={`${FIELD} mt-1 rounded-xl font-normal`} value={prefs.look[choice]} onChange={({ target }) => dress({ ...prefs.look, [choice]: target.value })}>
-                        <option value="auto">{prefs.scene?.[PART[choice]] ? "From this look" : "Automatic"}</option>
+                        <option value="auto">{prefs.scene?.[PART[choice]!] ? "From this look" : "Automatic"}</option>
                         {Object.entries(CHOICES[choice]).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
                       </select>
                     </label>
                   ))}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <button type="button" className={button} aria-pressed={saved} onClick={() => void act("look", { id: woman.id, look: prefs.look, on: !saved })}>{saved ? "♥ Saved" : "Save Favorite"}</button>
+                  <button type="button" className={button} aria-pressed={known} onClick={() => void act("look", { id: woman.id, look: prefs.look, on: !known })}>{known ? "♥ Saved" : "Save Favorite"}</button>
                   <button type="button" className={button} onClick={() => write(woman.id, { ...NEW_PREFS, look: AUTO_LOOK })}>Reset Settings</button>
                 </div>
                 {woman.looks.length > 0 && (
@@ -317,7 +477,7 @@ export function WomenStudio(props: Props) {
                   </div>
                 )}
               </div>
-              {setup && <Advanced key={woman.id} woman={woman} prefs={prefs} setup={setup} device={props.device} working={jobs.some(({ mode, status }) => mode === "local" && isPending(status))} onChange={set} />}
+              {setup && <Advanced key={woman.id} loras={woman.loras} prefs={prefs} setup={setup} device={props.device} working={jobs.some(({ mode, status }) => mode === "local" && isPending(status))} onChange={set} />}
             </section>
           </>
         ) : (
@@ -326,13 +486,28 @@ export function WomenStudio(props: Props) {
       </div>
       )}
 
-      {open?.kind === "add" && <AddWoman candidates={state.candidates} start={open.start} pictures={pictures} actFor={actFor} onAdded={(id) => (setOpen(null), localStorage.setItem(LAST, id), setChosen(id), setShown(null))} onClose={() => setOpen(null)} />}
+      {open?.kind === "add" && <AddWoman candidates={state.candidates} start={open.start} pictures={pictures} actFor={actFor} details={(close) => (
+        <DetailsForm draft={fresh} {...details} onDraft={setFresh} onSave={saveDetails} onReset={() => setFresh(({ id }) => ready({ ...newDraft(crypto.randomUUID()), id }, { extras, taken: details.names }))} onMore={() => (setEditingWoman(null), setTab("create"), window.scrollTo({ top: 0 }))} onClose={close} />
+      )} onAdded={(id) => (setOpen(null), localStorage.setItem(LAST, id), setChosen(id), setShown(null))} onClose={() => setOpen(null)} />}
+      {open?.kind === "details" && (
+        <Dialog wide="full" title={`Edit ${open.start.name}`} onClose={() => setOpen(null)}>
+          {(close) => (
+            <div className="mt-2">
+              <DetailsForm
+                editing draft={open.draft} {...details} onDraft={(change) => setOpen((now) => (now?.kind === "details" ? { ...now, draft: change(now.draft) } : now))} onSave={saveDetails} onReset={() => setOpen({ ...open, draft: open.start })}
+                onMore={() => (setEditingWoman({ draft: open.draft, start: JSON.stringify(open.start) }), setTab("create"), window.scrollTo({ top: 0 }))} onClose={close}
+              />
+            </div>
+          )}
+        </Dialog>
+      )}
       {open?.kind === "edit" && editing && (
         <EditWoman
-          key={editing.id} woman={editing} prefs={prefsOf(editing)} models={models} pictures={pictures} actFor={actFor}
+          key={editing.id} woman={editing} prefs={prefsOf(editing)} models={models} extras={extras} pictures={pictures} actFor={actFor}
           onPrefs={(part) => write(editing.id, { ...prefsOf(editing), ...part })}
           onGallery={() => setTimeout(() => setOpen({ kind: "gallery", id: editing.id }))}
-          onRemove={() => props.onConfirm({ title: `Remove ${editing.name} from Women Studio?`, body: "Her LoRA files and all of her pictures stay on this computer. You can add her again at any time.", action: "Remove", risky: true, onConfirm: () => void act("remove", { id: editing.id }) })}
+          onProfile={() => openCreator(editing)}
+          onRemove={() => askToRemove(editing)}
           onClose={() => setOpen((now) => (now?.kind === "edit" ? null : now))}
         />
       )}
@@ -357,7 +532,8 @@ export function WomenStudio(props: Props) {
                   <li key={each.id}>
                     <button type="button" className="block w-full overflow-hidden rounded-xl border border-line transition hover:border-cobalt" onClick={() => {
                       setUndo({ id: each.id, prefs: prefsOf(each) });
-                      write(each.id, forWoman(prefs, words, wordsOf(each), prefsOf(each)));
+                      // Who she is goes out of the text, and who the other one is comes in.
+                      write(each.id, forWoman(change(prefs, words, {}, { ...about(woman), next: each.profile }), words, wordsOf(each), prefsOf(each)));
                       select(each);
                       close();
                     }}>
@@ -373,12 +549,21 @@ export function WomenStudio(props: Props) {
           )}
         </Dialog>
       )}
+      {open?.kind === "regenerate" && woman?.id === open.session.id && (
+        <Regenerate
+          session={open.session} woman={woman} beforeOf={beforeOf} models={models} extras={extras} photographs={photographs} busy={busy} cannot={cannot} liveSetup={props.liveSetup} said={props.said} actFor={actFor}
+          onSession={(change) => setOpen((now) => (now?.kind === "regenerate" ? { ...now, session: change(now.session) } : now))}
+          onGenerate={onGenerate} onCancel={props.onCancel} onRecheck={props.onRecheck} onConfirm={props.onConfirm} onShow={(id) => (setShown(id), refresh())}
+          onMixer={woman.loras.length > 0 ? () => openInMixer({ woman: woman.id }) : null}
+          onClose={() => setOpen((now) => (now?.kind === "regenerate" ? null : now))}
+        />
+      )}
       {open?.kind === "template" && woman && setup && (
         <Dialog title="Save as Template" onClose={() => setOpen(null)}>
           {(close) => (
             <form className="mt-3 grid gap-3" onSubmit={(event) => {
               event.preventDefault();
-              const starts = setup.lora.words.join(", ");
+              const starts = words.join(", ");
               const { steps, guidance, sampler, negativePrompt } = setup.settings;
               void actPrompts("save", {
                 name: new FormData(event.currentTarget).get("name"),

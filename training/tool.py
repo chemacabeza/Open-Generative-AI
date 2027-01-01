@@ -45,18 +45,21 @@ class Faces:
         faces = []
         for row in found if found is not None else []:
             feature = self.reader.feature(self.reader.alignCrop(small, row)).flatten()
-            faces.append(([float(v) / scale for v in row[:4]], feature / (np.linalg.norm(feature) or 1)))
-        return sorted(faces, key=lambda face: -face[0][2] * face[0][3])
+            faces.append(([float(v) / scale for v in row[:4]], feature / (np.linalg.norm(feature) or 1), [[float(row[4 + 2 * at]) / scale, float(row[5 + 2 * at]) / scale] for at in range(5)]))
+        faces.sort(key=lambda face: -face[0][2] * face[0][3])
+        self.marks = [marks for _, _, marks in faces]  # both eyes, the nose and the corners of the mouth, for the last picture
+        return [(box, feature) for box, feature, _ in faces]
 
 
 def find(request):
-    """Every face in each picture, as left, top, width and height in pixels. Changes nothing."""
+    """Every face in each picture, as left, top, width and height in pixels, with its five points. Changes nothing."""
     faces = Faces()
-    pictures = []
+    pictures, marks = [], []
     for name in request["files"]:
         with Image.open(name) as opened:
             pictures.append([box for box, _ in faces.find(opened.convert("RGB"))])
-    return {"pictures": pictures}
+            marks.append(faces.marks)
+    return {"pictures": pictures, "marks": marks}
 
 
 def look(request):

@@ -16,7 +16,7 @@ function progressOf({ status, message }: JobView): number | null {
 }
 
 interface Props {
-  woman: Woman;
+  woman: Pick<Woman, "id" | "name" | "cover">;
   job: JobView | null;
   jobs: readonly JobView[];
   total: number;
@@ -30,11 +30,21 @@ interface Props {
   /** Something is being sent. */
   busy: boolean;
   /** The photograph whose look this one has, to compare them. */
-  reference: { src: string; label: string } | null;
+  reference: { src: string; label: string; title?: string } | null;
+  /** Only what was saved to her gallery, or everything. */
+  gallery?: { on: boolean; saved: number; onToggle: () => void };
+  /** Beside other things, instead of in the middle of the page. */
+  compact?: boolean;
+  /** What to do before there is a picture. */
+  hint?: string;
+  /** A button for that. */
+  first?: ReactNode;
+  /** The picture that stands for her. */
+  chosen?: string | null;
 }
 
 /** The large picture, or what it is waiting for, with everything made of her below it. */
-export function Stage({ woman, job, jobs, total, onShow, onMore, onCancel, onRetry, onRecheck, actions, busy, reference }: Props) {
+export function Stage({ woman, job, jobs, total, onShow, onMore, onCancel, onRetry, onRecheck, actions, busy, reference, compact, first, chosen, gallery, hint = "Press Generate Image. Everything is already set up." }: Props) {
   const [full, setFull] = useState(false);
   const [beside, setBeside] = useState(true);
   const compared = beside ? reference : null;
@@ -45,11 +55,11 @@ export function Stage({ woman, job, jobs, total, onShow, onMore, onCancel, onRet
   const progress = job && progressOf(job);
   return (
     <section aria-label="Photograph" className="min-w-0">
-      <div className={`grid h-[min(72vh,52rem)] min-h-96 gap-2 ${compared ? "grid-cols-2" : "grid-cols-1"}`}>
+      <div className={`grid ${compact ? "h-[min(47vh,38rem)] min-h-72 max-xl:h-[42vh]" : "h-[min(72vh,52rem)] min-h-96"} gap-2 ${compared ? "grid-cols-2" : "grid-cols-1"}`}>
       {compared && (
         <figure aria-label="Reference" className="relative min-h-0 min-w-0 overflow-hidden rounded-2xl border border-line bg-mat">
           <img src={compared.src} alt={compared.label} className="size-full object-contain" />
-          <figcaption className="absolute inset-x-0 top-0 truncate bg-linear-to-b from-black/75 to-transparent px-4 pt-3 pb-8 text-sm text-white">Reference: {compared.label}</figcaption>
+          <figcaption className="absolute inset-x-0 top-0 truncate bg-linear-to-b from-black/75 to-transparent px-4 pt-3 pb-8 text-sm text-white">{compared.title ?? "Reference"}: {compared.label}</figcaption>
         </figure>
       )}
       <div
@@ -89,10 +99,11 @@ export function Stage({ woman, job, jobs, total, onShow, onMore, onCancel, onRet
         ) : (
           <>
             <Portrait woman={woman} className="size-full" />
-            <p className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 to-transparent px-6 pt-20 pb-6 text-center text-white">
-              <span className="block font-display text-3xl font-semibold">{woman.name}</span>
-              <span className="mt-1 block text-sm">Press Generate Image. Everything is already set up.</span>
-            </p>
+            <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 to-transparent px-6 pt-20 pb-6 text-center text-white">
+              <p className="font-display text-3xl font-semibold">{woman.name}</p>
+              <p className="mt-1 text-sm">{hint}</p>
+              {first && <div className="mt-4 flex justify-center">{first}</div>}
+            </div>
           </>
         )}
         {jobs.length > 1 && (
@@ -103,18 +114,22 @@ export function Stage({ woman, job, jobs, total, onShow, onMore, onCancel, onRet
         )}
       </div>
       </div>
-      {reference && <button type="button" aria-pressed={beside} className="btn mt-3 rounded-xl px-2" onClick={() => setBeside(!beside)}>{beside ? "Hide the reference" : "Show the reference beside it"}</button>}
+      {reference && <button type="button" aria-pressed={beside} className="btn mt-3 rounded-xl px-2" onClick={() => setBeside(!beside)}>{reference.title ? (beside ? "Hide the original" : "Show the original beside it") : beside ? "Hide the reference" : "Show the reference beside it"}</button>}
       <p role="status" className="sr-only">{busy ? "Sending." : job ? (job.status === "completed" ? "The photograph is ready." : (job.message ?? "Waiting.")) : ""}</p>
       {actions(() => setFull(true))}
       {jobs.length > 0 && (
         <div className="mt-4">
-          <h3 className="text-sm font-semibold">Photographs of {woman.name}{total > 0 && <span className="font-normal text-soft"> · {total}</span>}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Photographs of {woman.name}{total > 0 && <span className="font-normal text-soft"> · {total}</span>}</h3>
+          {gallery && (gallery.saved > 0 || gallery.on) && <button type="button" aria-pressed={gallery.on} className={`btn rounded-xl px-3 ${gallery.on ? "border-cobalt bg-wash text-cobalt-deep" : ""}`} onClick={gallery.onToggle}>♥ Her gallery · {gallery.saved}</button>}
+          </div>
           <ul aria-label={`Photographs of ${woman.name}`} className="mt-2 flex gap-2 overflow-x-auto p-1 pb-3">
             {jobs.map((each) => (
-              <li key={each.id} className="shrink-0">
-                <button type="button" aria-label={each.status === "completed" ? `Show ${describeLook(each.woman!.look)}` : `Show the one that is ${isPending(each.status) ? "being made" : "not finished"}`} aria-current={each.id === job?.id} className={`block h-28 w-20 overflow-hidden rounded-xl border-2 bg-mat transition ${each.id === job?.id ? "border-cobalt" : "border-transparent hover:border-edge"}`} onClick={() => onShow(each.id)}>
+              <li key={each.id} className="relative shrink-0">
+                <button type="button" aria-label={each.status === "completed" ? `Show ${describeLook(each.woman!.look)}` : `Show the one that is ${isPending(each.status) ? "being made" : "not finished"}`} aria-current={each.id === job?.id} className={`block ${compact ? "h-18 w-13" : "h-28 w-20"} overflow-hidden rounded-xl border-2 bg-mat transition ${each.id === job?.id ? "border-cobalt" : "border-transparent hover:border-edge"}`} onClick={() => onShow(each.id)}>
                   {each.status === "completed" ? <img src={imageOf(each)} alt="" loading="lazy" decoding="async" className="size-full object-cover object-top" /> : <span className={`flex size-full items-center justify-center text-2xl text-soft ${isPending(each.status) ? "motif motif-working" : ""}`}>{isPending(each.status) ? "" : "×"}</span>}
                 </button>
+                {each.saved && <span title="In her gallery" className="pointer-events-none absolute top-1 right-1 rounded-full bg-black/60 px-1.5 text-xs text-white">♥</span>}
+                {each.id === chosen && <span title="Her profile picture" className="pointer-events-none absolute inset-x-1 bottom-1 rounded-lg bg-cobalt/90 py-0.5 text-center text-[0.65rem] font-semibold text-on-cobalt">Profile</span>}
               </li>
             ))}
             {jobs.length < total && <li className="flex shrink-0 items-center"><button type="button" className="btn rounded-xl" onClick={onMore}>Show more</button></li>}

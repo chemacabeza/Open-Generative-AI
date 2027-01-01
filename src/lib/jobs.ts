@@ -1,5 +1,6 @@
 import type { CloudRequest, MediaType } from "./cloud/tools";
 import type { LocalSettings, Mode } from "./models";
+import type { Regenerated } from "./regenerate";
 import type { Look, Reference } from "./women";
 
 export type JobStatus = "submitting" | "unconfirmed" | "queued" | "processing" | "completed" | "failed" | "cancelled";
@@ -14,7 +15,7 @@ export interface JobInput {
   /** Models from the cloud catalogue only. */
   cloud?: CloudRequest;
   /** Whom it shows and with which choices, when it was made in Women Studio. */
-  woman?: { id: string; look: Look; /** The photograph or preset it was made after. */ reference?: Reference };
+  woman?: { id: string; look: Look; /** The photograph or preset it was made after. */ reference?: Reference; /** The photograph of her that this one was made from, with Regenerate Woman. */ regenerated?: Regenerated };
 }
 
 export interface Provenance {
@@ -53,6 +54,8 @@ export interface JobView extends JobInput {
   width: number | null;
   height: number | null;
   costCredits: number | null;
+  /** Kept in her gallery. */
+  saved: boolean;
   createdAt: number;
   completedAt: number | null;
 }

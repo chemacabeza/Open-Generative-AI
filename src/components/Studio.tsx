@@ -501,6 +501,9 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
             onReference={(url) => editFrom(url)}
             onDataset={showDataset}
             onConfirm={setConfirmation}
+            liveSetup={liveSetup}
+            said={notice}
+            onRefresh={refresh}
           />
         )}
         {section === "mixer" && (local ? (

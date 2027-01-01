@@ -1,19 +1,26 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { nameFile } from "../platform";
 import path from "node:path";
-import type { InstallItem, LocalLora } from "../../models";
+import sharp from "sharp";
+import { sizesFor, type InstallItem, type LocalLora, type LocalSettings } from "../../models";
 import { type Shelf, coverUrl, type PreviewState } from "../../previews";
-import { DEFAULT_STRENGTH, modelsForLora, NEW_PREFS, readLook, readPrefs, type CivitaiOffer, type Look, type Woman, type WomanLora, type WomenState } from "../../women";
+import { aboutProfile, NEW_PROFILE, newRoll, profileProblem, readProfile } from "../../profile";
+import { readPage } from "../../womenFilter";
+import { DEFAULT_STRENGTH, isCreated, modelsForLora, modelsForNobody, NEW_PREFS, readLook, readPrefs, type CivitaiOffer, type Extra, type Look, type Woman, type WomanLora, type WomenState } from "../../women";
 import { parseModelUrl } from "../civitai/civitai";
 import type { Db } from "../db";
 import { KnownError } from "../errors";
 import type { JobService } from "../jobService";
+import { inspectImage } from "../image";
 import { inspectAdapter } from "../local/adapter";
 import type { LocalAi } from "../local/localAi";
 import type { Previews } from "../previews/previews";
+import type { Uploads } from "../uploads";
 import type { Trained, Training } from "../training/training";
 
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** Made by the page, so that pictures from before she was saved are hers too. */
+const CREATED = /^created-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const MAX_LORA = 4e9;
 const SPARE = 2e9;
 const MAX_LOOKS = 24;
@@ -33,15 +40,19 @@ interface Row {
   hidden: number;
   prefs: string | null;
   looks: string | null;
+  profile: string | null;
   added_at: number;
 }
 
 interface Options {
   db: Db;
   local: LocalAi;
-  previews: Pick<Previews, "view" | "people" | "lookUp" | "addModel" | "setOwnCover">;
+  previews: Pick<Previews, "view" | "people" | "lookUp" | "addModel" | "setOwnCover" | "coverFile" | "file" | "restoreCover">;
   training: Pick<Training, "trained" | "progress">;
-  jobs: Pick<JobService, "perWoman" | "image" | "get">;
+  jobs: Pick<JobService, "perWoman" | "image" | "get" | "ofWoman" | "keepInGallery">;
+  uploads?: Pick<Uploads, "keep" | "find">;
+  /** The file behind a picture of a linked album. */
+  albumFile?: (image: string | null, cover: string | null) => string;
   /** Where the pictures are, as the user knows the folder. */
   images: string | null;
   /** A file with what a separate copy of the studio knew, for the first start after it. */
@@ -50,6 +61,8 @@ interface Options {
   hair?: () => ReadonlyMap<number | string, string>;
   /** What linked albums say about the LoRAs. */
   shelf?: () => Record<string, Shelf>;
+  /** LoRAs that show nobody and can be added to a picture. */
+  extras?: () => Extra[];
   now?: () => number;
 }
 
@@ -111,10 +124,10 @@ export class Women {
   // ---------- Reading ----------
 
   view(): WomenState {
-    return { ...this.read(), training: this.options.training.progress(), noGpu: process.env.AZULEJO_REQUIRE_GPU === "separate" ? "This copy of the studio has no graphics card, so that it doesn’t disturb your training. You can set everything up here, and make the pictures in the main studio." : null, folder: this.options.images };
+    return { ...this.read(), training: this.options.training.progress(), extras: this.options.extras?.() ?? [], noGpu: process.env.AZULEJO_REQUIRE_GPU === "separate" ? "This copy of the studio has no graphics card, so that it doesn’t disturb your training. You can set everything up here, and make the pictures in the main studio." : null, folder: this.options.images };
   }
 
-  private read(): Pick<WomenState, "women" | "candidates"> {
+  private read(): Pick<WomenState, "women" | "candidates" | "removed"> {
     const { local, previews, jobs, training } = this.options;
     const files = local.loras.list();
     const models = local.registry.list();
@@ -142,8 +155,11 @@ export class Women {
         candidates.push({ sha256: file.sha256, name: capital(training?.name ?? person?.name ?? pictures.shelf?.[file.sha256]?.name ?? nameOf(file.name)), family: file.family, words: this.wordsFor(file, pictures, training), trained: own !== null, removed: (id && removed.get(id)) ?? null });
       }
     }
-    for (const { id, loras, hidden } of rows.values()) if (loras && !hidden && !found.has(id)) found.set(id, []); // her file isn't here, or not yet
+    for (const { id, loras, hidden } of rows.values()) if ((loras || isCreated(id)) && !hidden && !found.has(id)) found.set(id, []); // her file isn't here, or not yet
 
+    const photos = new Map((this.options.db.prepare("SELECT woman, at FROM women_photos").all() as { woman: string; at: number }[]).map(({ woman, at }) => [woman, at]));
+    const nobody = modelsForNobody(models).length > 0;
+    const earlier = Map.groupBy(this.options.db.prepare("SELECT id, woman, at, image IS NULL AS published FROM women_covers ORDER BY id DESC").all() as { id: number; woman: string; at: number; published: number }[], ({ woman }) => woman);
     const counts = jobs.perWoman();
     const colors = this.options.hair?.();
     const women = [...found].map(([id, mine]): Woman & { order: number } => {
@@ -152,19 +168,26 @@ export class Women {
       const person = model === null ? undefined : people.get(model);
       const published = model === null ? undefined : pictures.models.find((each) => each.id === model);
       const loras = mine.map((file) => this.describe(file, pictures, trained.get(file.sha256), published?.strength ?? null, row, (model !== null && colors?.get(model)) || colors?.get(file.sha256) || null)).sort((a, b) => a.order - b.order);
+      const profile = row?.profile ? readProfile(JSON.parse(row.profile)) : null;
+      const created = isCreated(id);
+      const about = person ? aboutOf(person.description) : null;
       const usable = loras.some((lora) => modelsForLora(models, lora).length > 0);
       return {
         id,
         order: model ?? row?.added_at ?? 0,
         name: row?.name ?? capital(person?.name ?? trained.get(mine[0]?.sha256)?.name ?? nameOf(mine[0]?.name ?? "")),
-        about: person ? aboutOf(person.description) : null,
-        cover: coverOf(mine, pictures, model),
+        about: (profile && aboutProfile(profile)) ?? about,
+        profile,
+        page: readPage(about),
+        cover: created ? this.photoOf(id, photos.get(id)) : coverOf(mine, pictures, model),
+        portrait: created ? this.portraitOf(id, photos.has(id)) : null,
+        earlier: (earlier.get(id) ?? []).map(({ id: version, at, published }) => ({ id: version, at, picture: published ? coverOf(mine, { ...pictures, covers: {} }, model) : `/api/women/photo?id=${id}&version=${version}` })),
         gallery: published && published.here > 0 ? { model: published.id, pictures: published.here } : null,
         album: mine.flatMap(({ sha256 }) => { const shelf = pictures.shelf?.[sha256]; return shelf ? [{ id: shelf.album, photos: shelf.photos }] : []; })[0] ?? null,
         loras: loras.map(({ order, ...lora }) => (void order, lora)),
-        problem: loras.length === 0 ? this.missing(row) : usable ? null : `There is no ${loras[0].family === "sdxl" ? "SDXL" : loras[0].family === "sd1" ? "Stable Diffusion 1.5" : "FLUX"} model on this computer to use her LoRA with. Add one under Local Models.`,
+        problem: created && loras.length === 0 ? (nobody ? null : "There is no model on this computer to photograph her with. Add one under Local Models.") : loras.length === 0 ? this.missing(row) : usable ? null : `There is no ${loras[0].family === "sdxl" ? "SDXL" : loras[0].family === "sd1" ? "Stable Diffusion 1.5" : "FLUX"} model on this computer to use her LoRA with. Add one under Local Models.`,
         favorite: row?.favorite === 1,
-        added: Boolean(row?.loras),
+        added: created || Boolean(row?.loras),
         prefs: row?.prefs ? readPrefs(JSON.parse(row.prefs)) : NEW_PREFS,
         looks: row?.looks ? (JSON.parse(row.looks) as unknown[]).map(readLook) : [],
         images: counts[id] ?? 0,
@@ -179,7 +202,50 @@ export class Women {
       names.set(key, count);
       if (count > 1 && !rows.get(woman.id)?.name) woman.name = `${woman.name} ${count}`;
     }
-    return { women: women.map(({ order, ...woman }) => (void order, woman)).sort((a, b) => a.name.localeCompare(b.name)), candidates };
+    return { women: women.map(({ order, ...woman }) => (void order, woman)).sort((a, b) => a.name.localeCompare(b.name)), candidates, removed: [...rows.values()].filter(({ id, hidden }) => hidden && isCreated(id)).map(({ id, name }) => ({ id, name: name ?? "" })) };
+  }
+
+  /** The photograph that was kept for her, or her first picture while there is none. */
+  private photoOf(id: string, kept: number | undefined): string | null {
+    if (kept) return `/api/women/photo?id=${id}&v=${kept}`;
+    const first = this.firstOf(id);
+    return first && `/api/jobs/${first}/image`;
+  }
+
+  /** One of her earlier profile pictures. */
+  earlier(id: string, version: number): { bytes: Buffer; mime: string } | null {
+    const row = this.options.db.prepare("SELECT image, mime FROM women_covers WHERE woman = ? AND id = ?").get(id, version) as { image: Buffer | null; mime: string | null } | undefined;
+    return row?.image ? { bytes: row.image, mime: row.mime ?? "image/webp" } : null;
+  }
+
+  photo(id: string): Buffer | null {
+    return (this.options.db.prepare("SELECT image FROM women_photos WHERE woman = ?").get(id) as { image: Buffer } | undefined)?.image ?? null;
+  }
+
+  private portraitOf(id: string, kept: boolean): Woman["portrait"] {
+    const job = kept ? ((this.options.db.prepare("SELECT job FROM women_photos WHERE woman = ?").get(id) as { job: string | null }).job) : this.firstOf(id);
+    return kept || job ? { job, who: this.whoIn(job) } : null;
+  }
+
+  /** The picture that shows how she looks, as large as it is here: the one that was chosen, or the same that is on her card. */
+  portrait(id: string, who: string): Buffer | null {
+    const kept = this.options.db.prepare("SELECT job, image FROM women_photos WHERE woman = ?").get(id) as { job: string | null; image: Buffer } | undefined;
+    const job = kept ? kept.job : this.firstOf(id);
+    const was = this.whoIn(job);
+    if (was !== null && was !== who) return null; // she was changed since then
+    const file = job && this.options.jobs.image(job)?.path;
+    return file && existsSync(file) ? readFileSync(file) : (kept?.image ?? null);
+  }
+
+  /** Her first picture stands for her until another one is chosen, so that her face doesn't wander off with every new one. */
+  private firstOf(id: string): string | null {
+    return (this.options.db.prepare("SELECT id FROM jobs WHERE woman = ? AND deleted_at IS NULL AND status = 'completed' AND media = 'image' ORDER BY created_at, rowid LIMIT 1").get(id) as { id: string } | undefined)?.id ?? null;
+  }
+
+  /** How she was described when a picture was made. Null when that isn't known. */
+  private whoIn(job: string | null): string | null {
+    const settings = job && (this.options.db.prepare("SELECT settings FROM jobs WHERE id = ?").get(job) as { settings: string | null } | undefined)?.settings;
+    return settings ? ((JSON.parse(settings) as LocalSettings).face?.who ?? null) : null;
   }
 
   private missing(row: Row | undefined) {
@@ -216,7 +282,7 @@ export class Women {
     return this.options.db.prepare("SELECT * FROM women WHERE id = ?").get(id) as Row;
   }
 
-  private set(id: string, column: "name" | "favorite" | "hidden" | "prefs" | "looks" | "words" | "loras", value: string | number | null) {
+  private set(id: string, column: "name" | "favorite" | "hidden" | "prefs" | "looks" | "words" | "loras" | "profile", value: string | number | null) {
     this.options.db.prepare(`UPDATE women SET ${column} = ? WHERE id = ?`).run(value, id);
   }
 
@@ -241,13 +307,188 @@ export class Women {
     this.set(this.row(id).id, "name", readName(name));
   }
 
-  /** Uses one of her finished pictures as her cover. The cover is a copy. */
-  cover(id: unknown, job: unknown) {
+  /** Uses one of her finished pictures as her profile picture, which is a copy. The one before stays, and can come back. */
+  async cover(id: unknown, job: unknown): Promise<void> {
     const woman = this.find(id);
     const picture = typeof job === "string" && this.options.jobs.get(job)?.woman?.id === woman.id ? this.options.jobs.image(job) : null;
     if (!picture) throw new WomenError("That picture isn’t here anymore.", 404);
-    if (!woman.loras[0]) throw new WomenError("Her LoRA isn’t on this computer.");
-    this.options.previews.setOwnCover(woman.loras[0].sha256, picture.path);
+    const { db, previews } = this.options;
+    if (isCreated(woman.id)) {
+      if (woman.portrait?.job === job && this.photo(woman.id)) return; // it is there already
+      const image = await photoFrom(picture.path);
+      const before = await this.current(woman);
+      return db.transaction(() => {
+        this.putAside(woman.id, before);
+        this.setPhoto(woman.id, image, job as string);
+      })();
+    }
+    const holder = this.holder(woman);
+    const before = await this.current(woman);
+    if (before?.image?.equals(readFileSync(picture.path))) return;
+    db.transaction(() => {
+      this.putAside(woman.id, before);
+      previews.setOwnCover(holder, picture.path); // without it, nothing is put aside either
+    })();
+  }
+
+  /** The LoRA whose cover her card shows: the one that has a cover of its own, or the first. */
+  private holder({ loras }: Woman): string {
+    const { covers } = this.options.previews.view();
+    const mine = new Set(loras.map(({ sha256 }) => sha256));
+    const holder = this.options.local.loras.list().find(({ sha256 }) => mine.has(sha256) && covers[sha256])?.sha256 ?? loras[0]?.sha256;
+    if (!holder) throw new WomenError("Her LoRA isn’t on this computer.");
+    return holder;
+  }
+
+  /** The profile picture as it is now. Without an image, it is the published one. Null when there is none. */
+  private async current(woman: Woman): Promise<{ image: Buffer | null; mime: string | null; job: string | null } | null> {
+    if (isCreated(woman.id)) {
+      const kept = this.photo(woman.id);
+      const job = woman.portrait?.job ?? null;
+      const file = kept ? null : job && this.options.jobs.image(job)?.path;
+      return kept ? { image: kept, mime: "image/webp", job } : file && existsSync(file) ? { image: await photoFrom(file), mime: "image/webp", job } : null;
+    }
+    const holder = this.holder(woman);
+    if (!this.options.previews.view().covers[holder]) return woman.cover ? { image: null, mime: null, job: null } : null;
+    const image = readFileSync(this.options.previews.coverFile(holder));
+    return { image, mime: inspectImage(image)?.mime ?? "image/png", job: null };
+  }
+
+  /** The same picture is among the earlier ones once. */
+  private putAside(id: string, before: { image: Buffer | null; mime: string | null; job: string | null } | null) {
+    if (!before) return;
+    this.options.db.prepare("DELETE FROM women_covers WHERE woman = @id AND image IS @image").run({ id, image: before.image });
+    this.options.db.prepare("INSERT INTO women_covers (woman, image, mime, job, at) VALUES (@id, @image, @mime, @job, @at)").run({ id, ...before, at: this.now() });
+  }
+
+  /** Brings back an earlier profile picture. The one that it replaces takes its place among the earlier ones. */
+  async restoreCover(id: unknown, version: unknown): Promise<void> {
+    const woman = this.find(id);
+    const { db, previews } = this.options;
+    const wanted = db.prepare("SELECT id, image, job FROM women_covers WHERE woman = ? AND id = ?").get(woman.id, typeof version === "number" ? version : -1) as { id: number; image: Buffer | null; job: string | null } | undefined;
+    if (!wanted) throw new WomenError("That earlier picture isn’t here anymore.", 404);
+    const before = await this.current(woman);
+    db.transaction(() => {
+      db.prepare("DELETE FROM women_covers WHERE id = ?").run(wanted.id);
+      this.putAside(woman.id, before);
+      if (isCreated(woman.id)) return this.setPhoto(woman.id, wanted.image!, wanted.job);
+      const holder = this.holder(woman);
+      if (wanted.image) previews.setOwnCover(holder, wanted.image);
+      else previews.restoreCover(holder);
+    })();
+  }
+
+  /** Keeps one of her pictures in her gallery, or takes it out. */
+  gallery(id: unknown, job: unknown, on: unknown) {
+    if (typeof job !== "string" || !this.options.jobs.keepInGallery(job, this.find(id).id, on !== false)) throw new WomenError("That picture isn’t here anymore.", 404);
+  }
+
+  /**
+   * The photograph that a new one is made from, as a copy that nothing changes: one of her pictures, or her profile
+   * picture. For a model, there is also one in exactly the size that it works in.
+   */
+  async original({ id, job, of, model, ratio }: Record<string, unknown>): Promise<{ original: string; picture: string; width: number; height: number; job: string | null }> {
+    const woman = this.find(id);
+    const { uploads, jobs, local } = this.options;
+    if (!uploads) throw new WomenError("Pictures can’t be prepared here.");
+    // "of" names a regenerated picture, and asks for the photograph that it was made from, also if that one was deleted since.
+    const again = typeof of === "string" && jobs.get(of)?.woman?.id === woman.id ? jobs.get(of)!.woman!.regenerated : null;
+    if (typeof of === "string" && !again) throw new WomenError("That picture isn’t here anymore.", 404);
+    const own = typeof job === "string" ? job : null;
+    if (own && jobs.get(own)?.woman?.id !== woman.id) throw new WomenError("That picture isn’t here anymore.", 404);
+    const bytes = again ? readIf(uploads.find(again.original)?.path) : own ? readIf(jobs.image(own)?.path) : this.profilePicture(woman);
+    if (!bytes) throw new WomenError(own || again ? "The file of that picture is missing." : "She has no photograph yet. Make one with Generate Image first.", 404);
+    let kept, picture;
+    try {
+      const plain = sharp(bytes).rotate().removeAlpha().toColourspace("srgb");
+      const { orientation } = await sharp(bytes).metadata();
+      kept = uploads.keep(inspectImage(bytes) && (orientation ?? 1) === 1 ? bytes : await plain.clone().png().toBuffer());
+      picture = kept;
+      if (typeof model === "string") {
+        const found = local.registry.list().find((each) => each.id === model && each.available);
+        const size = found && sizesFor(found.family, found.variant)[String(ratio)];
+        if (!size) throw new WomenError("That model isn’t here anymore, or doesn’t have this size.");
+        const [width, height] = size;
+        // Her head is at the top of a tall picture. In a wide one, it can be anywhere.
+        if (kept.width !== width || kept.height !== height) picture = uploads.keep(await plain.resize(width, height, { fit: "cover", kernel: "lanczos3", position: kept.width! / kept.height! > width / height ? sharp.strategy.attention : "top" }).png().toBuffer());
+      }
+    } catch (error) {
+      if (error instanceof KnownError) throw error;
+      throw new WomenError("That photograph can’t be read. Choose another one.");
+    }
+    return { original: kept.id, picture: picture.id, width: kept.width!, height: kept.height!, job: again ? again.job : (own ?? woman.portrait?.job ?? null) };
+  }
+
+  /** The file behind what her card shows, as large as it is here. */
+  private profilePicture(woman: Woman): Buffer | null {
+    const { previews, jobs, local, albumFile } = this.options;
+    if (isCreated(woman.id)) return (woman.portrait?.job && readIf(jobs.image(woman.portrait.job)?.path)) || this.photo(woman.id);
+    if (!woman.cover) return null;
+    const { pathname, searchParams } = new URL(woman.cover, "http://studio");
+    const lora = searchParams.get("lora");
+    if (pathname === "/api/previews/file") return readIf(lora ? previews.coverFile(lora) : previews.file(searchParams.get("model"), searchParams.get("image")));
+    if (pathname === "/api/photos/file") return albumFile ? readIf(albumFile(searchParams.get("image"), searchParams.get("cover"))) : null;
+    const beside = /^\/api\/local\/loras\/([0-9a-f]{64})\/preview$/.exec(pathname)?.[1];
+    const found = beside ? local.loras.preview(beside) : null;
+    return found && Buffer.from(found.bytes);
+  }
+
+  private setPhoto(id: string, image: Buffer, job: string | null) {
+    this.options.db.prepare("INSERT INTO women_photos (woman, image, job, at) VALUES (@id, @image, @job, @at) ON CONFLICT (woman) DO UPDATE SET image = @image, job = @job, at = @at").run({ id, image, job, at: this.now() });
+  }
+
+  /**
+   * Keeps a character from "Create a Woman", or what changed about anybody. Saving twice is the same as once: the page
+   * gave her the number. `photo` is one of her pictures.
+   */
+  async saveProfile({ id, name, profile, prefs, photo }: Record<string, unknown>): Promise<string> {
+    const problem = profileProblem(profile);
+    if (problem) throw new WomenError(problem);
+    const wanted = readName(name);
+    const about = readProfile(profile);
+    const { db } = this.options;
+    const created = typeof id === "string" && CREATED.test(id);
+    if (created && !db.prepare("SELECT 1 FROM women WHERE id = ?").get(id)) {
+      // The same person under another number would be a second card of her. A shared name alone is fine.
+      const same = (value: unknown) => JSON.stringify({ ...readProfile(value), roll: null });
+      const twin = (db.prepare("SELECT id, profile FROM women WHERE hidden = 0 AND name = ? AND profile IS NOT NULL").all(wanted) as { id: string; profile: string }[]).find((each) => isCreated(each.id) && same(JSON.parse(each.profile)) === same(about));
+      if (twin) throw new WomenError(`${wanted} is already in the studio with exactly these details. Change something about her, or edit the one who is here.`, 409);
+    }
+    if (created) db.prepare("INSERT INTO women (id, name, added_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING").run(id, wanted, this.now());
+    const row = created ? (db.prepare("SELECT * FROM women WHERE id = ?").get(id) as Row) : this.row(id);
+    if (row.hidden) throw new WomenError("She was removed. Bring her back first.", 409);
+    const before = created ? null : this.find(row.id).name;
+    db.transaction(() => {
+      if (created || wanted !== before) this.set(row.id, "name", wanted);
+      // With a LoRA, nothing about her looks is decided by chance.
+      const kept = created ? { ...about, roll: about.roll ?? newRoll() } : { ...about, roll: null };
+      const nothing = !created && JSON.stringify(kept) === JSON.stringify(NEW_PROFILE);
+      this.set(row.id, "profile", nothing ? null : JSON.stringify(kept));
+      if (prefs !== undefined) this.set(row.id, "prefs", JSON.stringify(readPrefs(prefs)));
+    })();
+    if (created && photo) await this.cover(row.id, photo);
+    return row.id;
+  }
+
+  /** Gives a created character a LoRA that belongs to nobody. */
+  link({ id, sha256, words, confirmed }: Record<string, unknown>) {
+    const woman = this.find(id);
+    if (!isCreated(woman.id)) throw new WomenError("She has a LoRA of her own.");
+    if (typeof sha256 !== "string" || !this.read().candidates.some((each) => each.sha256 === sha256)) throw new WomenError("That LoRA isn’t on this computer, or belongs to somebody else.", 404);
+    mustConfirm(confirmed);
+    this.save(this.options.db, woman.id, sha256, woman.name, readWords(words));
+  }
+
+  unlink(id: unknown) {
+    const woman = this.find(id);
+    if (!isCreated(woman.id)) throw new WomenError("Her LoRA is what she is made of.");
+    this.set(woman.id, "loras", null);
+    this.set(woman.id, "words", null);
+  }
+
+  /** Brings back a created character that was removed. */
+  restore(id: unknown) {
+    if (typeof id !== "string" || !CREATED.test(id) || this.options.db.prepare("UPDATE women SET hidden = 0 WHERE id = ?").run(id).changes === 0) throw new WomenError("She isn’t here anymore.", 404);
   }
 
   /** Takes her out of the studio. Her LoRA and every picture stay, and she can be added again. */
@@ -393,6 +634,9 @@ export class Women {
     }
   }
 }
+
+const photoFrom = (file: string) => sharp(file).resize({ width: 640, height: 960, fit: "inside", withoutEnlargement: true }).webp({ quality: 86 }).toBuffer();
+const readIf = (file: string | undefined) => (file && existsSync(file) ? readFileSync(file) : null);
 
 /** A second name for the finished file, which fails instead of replacing anything. */
 function placeFor(part: string, folder: string, stem: string) {

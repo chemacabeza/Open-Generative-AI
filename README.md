@@ -194,6 +194,29 @@ OGA_FOOOCUS_MODELS=/path/to/AI-Models
 - **What you can change.** Style, clothing, location, expression, pose, camera and light rewrite the prompt. Everything technical is under **Advanced Settings**. Each woman remembers her own settings, favorites and photographs.
 - **When the card is busy.** Photographs wait while a LoRA is trained or another program uses the graphics memory, and then start by themselves. They are never sent to a paid service.
 
+### Create a Woman
+
+The quickest way is **+ Add Another Woman**, which opens **Create from Details**: choose a nationality, and press **Save and Generate Image**. The nationality fills in every other field, and all of them can be changed, locked or made up again. The **Create a Woman** tab has the same woman with every choice.
+
+The second tab makes a fictional adult woman who needs no LoRA. Choose her **nationality**, **where she is from**, her **age** and her **height**, then press **Generate Preview**. Everything else is filled in, and nothing is made before you press a button.
+
+- **How she looks.** Skin, eyes, hair, face, body, makeup, accessories and expression each have cards with pictures. “Automatic” is decided once for each character and stays the same. It never depends on her nationality or origin. Height is an approximate instruction, because a model measures nobody.
+- **Buttons.** *Random Woman* invents everybody anew, *Randomize Appearance* only her looks, and *Generate Character* fills in what is still open. A lock keeps a choice. These three make no picture. *Generate Preview* takes 20 steps, *Generate Image* 30, and *Generate Another Version* repeats the last one with other chances.
+- **The prompt** is written from your choices. Change it as you like: later choices are still worked into your own text.
+- **Saved Characters** keeps her with her own number, photograph, pictures and settings. She also appears once under **My Women**. Whoever you remove can be brought back there.
+- **Women with a LoRA** get the same profile, under **Edit** and **Age, origin, looks and more…**. Only what you choose is added to their pictures. Ages and countries on their Civitai pages are used by the filters alone.
+- **Her face** can differ from picture to picture, because only words describe it. A LoRA that shows her makes it constant. If you train one, choose it in her profile.
+
+### Regenerate Woman
+
+**Regenerate Woman**, below **Generate Another**, makes another photograph of the same woman. It begins with the picture you are looking at, or with her profile picture, and works for everybody who has one.
+
+- **What is new.** *Improve Quality*, *New Portrait*, *Full Body*, *New Pose*, *New Hairstyle*, *New Outfit*, *New Environment* or your own words under *Custom Prompt*.
+- **How she stays the same.** Her LoRA, its strength and her trigger words are used. A woman without a LoRA is described by her profile. Most modes begin with the photograph itself, and **Denoising strength** says how far they may move away from it. With an SDXL model, her face is also taken from the photograph, laid into the new one where it fits, and painted into the new light. A model can still change details, so compare before you keep one. Nothing said about clothes never means none: the pictures are asked for with clothes, unless your own words say otherwise.
+- **What the model is asked** shows the complete prompt. Both prompts can be changed. **Advanced Settings** only shows what the chosen model can do: FLUX can’t begin with a photograph here, and fast models take no negative prompt.
+- **MuAPI Cloud** can be chosen under *Made with*. Her photograph is then sent to MuAPI, which charges your account, so the studio asks every time. Her LoRA stays on this computer and isn’t used there.
+- **Comparing.** Both pictures are shown side by side. Nothing replaces her profile picture before you confirm it, and **Restore Previous Version** brings back any earlier one. Every new picture stays in the history with its settings and a copy of the original, also when the original is deleted. **Save to Gallery** marks the ones you like, and **Her gallery** below the large picture shows only those.
+
 The drawings on the style cards are replaced by your own newest photograph in each style.
 
 ## Google Photos

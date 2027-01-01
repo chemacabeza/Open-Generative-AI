@@ -157,8 +157,8 @@ function start(): Runtime {
     mkdirSync(folder, { mode: 0o700 });
     try {
       copyFileSync(file, path.join(folder, "scene.png"));
-      const { pictures } = await training.engine.run<{ pictures: [number, number, number, number][][] }>("faces", { files: [path.join(folder, "scene.png")] });
-      return pictures[0].map(([left, top, width, height]) => ({ left, top, width, height }));
+      const { pictures, marks } = await training.engine.run<{ pictures: [number, number, number, number][][]; marks?: [number, number][][][] }>("faces", { files: [path.join(folder, "scene.png")] });
+      return pictures[0].map(([left, top, width, height], at) => ({ left, top, width, height, ...(marks?.[0]?.[at] && { marks: marks[0][at] }) }));
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
@@ -183,7 +183,8 @@ function start(): Runtime {
   const trainingTimer = setInterval(() => void training.tick(), 1000);
   trainingTimer.unref();
 
-  const women: Women | null = local && new Women({ db, local, previews, training, jobs, images: process.env.AZULEJO_IMAGES_FOLDER || path.join(dataDir, "images"), handover: path.join(dataDir, "women.json"), hair: () => prompts?.hair() ?? new Map(), shelf: () => photos.shelf() });
+  const women: Women | null = local && new Women({ db, local, previews, training, jobs, uploads, albumFile: (image, cover) => photos.file(image, false, cover), images: process.env.AZULEJO_IMAGES_FOLDER || path.join(dataDir, "images"), handover: path.join(dataDir, "women.json"), hair: () => prompts?.hair() ?? new Map(), shelf: () => photos.shelf(), extras: () => offers?.installed(local.loras.list()) ?? [] });
+  if (local && women) local.engine.portrait = async (id, who) => women.portrait(id, who);
   const separate = process.env.AZULEJO_REQUIRE_GPU === "separate"; // the main studio decides what the graphics card does
   const prompts: Prompts | null = women && new Prompts({
     db,

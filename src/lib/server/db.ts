@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 13;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -181,6 +181,32 @@ export function openDb(dataDir: string): Db {
         created_at   INTEGER NOT NULL,
         updated_at   INTEGER NOT NULL
       );
+    `);
+    // Version 12 added "Create a Woman": what the user wrote down about a character, and her photograph when no LoRA has one.
+    // Only a new column and a new table: nobody who is there changes.
+    if (version < 12) db.exec(`
+      ALTER TABLE women ADD COLUMN profile TEXT;
+      CREATE TABLE women_photos (
+        woman        TEXT PRIMARY KEY,
+        image        BLOB NOT NULL,      -- a small WebP copy, so that she keeps it when the picture is deleted
+        job          TEXT,               -- the picture it was made from
+        at           INTEGER NOT NULL
+      );
+    `);
+    // Version 13 added "Regenerate Woman": which photograph a new one was made from, what was saved to her gallery, and her earlier profile pictures.
+    // Only new columns and a new table: every picture and everybody who is there stays as before.
+    if (version < 13) db.exec(`
+      ALTER TABLE jobs ADD COLUMN regenerated TEXT;
+      ALTER TABLE jobs ADD COLUMN saved_at INTEGER;
+      CREATE TABLE women_covers (
+        id           INTEGER PRIMARY KEY,
+        woman        TEXT NOT NULL,
+        image        BLOB,               -- NULL stands for the published picture, which is a file of its own
+        mime         TEXT,
+        job          TEXT,               -- the picture it was made from, if that is known
+        at           INTEGER NOT NULL    -- when another one took its place
+      );
+      CREATE INDEX women_covers_woman ON women_covers (woman, id DESC);
     `);
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }).immediate();

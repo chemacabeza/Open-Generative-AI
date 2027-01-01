@@ -183,6 +183,7 @@ test("adds a woman from a LoRA here, from a file and from Civitai, and nobody tw
   const add = page.getByRole("button", { name: "+ Add Another Woman" });
   const agree = () => dialog.getByRole("checkbox", { name: /She is an adult/ }).check();
   await add.click();
+  await dialog.getByRole("button", { name: "A LoRA on this computer" }).click();
   await dialog.getByRole("list", { name: "LoRAs to add" }).getByRole("button", { name: /Lucia/ }).click();
   await expect(dialog.getByText("None are published")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Add her" })).toBeDisabled();
