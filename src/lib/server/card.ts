@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import http from "node:http";
 
-const USED = "Waiting for the graphics card: Fooocus is making a picture. This starts by itself afterwards.";
+const USED = "Waiting for the graphics card: Fooocus is using it. This starts by itself afterwards.";
 const SAY_MS = 500;
 const AGAIN_MS = 1000;
 

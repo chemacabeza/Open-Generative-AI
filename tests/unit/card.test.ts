@@ -169,7 +169,7 @@ describe.skipIf(process.platform !== "linux")("the graphics card", { timeout: 40
     const said: string[] = [];
     let taken = false;
     const waiting = card.take("training", (message) => said.push(message)).then((answer) => (taken = answer));
-    await vi.waitFor(() => expect(said).toEqual([expect.stringContaining("Fooocus is making a picture")]), { timeout: 5000 });
+    await vi.waitFor(() => expect(said).toEqual([expect.stringContaining("Fooocus is using it")]), { timeout: 5000 });
     program.make("two");
     expect(taken).toBe(false);
     execFileSync("rm", [slow()]);
