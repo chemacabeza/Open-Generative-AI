@@ -12,7 +12,9 @@ import time
 
 NEEDED = 8_500_000_000  # the most that pictures with a LoRA used
 LOOK, LOOK_MEMORY = 0.25, 2  # seconds between two tries
-KEEP, UNLOAD = 2, 30  # seconds after the last picture: the card is given back, and then the memory too
+# After a picture Fooocus keeps the card with its models, which makes the next one faster. It gives up both after some
+# seconds, or as soon as somebody waits. Before the first of these, Fooocus is still loading something.
+KEEP, IDLE = 2, 30
 STUDIO = "Waiting for the graphics card: the studio is using it. This starts by itself afterwards."
 MODELS = "ldm_patched.modules.model_management"
 
@@ -60,9 +62,9 @@ class Tasks(list):
     def __init__(self, tasks, folder):
         super().__init__(tasks)
         self.card, self.turn = Lock(os.path.join(folder, "card")), Lock(os.path.join(folder, "turn"))
-        self.working = self.loaded = False
-        self.ended = self.next = 0
-        self.said = None
+        self.working, self.loaded = False, True  # Fooocus loads a part at its start
+        self.ended, self.next, self.asked = time.monotonic(), 0, 0
+        self.said, self.others = None, False
 
     def __len__(self):
         try:
@@ -80,15 +82,14 @@ class Tasks(list):
         now, waiting = time.monotonic(), super().__len__()
         if self.working:  # it asks again, so the picture is finished
             self.working, self.ended, self.next = False, now, 0
-            if waiting:
-                self.card.give()  # the studio may be next
+        if self.card.open and self.wanted(now):
+            if now - self.ended <= KEEP:
+                return 0
+            self.rest()
         if not waiting:
             self.turn.give()
-            if self.card.open and now - self.ended > KEEP:
-                self.card.give()
-            if self.loaded and now - self.ended > UNLOAD:
-                self.loaded = False
-                unload()
+            if self.loaded and now - self.ended > IDLE:
+                self.rest()
             return 0
         task = self[0]
         if task.last_stop == "stop":
@@ -101,15 +102,30 @@ class Tasks(list):
         if now < self.next:
             return 0
         self.next = now + LOOK
-        if not (self.turn.take() and self.card.take()):
+        if not self.card.open and not (self.turn.take() and self.card.take()):
             return self.wait(task, STUDIO)
         self.turn.give()
         found = memory()
         if found and found[0] < min(NEEDED, found[1] * 0.6):
-            self.card.give()
+            self.rest()
             self.next = now + LOOK_MEMORY
             return self.wait(task, f"Waiting for graphics memory: {found[0] / 1e9:.1f} GB are free, and about {min(NEEDED, found[1] * 0.6) / 1e9:.1f} GB are needed. Another program is using the rest.")
         return waiting
+
+    def wanted(self, now):
+        """Whether the studio waits. It is looked up a few times a second, and the answer holds until the card is given."""
+        if now >= self.asked:
+            self.asked = now + LOOK
+            self.others = not self.turn.take()
+            self.turn.give()
+        return self.others
+
+    def rest(self):
+        self.loaded = self.others = False
+        try:
+            unload()
+        finally:
+            self.card.give()
 
     def wait(self, task, text):
         if text != self.said:

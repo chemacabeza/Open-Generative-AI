@@ -46,7 +46,7 @@ def other(name):
     lock = o.Lock(sys.argv[2] + "/" + name)
     return lock if lock.take() else None
 tasks = o.Tasks([], sys.argv[2])
-assert len(tasks) == 0
+assert len(tasks) == 0 and later(31) == 0 and len(unloaded) == 1 # what it loaded at its start
 
 studio = other("card")
 first = Task(); tasks.append(first)
@@ -69,14 +69,21 @@ assert tasks.pop(0) is second
 
 third = Task(); tasks.append(third)
 turn = other("turn"); assert turn # the studio waits in the meantime
-assert later(5) == 0
+unloaded.clear()
+assert later(5) == 0 and not other("card") and not unloaded # a moment for what Fooocus does after a picture
+assert later(3) == 0 and len(unloaded) == 1 # the memory goes with the card, and before it
 studio = other("card"); assert studio; turn.give()
 assert later(1) == 0
 studio.give(); assert later(1) == 1
-tasks.pop(0); assert later(5) == 0
-assert not other("card") # a moment for what Fooocus does after a picture
-assert later(3) == 0 and other("card") and not unloaded
-assert later(20) == 0 and not unloaded and later(20) == 0 and later(20) == 0 and len(unloaded) == 1
+tasks.pop(0); fourth = Task(); tasks.append(fourth)
+assert later(1) == 1 and len(unloaded) == 1 # nobody waits, so it goes on at once
+tasks.pop(0); assert later(1) == 0 and later(20) == 0 and not other("card") and len(unloaded) == 1
+turn = other("turn"); assert turn # now somebody does
+assert later(1) == 0 and len(unloaded) == 2 and other("card"); turn.give()
+assert later(50) == 0 and len(unloaded) == 2 # only once
+
+fifth = Task(); tasks.append(fifth); assert later(1) == 1; tasks.pop(0)
+assert later(1) == 0 and later(25) == 0 and not other("card") and later(10) == 0 and other("card") and len(unloaded) == 3
 
 def broken(): raise RuntimeError("no card")
 o.memory = broken

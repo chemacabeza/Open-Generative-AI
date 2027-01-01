@@ -60,7 +60,7 @@ Fooocus itself turns off the check of HTTPS certificates for its downloads. `scr
 
 `./fooocus.sh check` multiplies two matrices on the card, so a good answer means that CUDA really works. PyTorch brings its own CUDA 12.1. Only the driver comes from the computer.
 
-Fooocus and the studio share the card. They take turns on it: while one makes a picture, a video or a LoRA, the other waits, says so, and starts by itself afterwards. A paused training lets Fooocus work. Fooocus also waits until about 8.5 GB of the card's memory are free, whatever program uses the rest, and **Stop** ends the waiting. Half a minute after its last picture it gives its models' memory back. While the studio is working, it doesn't start Fooocus.
+Fooocus and the studio share the card. They take turns on it: while one makes a picture, a video or a LoRA, the other waits, says so, and starts by itself afterwards. A paused training lets Fooocus work. Fooocus also waits until about 8.5 GB of the card's memory are free, whatever program uses the rest, and **Stop** ends the waiting. Fooocus keeps its models on the card for half a minute after a picture, and gives their memory back earlier if the studio waits. While the studio is working, it doesn't start Fooocus.
 
 This works for the Fooocus that `./fooocus.sh` or the studio started, also in its own container, and for one studio or several that use this folder. A Fooocus that is installed elsewhere takes no turns. After an update, restart Fooocus once.
 
