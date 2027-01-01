@@ -463,6 +463,7 @@ class Answer(BaseHTTPRequestHandler):
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
+    request_queue_size = 128  # with the usual 5, requests that come together are refused
 
 
 def serve(file):

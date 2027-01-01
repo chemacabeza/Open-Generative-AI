@@ -177,18 +177,61 @@ describe.skipIf(process.platform !== "linux")("Fooocus", { timeout: 40_000 }, ()
     expect(gave).toEqual(["stopped"]);
   });
 
-  it("finishes a restart before a stop that was asked for meanwhile", async () => {
+  it("lets nothing in between the two steps of a restart, and gives the lock back after an error", async () => {
+    // Asks the lock itself at the decisive moments, so nothing here depends on timing.
+    const script = path.join(fake.root, "lock.py");
+    writeFileSync(script, `import fcntl, sys, threading
+sys.path.insert(0, ${JSON.stringify(path.dirname(fake.tool))})
+import manager as m
+def free():
+    with open(m.OWN / "lock", "w") as file:
+        try: fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError: return False
+        return True
+def another(name):
+    def work():
+        with m.alone(): order.append(name)
+    thread = threading.Thread(target=work, daemon=True); thread.start(); return thread
+def ended(threads):
+    for thread in threads: thread.join(10)
+    return not any(thread.is_alive() for thread in threads)
+order, waiting = [], []
+stop = m.stop
+def first():
+    waiting.append(another("other stop")); assert not free(); stop(); assert not free(); order.append("stop")
+def second():
+    waiting.append(another("models")); assert not free(); order.append("start")
+m.stop, m.start = first, second
+m.restart()
+assert ended(waiting) and free()
+assert order[:2] == ["stop", "start"] and sorted(order[2:]) == ["models", "other stop"], order
+def fails(): raise m.Problem("no model")
+for at, name in enumerate(("start", "stop")):
+    m.stop, m.start = (stop, fails) if name == "start" else (fails, second)
+    try: m.restart()
+    except m.Problem: pass
+    else: raise AssertionError(name)
+    assert free() and ended([another("after " + name)]) and free()
+def looking(): assert not free(); order.append("looked")
+m.configure = looking
+m.look(); assert free() and order[-1] == "looked"
+print("good")
+`);
+    const { execFileSync } = await import("node:child_process");
+    expect(execFileSync("python3", ["-I", "-B", script], { encoding: "utf8", timeout: 35_000 })).toBe("good\n");
+  });
+
+  it("answers many requests at once, and ends in the state that was asked for last", async () => {
     fake.checkpoint("liked.safetensors");
     const server = spawn("python3", ["-I", "-B", fake.tool, "serve", fake.socket]);
     try {
       await vi.waitFor(() => expect(existsSync(fake.socket)).toBe(true), { timeout: 5000 });
       const fooocus = studio(null, fake.socket);
+      await Promise.all((["start", "restart", "stop", "models", "restart", "start", "stop", "restart"] as const).flatMap((action) => [fooocus.act(action), fooocus.view()]));
       await fooocus.act("start");
-      await until("running", fooocus);
-      const restart = fooocus.act("restart");
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      await Promise.all([restart, fooocus.act("stop"), fooocus.act("stop")]);
-      expect((await fooocus.view()).state).toBe("stopped");
+      const { port: at } = await until("running", fooocus);
+      expect((await fooocus.act("stop")).state).toBe("stopped");
+      await expect(fetch(`http://127.0.0.1:${at}`)).rejects.toThrow(); // and nothing was left behind
     } finally {
       server.kill();
     }
