@@ -28,13 +28,23 @@ describe("words for an invented character", () => {
     expect(ageWords(78).look).toContain("wrinkles");
   });
 
+  it("say hazel eyes for the skin they are in, and never for a nationality", () => {
+    const words = (skin: string, nationality: string) => { const { prompt, settings } = made(her({ nationalities: [nationality], country: nationality, city: "" }, { skin, eyes: "hazel" })); return [/\(([^()]*hazel[^()]*):/.exec(prompt)![1], settings.negativePrompt!.split(", ").filter((each) => /eyes/.test(each)).join()]; };
+    for (const nationality of ["NG", "JP", "SE"]) {
+      for (const skin of ["porcelain", "fair", "light", "beige"]) expect(words(skin, nationality)).toEqual(["light hazel eyes, golden-brown irises", "blue eyes,(dark brown eyes:1.3),(green eyes:1.2)"]);
+      for (const skin of ["olive", "tan", "brown", "dark-brown", "deep"]) expect(words(skin, nationality)).toEqual(["light hazel eyes, golden-brown irises with green", "blue eyes,(dark brown eyes:1.4),(green eyes:1.1)"]);
+    }
+  });
+
   it("stress what models miss, and avoid the color that comes instead", () => {
     const { prompt, settings } = made(her({}));
-    expect(prompt).toContain("(golden amber eyes, light honey-colored irises:1.3)");
-    expect(settings.negativePrompt).toContain("dark brown eyes");
+    expect(prompt).toContain("(light golden amber eyes, honey-yellow irises:1.35)");
+    expect(settings.negativePrompt).toContain("(red eyes:1.2)");
+    for (const text of [settings.negativePrompt, settings.face!.negative]) for (const each of ["(green eyes:1.3)", "(dark brown eyes:1.3)"]) expect(text!.split(", ")).toContain(each);
     expect(settings.negativePrompt.toLowerCase().match(/overweight/g)).toHaveLength(1);
     // FLUX would read the brackets as text.
     expect(made(her({}), {}, FLUX).prompt).not.toMatch(/[()]|:1\./);
+    expect(made(her({}), {}, FLUX).settings.negativePrompt).not.toMatch(/[()]|:1\./);
     expect(made(her({}), {}, FLUX).settings.face).toBeUndefined();
   });
 

@@ -67,7 +67,7 @@ test("nationality, origin, age and height are enough for a character with a pict
   await page.getByRole("spinbutton", { name: "Height" }).press("Enter");
   await expect(summary(page)).toContainText("44 years · 178 cm · Oslo, Norway");
   await expect(summary(page)).toContainText("Skin color:"); // chosen by itself
-  await expect(text(page)).toHaveValue(/^A photorealistic professional portrait of \(an? [a-z -]+-skinned woman:1\.(?:25|3|35|45)\), \(a 44-year-old Norwegian woman from Oslo, Norway:0\.[4-6]\), \([a-z ]+ skin:1\.\d+\), tall, about 178 cm tall, /);
+  await expect(text(page)).toHaveValue(/^A photorealistic professional portrait of \(an? [a-z -]+-skinned woman:1\.(?:25|3|35|45)\), \([a-z ]+ skin:1\.\d+\), \(a 44-year-old Norwegian woman from Oslo, Norway:0\.2\), tall, about 178 cm tall, /);
   expect(calls()).toEqual([]); // nothing is made before it is asked for
   await button(page, "Generate Preview").click();
   await expect(pictures(page, "Your character")).toHaveCount(1);
@@ -116,7 +116,7 @@ test("the example, random looks and locks, and a text of one's own", async ({ pa
   await create(page);
   await button(page, "Example: Lucía").click();
   await expect(summary(page)).toContainText("Lucía");
-  await expect(text(page)).toHaveValue(/32-year-old Spanish woman from Seville, Andalusia, Spain:0\.[4-6]\), \([a-z ]+ skin:1\.\d+\), tall, about 172 cm tall, .*long wavy dark brown hair.*green eyes.*athletic.*elegant white summer dress.*Plaza de España.*golden hour/);
+  await expect(text(page)).toHaveValue(/\([a-z ]+ skin:1\.\d+\), \(a 32-year-old Spanish woman from Seville, Andalusia, Spain:0\.2\), tall, about 172 cm tall, .*long wavy dark brown hair.*green eyes.*athletic.*elegant white summer dress.*Plaza de España.*golden hour/);
   await expectLoaded(page.getByRole("button", { name: "Eye color: Green", exact: true }).first().locator("img"));
   const looks = page.getByRole("region", { name: "How she looks" });
   await looks.getByRole("button", { name: "Lock Eye color" }).click();
@@ -480,7 +480,7 @@ test("a character without a picture gets one when asked, and stays the same woma
   await same.getByRole("button", { name: "Generate Another Photo" }).click();
   await expect(pictures(page, "Era Gashi")).toHaveCount(6);
   await expect.poll(() => calls().length).toBe(6);
-  for (const call of calls()) expect(call).toMatch(/-skinned woman:1\.(?:25|3|35|45)\), \(a 78-year-old Albanian woman from Vlorë, Vlorë County, Albania:0\.[4-6]\)/);
+  for (const call of calls()) expect(call).toMatch(/-skinned woman:1\.(?:25|3|35|45)\), \([a-z ]+ skin:1\.\d+\), \(a 78-year-old Albanian woman from Vlorë, Vlorë County, Albania:0\.2\)/);
   expect(new Set(calls().map((call) => /--seed\|(\d+)/.exec(call)![1])).size).toBe(6);
   // Her card and her profile are as they were, until she gets another picture.
   expect(await card.locator("img").getAttribute("src")).toBe(cover);

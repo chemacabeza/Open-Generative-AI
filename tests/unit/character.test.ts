@@ -6,7 +6,7 @@ import { LANGUAGES, languageFor, languageOptions, languagesOf } from "@/lib/lang
 import { MAX_PROMPT_LENGTH, type LocalModel } from "@/lib/models";
 import { joinName, nameParts, NEW_PROFILE, profileProblem, readProfile, resolved, restOf, TRAIT_NAMES, TRAITS, type Profile } from "@/lib/profile";
 import { change, CHOICES, configure, EXPRESSION, GAZE, HEAD, NEW_PREFS, readPrefs, type WomanPrefs } from "@/lib/women";
-import { faceOf, whoWords } from "@/lib/wording";
+import { faceOf, skinnedWords, whoWords } from "@/lib/wording";
 
 // What "Create a Woman" adds to a character: a language, both names, finer points, a mood, and suggestions that can be repeated.
 
@@ -14,11 +14,11 @@ const XL: LocalModel = { id: "xl", name: "RealVisXL_V5.0_fp16", path: "", family
 const start = () => newDraft("11111111-1111-4111-8111-111111111111", 5);
 const chosen = (code: string, draft = start()) => fromNationality(fill(draft, { profile: { nationalities: [code] } }));
 const made = (profile: Profile, prefs: WomanPrefs = NEW_PREFS) => configure({ id: start().id, loras: [], profile }, prefs, [XL])!;
-/** How strongly a skin color is said of the woman herself, how little her nationality counts, and the color once more. */
+/** How strongly a skin color is said of the woman herself, how little her nationality counts, and the color itself. */
 const STRENGTH: Record<string, [skinned: string, origin: string, color: string]> = {
-  porcelain: ["pale-skinned woman:1.3", "0.5", "very fair porcelain skin:1.25"], fair: ["very fair-skinned woman:1.3", "0.5", "fair skin:1.25"], light: ["fair-skinned woman:1.25", "0.6", "light skin:1.2"],
-  beige: ["light beige-skinned woman:1.25", "0.6", "light medium beige skin:1.3"], olive: ["light tan-skinned woman:1.25", "0.6", "light tan olive skin:1.3"], tan: ["tan-skinned woman:1.25", "0.6", "tanned skin:1.2"],
-  brown: ["brown-skinned woman:1.25", "0.6", "brown skin:1.25"], "dark-brown": ["dark-skinned woman:1.35", "0.5", "dark brown skin:1.3"], deep: ["very dark-skinned woman:1.45", "0.4", "very dark deep ebony skin:1.4"],
+  porcelain: ["pale-skinned woman:1.3", "0.2", "very fair porcelain skin:1.25"], fair: ["very fair-skinned woman:1.3", "0.2", "fair skin:1.25"], light: ["fair-skinned woman:1.25", "0.2", "light skin:1.2"],
+  beige: ["light beige-skinned woman:1.25", "0.2", "light medium beige skin:1.3"], olive: ["light tan-skinned woman:1.25", "0.2", "light tan olive skin:1.3"], tan: ["tan-skinned woman:1.25", "0.2", "tanned skin:1.2"],
+  brown: ["brown-skinned woman:1.25", "0.2", "brown skin:1.25"], "dark-brown": ["dark-skinned woman:1.35", "0.2", "dark brown skin:1.3"], deep: ["very dark-skinned woman:1.45", "0.2", "very dark deep ebony skin:1.4"],
 };
 const SOME = ["ES", "MX", "BR", "JP", "CN", "KR", "IN", "NG", "KE", "EG", "MA", "SE", "PL", "RU", "TR", "IR", "FR", "DE", "IT", "US", "AU", "VN", "PH", "ET", "PE"];
 
@@ -215,7 +215,7 @@ describe("whoever was made before", () => {
     const { automatic, prompt } = made(profile);
     expect(prompt).toBe(automatic);
     const [skinned, origin, color] = STRENGTH[resolved(profile).skin!];
-    expect(prompt.startsWith(`A photorealistic professional portrait of (a ${skinned}), (a 32-year-old Spanish woman from Seville, Andalusia, Spain:${origin}), (${color}), `), prompt).toBe(true);
+    expect(prompt.startsWith(`A photorealistic professional portrait of (a ${skinned}), (${color}), (a 32-year-old Spanish woman from Seville, Andalusia, Spain:${origin}), `), prompt).toBe(true);
     for (const part of [resolved(profile).hair!.replace("-", " ").split(" ").pop()!, "about 172 cm tall"]) expect(prompt).toContain(part);
     const found = resolved(profile);
     expect(faceOf(profile)).toBe(JSON.stringify([32, ["ES"], ...TRAIT_NAMES.filter((each) => each !== "body" && each !== "makeup").map((each) => found[each])])); // so her portrait still counts as hers
@@ -334,13 +334,36 @@ describe("what an independent review found", () => {
         for (const text of [prompt, settings.face!.prompt]) {
           const [skinned, origin, color, hair] = [`${hers})`, `${nationalityOf(code)} woman`, `(${words})`, "copper red hair"].map((each) => text.indexOf(each));
           expect(skinned).toBeGreaterThan(0);
-          expect([origin > skinned, color > origin, hair > color]).toEqual([true, true, true]);
+          expect([color > skinned, origin > color, hair > origin]).toEqual([true, true, true]);
           expect(/\(an? \d+-year-old [^()]*:([\d.]+)\)/.exec(text)?.[1]).toBe(weight); // where she is from counts least
           expect(text).not.toMatch(/\([^)]*\(/); // no weight inside another
           expect(/copper red hair[^()]*:1\.45\)/.test(text)).toBe(["brown", "dark-brown", "deep"].includes(skin));
         }
         expect(settings.negativePrompt).toContain("green eyeshadow");
       }
+    }
+  });
+  it("says her skin once more at the end, and avoids what a nationality would bring, with weights", () => {
+    for (const code of ["NG", "JP", "SE"]) for (const skin of Object.keys(TRAITS.skin)) {
+      const { profile } = chosen(code);
+      const her = { ...profile, traits: { ...profile.traits, skin } } as Profile;
+      const dark = ["dark-brown", "deep"].includes(skin);
+      for (const camera of ["professional", "close-up", "half-body", "full-body"]) {
+        const { prompt, settings } = made(her, { ...NEW_PREFS, look: { ...NEW_PREFS.look, camera } });
+        expect(prompt).toMatch(camera === "close-up" ? / skin on her face and neck:1\.2\)\.$/ : / skin on her face, neck, arms and hands:1\.2\)\.$/);
+        expect(settings.face!.prompt).toMatch(/ skin on her face and neck:1\.2\)\.$/);
+        expect(prompt.match(/ skin on her face/g)).toHaveLength(1);
+        for (const text of [settings.negativePrompt!, settings.face!.negative]) {
+          const phrases = text.replace(/\.$/, "").split(", ");
+          expect(new Set(phrases).size).toBe(phrases.length);
+          for (const each of phrases) expect(each).toMatch(/^(?:[^():]+|\([^():]+:[\d.]+\))$/); // each has its own weight, so a list can be split at its commas
+          if (dark) expect(phrases).toEqual(expect.arrayContaining(["(pale skin:1.4)", "(light skin:1.4)"]));
+          else if (!["tan", "brown"].includes(skin)) expect(phrases).toContain("(a dark-skinned woman:1.5)");
+          expect(/dark[a-z -]*skin/.test(text)).toBe(!dark && !["tan", "brown"].includes(skin)); // never against her own color
+        }
+      }
+      const flux = configure({ id: start().id, loras: [], profile: her }, NEW_PREFS, [{ ...XL, id: "flux", name: "flux1-dev", family: "flux", variant: "flux-dev" }])!;
+      for (const text of [flux.prompt, flux.settings.negativePrompt!]) expect(text).not.toMatch(/[()]|:\d\.| on her face/);
     }
   });
   it("replaces a weight that a text had already, instead of putting one into another", () => {
@@ -355,10 +378,15 @@ describe("what an independent review found", () => {
     const her = { ...any, country: "PT", city: "Faro", region: "Algarve", age: 30, height: 168, accessories: [], personality: [], occupation: "", details: NO_DETAILS, traits: { ...any.traits, skin: "dark-brown", hair: "red", length: "long", hairstyle: "wavy", eyes: "green" } } as Profile;
     const now = made(her).prompt.replace("realistic skin texture", "a red bicycle beside her");
     const who = "a 30-year-old Portuguese woman from Faro, Algarve, Portugal";
-    const earlier = now.replace(`${whoWords(her, true)}, (dark brown skin:1.3)`, `(${who}:1.15)`).replace("(long wavy copper red hair:1.45), (green eyes, green irises:1.35)", "(green eyes:1.35), (long wavy copper red hair:1.2), (dark brown skin:1.15)");
+    const [skinned, origin] = whoWords(her, true);
+    const again = ", (dark skin on her face, neck, arms and hands:1.2)";
+    const first = `${skinned}, (dark brown skin:1.3), ${origin}`;
+    const before = now.replace(again, "");
+    const earlier = before.replace(first, `(${who}:1.15)`).replace("(long wavy copper red hair:1.45), (green eyes, green irises:1.35)", "(green eyes:1.35), (long wavy copper red hair:1.2), (dark brown skin:1.15)");
     const plain = (text: string) => text.replace(/\(([^()]*):[\d.]+\)/g, "$1");
-    const released = now.replace(whoWords(her, true), `(a dark-skinned woman:1.25), (${who}:0.8)`); // 2027-01-01
-    const texts = { now, earlier, released, "now, without weights": plain(now), "earlier, without weights": plain(earlier), "now, with weights of her own": now.replace(/:1\.\d+\)/g, ":1.1)") };
+    const released = before.replace(first, `(a dark-skinned woman:1.25), (${who}:0.8), (dark brown skin:1.3)`); // 2027-01-01
+    const merged = before.replace(first, `(a dark-skinned woman:1.35), (${who}:0.5), (dark brown skin:1.3)`); // 2027-01-02
+    const texts = { now, earlier, released, merged, "merged, without weights": plain(merged), "now, without weights": plain(now), "earlier, without weights": plain(earlier), "now, with weights of her own": now.replace(/:1\.\d+\)/g, ":1.1)") };
     const step = (draft: Draft, profile: Partial<Profile>) => fill(draft, { profile });
     const sound = (text: string) => {
       expect(text.match(/year-old/g)).toHaveLength(1);
@@ -367,13 +395,17 @@ describe("what an independent review found", () => {
     };
     it.each(Object.entries(texts))("%s", (_, prompt) => {
       expect(earlier).toContain(`(${who}:1.15)`);
+      expect(now).toContain(`${first}, `);
+      expect(now).toContain(again);
       expect(released).toContain(`(a dark-skinned woman:1.25), (${who}:0.8), (dark brown skin:1.3)`);
+      expect(merged).toContain(`(a dark-skinned woman:1.35), (${who}:0.5), (dark brown skin:1.3)`);
       const draft: Draft = { ...rest, profile: her, prefs: { ...NEW_PREFS, prompt } };
       const traits = (more: Partial<Profile["traits"]>, from = draft) => step(from, { traits: { ...from.profile.traits, ...more } });
       const olive = traits({ skin: "olive" }).prefs.prompt!;
       sound(olive);
       expect(olive).toContain("olive skin");
-      expect(olive).not.toMatch(/dark-skinned|dark brown skin/);
+      expect(olive).not.toMatch(/dark-skinned|dark brown skin|dark skin/);
+      expect(olive.includes(" on her face")).toBe(prompt.includes(" on her face")); // what a text never said isn't added to it
       const blue = traits({ eyes: "blue" }).prefs.prompt!;
       sound(blue);
       expect(blue).toContain("blue eyes");
@@ -394,7 +426,7 @@ describe("what an independent review found", () => {
       const moved = step(step(step(draft, { nationalities: ["JP"], country: "JP", region: "", city: "Osaka" }), { age: 45 }), { traits: { ...her.traits, skin: "fair", eyes: "brown" } }).prefs.prompt!;
       sound(moved);
       expect(moved).toContain("a 45-year-old Japanese woman from Osaka, Japan");
-      expect(moved).not.toMatch(/Portug|dark-skinned|dark brown skin|green eyes/);
+      expect(moved).not.toMatch(/Portug|dark-skinned|dark brown skin|dark skin|green eyes/);
     });
     it.each([["olive", "a light olive-skinned woman", "light olive skin"], ["beige", "a medium-skinned woman", "medium beige skin"], ["deep", "a very dark-skinned woman", "deep ebony skin"]])("finds %s skin in the words of before", (skin, skinned, color) => {
       const draft = (weights: boolean): Draft => {
@@ -448,12 +480,70 @@ describe("what an independent review found", () => {
       const olive = { ...her, traits: { ...her.traits, skin: "olive" } } as Profile;
       const prompt = `A sculptor of light olive skin tones, a portrait of (a light olive-skinned woman:1.25), (${who}:0.8), (light olive skin:1.3).`;
       const fair = step({ ...rest, profile: olive, prefs: { ...NEW_PREFS, prompt } }, { traits: { ...her.traits, skin: "fair" } }).prefs.prompt;
-      expect(fair).toBe(`A sculptor of light olive skin tones, a portrait of (a very fair-skinned woman:1.3), (${who}:0.5), (fair skin:1.25).`);
+      expect(fair).toBe(`A sculptor of light olive skin tones, a portrait of (a very fair-skinned woman:1.3), (${who}:0.2), (fair skin:1.25).`);
+    });
+    it("doesn't bring back a nationality or a last sentence that the user took out", () => {
+      for (const gone of [`${origin}, `, again]) {
+        const prompt = now.replace(gone, "");
+        expect(prompt).not.toBe(now);
+        for (const next of [step({ ...rest, profile: her, prefs: { ...NEW_PREFS, prompt } }, { age: 45 }), step({ ...rest, profile: her, prefs: { ...NEW_PREFS, prompt } }, { traits: { ...her.traits, skin: "fair" } })]) {
+          expect(next.prefs.prompt).not.toContain(gone === again ? "on her face" : "Portug");
+          expect(next.prefs.prompt).toContain("a red bicycle beside her");
+        }
+      }
+    });
+    it("says everything once in a scene with a subject of its own, and brings nothing back there", () => {
+      const scene = { subject: "a woman dancing in the rain" };
+      const all = Object.keys(TRAITS.skin);
+      for (const skin of all) {
+        const profile = { ...her, traits: { ...her.traits, skin } } as Profile;
+        const prefs = { ...NEW_PREFS, scene, look: { ...NEW_PREFS.look, camera: "auto" } };
+        const text = made(profile, prefs).prompt.replace("realistic skin texture", "a red bicycle beside her");
+        const [hers, from] = whoWords(profile, true);
+        expect(text.startsWith(`a woman dancing in the rain, ${hers}, (`), text).toBe(true);
+        expect(text.split(hers)).toHaveLength(2);
+        const old = text.replace(new RegExp(`(\\([^()]* skin:[\\d.]+\\)), \\(${who}:0\\.2\\)`), `(${who}:0.5), $1`).replace(/, \([^()]* on her face[^()]*\)/, "");
+        expect(old).toContain(`${hers}, (${who}:0.5), (`);
+        for (const prompt of [text, old, plain(text), text.replace(`${from}, `, "")]) {
+          const draft = { ...rest, profile, prefs: { ...prefs, prompt } };
+          const origins = prompt.includes("Portug") ? 2 : 1;
+          const far = edit(draft, { prefs: { look: { ...prefs.look, camera: "full-body" } } }).prefs.prompt!;
+          expect(far.split("Portuguese woman"), far).toHaveLength(origins);
+          expect(far.split(plain(hers))).toHaveLength(2);
+          for (const next of all.filter((each) => each !== skin)) {
+            const changed = step(draft, { traits: { ...profile.traits, skin: next } }).prefs.prompt!;
+            expect(changed.split("Portuguese woman"), changed).toHaveLength(origins);
+            expect(changed.split(skinnedWords({ ...profile, traits: { ...profile.traits, skin: next } })), changed).toHaveLength(2);
+            expect(changed.match(/-skinned woman/g), changed).toHaveLength(1);
+          }
+        }
+      }
+    });
+    it("gives hazel eyes the words for another skin, but not to a text without eyes", () => {
+      const hazel = { ...her, traits: { ...her.traits, eyes: "hazel" } } as Profile;
+      const text = made(hazel).prompt.replace("realistic skin texture", "a red bicycle beside her");
+      const own = "(light hazel eyes, golden-brown irises with green:1.35)";
+      expect(text).toContain(own);
+      for (const prompt of [text, plain(text), text.replace(own, "(hazel eyes, greenish-brown irises:1.2)"), text.replace(`${own}, `, "")]) {
+        const fair = step({ ...rest, profile: hazel, prefs: { ...NEW_PREFS, prompt } }, { traits: { ...hazel.traits, skin: "fair" } }).prefs.prompt!;
+        sound(fair);
+        expect(fair.match(/hazel/g) ?? []).toHaveLength(prompt.includes("hazel") ? 1 : 0);
+        if (prompt.includes("hazel")) expect(fair).toContain("light hazel eyes, golden-brown irises");
+        if (/:\d/.test(prompt)) expect(fair).not.toMatch(/with green|greenish/); // a text without weights keeps its own words for the same color
+      }
+    });
+    it("finds amber eyes in the words of before", () => {
+      const amber = { ...her, traits: { ...her.traits, eyes: "amber" } } as Profile;
+      for (const eyes of ["(golden amber eyes, light honey-colored irises:1.3)", "golden amber eyes, light honey-colored irises"]) {
+        const next = step({ ...rest, profile: amber, prefs: { ...NEW_PREFS, prompt: `A portrait of ${who}, ${eyes}, a red bicycle beside her.` } }, { traits: { ...amber.traits, eyes: "blue" } }).prefs.prompt!;
+        expect(next).toContain("blue eyes");
+        expect(next).not.toMatch(/amber|honey/);
+      }
     });
     it("leaves a second woman in the user's own sentence as she is", () => {
       for (const [skin, other] of [["beige", "a medium-skinned woman"], ["olive", "a light olive-skinned woman"]]) {
         const profile = { ...her, traits: { ...her.traits, skin } } as Profile;
-        const prompt = `A portrait of ${whoWords(profile, true)}, next to ${other}, a red bicycle beside her.`;
+        const prompt = `A portrait of ${whoWords(profile, true).join(", ")}, next to ${other}, a red bicycle beside her.`;
         for (const next of [{ ...her, traits: { ...her.traits, skin: "fair" } } as Profile, null]) expect(change({ ...NEW_PREFS, prompt }, [], {}, { profile, next, invented: true }).prompt).toContain(`, next to ${other}, a red bicycle beside her`);
       }
     });
@@ -468,8 +558,9 @@ describe("what an independent review found", () => {
     });
     it("changes its weights with the color, but not the user's own", () => {
       const of = (weights: [number, number], skin = "light", skinned = "a fair-skinned woman") => step({ ...rest, profile: { ...her, traits: { ...her.traits, skin } } as Profile, prefs: { ...NEW_PREFS, prompt: `A portrait of (${skinned}:${weights[0]}), (${who}:${weights[1]}), a red bicycle beside her.` } }, { traits: { ...her.traits, skin: "deep" } }).prefs.prompt!;
-      expect(of([1.25, 0.6])).toContain(`(a very dark-skinned woman:1.45), (${who}:0.4)`);
-      expect(of([1.25, 0.8])).toContain(`(a very dark-skinned woman:1.45), (${who}:0.4)`);
+      expect(of([1.25, 0.6])).toContain(`(a very dark-skinned woman:1.45), (${who}:0.2)`);
+      expect(of([1.25, 0.2])).toContain(`(a very dark-skinned woman:1.45), (${who}:0.2)`);
+      expect(of([1.25, 0.8])).toContain(`(a very dark-skinned woman:1.45), (${who}:0.2)`);
       expect(of([1.1, 0.9])).toContain(`(a very dark-skinned woman:1.1), (${who}:0.9)`);
     });
     it("keeps a weight of the user's own when something else changes", () => {
