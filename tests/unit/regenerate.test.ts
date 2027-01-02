@@ -107,7 +107,8 @@ describe("regenerating", () => {
 
   it("doesn't fight other eyes or another skin that the user asks for, and only those", () => {
     const her = { ...vera, profile: { ...profile, traits: { ...profile.traits, skin: "fair", eyes: "amber" } } } as typeof vera;
-    for (const [change, eyes, skin] of [["with a deep tan and green eyes", false, false], ["with a deep tan", true, false], ["with bright green eyes", false, true], ["brown-eyed, dark brown skin", false, false], ["in a tan coat, her eyes closed", true, true], ["reading a book", true, true]] as const) for (const face of [true, false]) {
+    for (const [change, eyes, skin] of [["with a deep tan and green eyes", false, false], ["with a deep tan", true, false], ["with bright green eyes", false, true], ["brown-eyed, dark brown skin", false, false], ["light brown eyes", false, true], ["eyes of bright green", false, true], ["much darker skin", true, false], ["sun-kissed skin", true, false], ["tanned, on a beach", true, false], ["a dark-skinned woman with a hat", true, false],
+      ...["in a tan coat, her eyes closed", "reading a book", "warm light on skin", "soft light in eyes", "in a light tan and white dress", "in a tan and black coat", "a dark-skinned man beside her", "holding her green-eyed cat"].map((each) => [each, true, true] as const)] as const) for (const face of [true, false]) {
       const { settings } = of(her, "custom", { change, begin: false, face });
       for (const text of [settings.negativePrompt!, settings.face!.negative]) {
         expect([text.includes("(green eyes:1.3)"), text.includes("(tanned skin:1.4)")], change).toEqual([eyes, skin]);

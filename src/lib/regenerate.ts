@@ -162,11 +162,14 @@ function fitting(list: string): string {
   for (let at = phrases.length - 1; at >= 0 && phrases.join(", ").length >= MAX_PROMPT_LENGTH; at--) if (!adult.has(phrases[at].toLowerCase())) phrases.splice(at, 1);
   return phrases.join(", ");
 }
-const COLORED = "(?:pale|fair|light|olive|tanned|brown|dark|black|deep|white|amber|hazel|green|blue|gr[ae]y)";
-/** Colors that somebody can ask for in their own words, and what is avoided about them otherwise. */
+const SKINS = "(?:very |much )?(?:(?:pale|fair|light|medium|olive|tanned|golden|bronzed?|caramel|ebony|brown|dark|deep|black|white|paler|fairer|lighter|darker|sun-kissed)[ -])+";
+const IRISES = "(?:(?:pale|light|bright|deep|dark|brown|black|amber|golden|hazel|green|blue|gr[ae]y)[ -])+";
+/** "dark-skinned" is said of her, unless somebody or something else follows. */
+const HERS = "(?! (?!woman\\b|and\\b|with\\b))";
+/** Colors that somebody can ask for in their own words, and what is avoided about them otherwise. "Light on skin" and "a tan coat" aren't colors of her. */
 const WISHES = [
-  { said: new RegExp(`\\b${COLORED}(?:[ -][a-z]+)?[ -]eye(?:s|d)\\b`, "i"), avoided: /\beyes\b/ },
-  { said: new RegExp(`\\b${COLORED}(?:[ -][a-z]+)?[ -]skin(?:ned)?\\b|\\btanned\\b|\\b(?:a|an|sun|deep|dark|light|golden)[ -]?tan\\b(?=\\s*(?:$|[.,;!]|and\\b|with\\b|on\\b|from\\b))`, "i"), avoided: /\bskin(?:ned)?\b|\bpale face\b/ },
+  { said: new RegExp(`\\b${IRISES}(?:eyes\\b|eyed\\b${HERS})|\\beyes of ${IRISES.replace("[ -]", "\\b ?")}`, "i"), avoided: /\beyes\b/ },
+  { said: new RegExp(`\\b${SKINS}(?:skin\\b|skinned\\b${HERS})|\\b(?:tanned|bronzed)\\b(?! [a-z])|\\b(?:sun|deep|dark|golden)[ -]?tan\\b(?=\\s*(?:$|[.,;!]|and\\b|with\\b|on\\b|from\\b))|\\b(?:a|light) tan\\b(?=\\s*(?:$|[.,;!]|with\\b|from\\b))`, "i"), avoided: /\bskin(?:ned)?\b|\bpale face\b/ },
 ];
 
 export interface Prepared {
