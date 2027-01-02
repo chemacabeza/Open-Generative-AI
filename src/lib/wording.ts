@@ -31,9 +31,13 @@ const AGE_WEIGHT = (age: number | null) => (age === null || age >= 70 ? 1 : age 
 
 /** How much a color needs to be stressed before it is painted, and what comes instead of it without that. */
 const EYES: Record<string, [weight: number, avoid: string, text?: string]> = {
-  brown: [1.1, "blue eyes, green eyes"], "dark-brown": [1.1, "blue eyes, light eyes"], hazel: [1.2, "blue eyes, dark brown eyes", "hazel eyes, greenish-brown irises"], amber: [1.3, "(green eyes:1.3), (hazel eyes:1.2), dark brown eyes", "light amber eyes, honey-brown irises"],
+  brown: [1.1, "blue eyes, green eyes"], "dark-brown": [1.1, "blue eyes, light eyes"], hazel: [1.35, "blue eyes, (dark brown eyes:1.4), (green eyes:1.1)", "light hazel eyes, golden-brown irises with green"], amber: [1.35, "(green eyes:1.3), (dark brown eyes:1.3), (red eyes:1.2)", "light golden amber eyes, honey-yellow irises"],
   green: [1.35, "brown eyes, dark eyes, green eyeshadow", "green eyes, green irises"], blue: [1.15, "brown eyes"], gray: [1.2, "brown eyes"],
 };
+/** On light skin models make hazel green, on darker skin brown. */
+const EYES_ON_LIGHT: typeof EYES = { hazel: [1.3, "blue eyes, (dark brown eyes:1.3), (green eyes:1.2)", "light hazel eyes, golden-brown irises"] };
+const LIGHT = new Set(["porcelain", "fair", "light", "beige"]);
+const eyesOf = ({ eyes, skin }: ReturnType<typeof resolved>) => (LIGHT.has(skin ?? "") ? EYES_ON_LIGHT[eyes ?? ""] : undefined) ?? EYES[eyes ?? ""];
 const HAIR: Record<string, [weight: number, avoid: string]> = {
   black: [1.3, "brown hair, blonde hair, gray hair, highlights"], "dark-brown": [1.1, "black hair, blonde hair"], brown: [1.1, "black hair, blonde hair"], "light-brown": [1.15, "black hair"], "dark-blonde": [1.15, "gray hair, black hair"], blonde: [1.15, "brown hair"],
   platinum: [1.2, "brown hair, dark roots"], auburn: [1.2, "black hair, blonde hair"], red: [1.2, "black hair, brown hair, blonde hair"], gray: [1.3, "black hair, brown hair, blonde hair, dark hair"], white: [1.2, "black hair, brown hair, gray hair"],
@@ -91,7 +95,7 @@ const SKINNED_BEFORE: Record<string, string> = { beige: "a medium-skinned woman"
 const SKIN_BEFORE: Record<string, string> = { olive: "light olive skin" };
 export const skinnedBefore = (profile: Profile) => SKINNED_BEFORE[resolved(profile).skin ?? ""] ?? "";
 export const skinBefore = (profile: Profile) => SKIN_BEFORE[resolved(profile).skin ?? ""] ?? "";
-const EYES_BEFORE: Record<string, string> = { amber: "golden amber eyes, light honey-colored irises" };
+const EYES_BEFORE: Record<string, string> = { amber: "golden amber eyes, light honey-colored irises", hazel: "hazel eyes, greenish-brown irises" };
 export const eyesBefore = (profile: Profile) => EYES_BEFORE[resolved(profile).eyes ?? ""] ?? "";
 const ORIGIN_BEFORE: Record<string, number> = { porcelain: 0.5, fair: 0.5, "dark-brown": 0.5, deep: 0.4 };
 
@@ -129,7 +133,7 @@ export function characterParts(profile: Profile, { expression, close, weighted }
     height: close ? "" : plain.height,
     body: say("body", plain.body, close ? 1 : BODY[found.body ?? ""]?.[0]),
     skin: say("skin", (weighted && SKIN[found.skin ?? ""]?.[2]) || plain.skin, SKIN[found.skin ?? ""]?.[0]),
-    eyes: hidden ? "" : say("eyes", (weighted && EYES[found.eyes ?? ""]?.[2]) || plain.eyes, EYES[found.eyes ?? ""]?.[0]),
+    eyes: hidden ? "" : say("eyes", (weighted && eyesOf(found)?.[2]) || plain.eyes, eyesOf(found)?.[0]),
     // Without help, short hair grows with every step away from the camera.
     hair: say("hair", found.length === "bob" ? plain.hair.replace("chin-length", "short chin-length bob-cut") : plain.hair, Math.max(SHORT.has(found.length ?? "") ? 1.3 : 1, DARK.has(found.skin ?? "") && BRIGHT.has(found.hair ?? "") ? 1.45 : 1, HAIR[found.hair ?? ""]?.[0] ?? 1)),
     face: say("face", plain.face, 1.1),
@@ -148,7 +152,7 @@ export function characterNegative(profile: Profile, { expression, close, weighte
   const words = [
     SKIN[chosen("skin")]?.[1], // first, where it counts most
     ageWords(clean.age).avoid,
-    clean.accessories.includes("sunglasses") ? "" : EYES[chosen("eyes")]?.[1],
+    clean.accessories.includes("sunglasses") ? "" : eyesOf(found)?.[1],
     HAIR[chosen("hair")]?.[1], LENGTH[chosen("length")], STYLE[chosen("hairstyle")],
     close ? "" : BODY[chosen("body")]?.[1],
     chosen("makeup") === "none" ? "makeup, lipstick" : "",

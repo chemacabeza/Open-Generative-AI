@@ -779,7 +779,11 @@ export function change(prefs: WomanPrefs, words: readonly string[], next: Partia
     return [name, who === after || !["subject", "her", "who"].includes(name) ? part : part.replace(whoIs(profile), () => whoIs(after))];
   });
   const others = nobody && profile ? [promptParts(words, prefs.look, prefs.improved, prefs.scene, profile), say(prefs, profile, !weighted), partsBefore(profile)] : [];
-  return { ...changed, prompt: revise(text, open(was, profile), open(is, after), ...others.map((each) => open(each, profile))) };
+  // Another skin can need other words for the same eyes. Where there are none, the user took them out.
+  const eyesIn = (parts: Parts) => parts.find(([name]) => name === "eyes")?.[1] ?? "";
+  const kept = nobody && profile && after && eyesIn(was) && resolved(profile).eyes === resolved(after).eyes && !findPart(text, [was, ...others].map(eyesIn), false);
+  const wanted = open(is, after).map(([name, part]): Parts[number] => [name, kept && name === "eyes" && part ? eyesIn(was) : part]);
+  return { ...changed, prompt: revise(text, open(was, profile), wanted, ...others.map((each) => open(each, profile))) };
 }
 
 /** Whether the picture that new ones keep her face from shows her as she is described now. One from before this was written down counts as hers. */

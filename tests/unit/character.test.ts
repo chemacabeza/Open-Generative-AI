@@ -519,6 +519,19 @@ describe("what an independent review found", () => {
         }
       }
     });
+    it("gives hazel eyes the words for another skin, but not to a text without eyes", () => {
+      const hazel = { ...her, traits: { ...her.traits, eyes: "hazel" } } as Profile;
+      const text = made(hazel).prompt.replace("realistic skin texture", "a red bicycle beside her");
+      const own = "(light hazel eyes, golden-brown irises with green:1.35)";
+      expect(text).toContain(own);
+      for (const prompt of [text, plain(text), text.replace(own, "(hazel eyes, greenish-brown irises:1.2)"), text.replace(`${own}, `, "")]) {
+        const fair = step({ ...rest, profile: hazel, prefs: { ...NEW_PREFS, prompt } }, { traits: { ...hazel.traits, skin: "fair" } }).prefs.prompt!;
+        sound(fair);
+        expect(fair.match(/hazel/g) ?? []).toHaveLength(prompt.includes("hazel") ? 1 : 0);
+        if (prompt.includes("hazel")) expect(fair).toContain("light hazel eyes, golden-brown irises");
+        if (/:\d/.test(prompt)) expect(fair).not.toMatch(/with green|greenish/); // a text without weights keeps its own words for the same color
+      }
+    });
     it("finds amber eyes in the words of before", () => {
       const amber = { ...her, traits: { ...her.traits, eyes: "amber" } } as Profile;
       for (const eyes of ["(golden amber eyes, light honey-colored irises:1.3)", "golden amber eyes, light honey-colored irises"]) {
