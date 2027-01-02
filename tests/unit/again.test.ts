@@ -10,7 +10,8 @@ const person = (sha256: string) => ({ lora: sha256, name: sha256, prompt: "p", f
 const job = (settings: object = {}) => ({ id: "1", mode: "local", model: "real", prompt: "three women", aspectRatio: "16:9", status: "failed", settings: { ...DEFAULT_LOCAL_SETTINGS, steps: 30, guidance: 6, seed: 2223152487, ...settings } }) as unknown as JobView;
 const real = model("real"), art = model("art");
 const several = { loras: [lora("a"), lora("b")], people: [person("a"), person("b")], mixer: EMPTY_MIX };
-const other = (to: LocalModel, settings?: object) => againWith(job(settings), localModelInfo(real), localModelInfo(to), to);
+const known = ["a", "b"].map((sha256) => ({ sha256, family: "sdxl" as Family }));
+const other = (to: LocalModel, settings?: object, was: LocalModel | null = real) => againWith(job(settings), was ? localModelInfo(was) : undefined, localModelInfo(to), to, known);
 
 describe("making a picture again", () => {
   it("never repeats the seed of a scene that didn't work, and keeps everything else", () => {
@@ -36,9 +37,13 @@ describe("making a picture again", () => {
   it("offers nothing that can't work: another family's LoRAs, a missing file, or the same model", () => {
     expect(other(model("old", "sd1"), several)).toBeNull();
     const square = { ...job(), aspectRatio: "1:1" }; // without LoRAs any model with that shape will do
-    expect(againWith(square, localModelInfo(real), localModelInfo(model("old", "sd1")), model("old", "sd1"))).toMatchObject({ model: "old" });
+    expect(againWith(square, localModelInfo(real), localModelInfo(model("old", "sd1")), model("old", "sd1"), known)).toMatchObject({ model: "old" });
     expect(other(model("old", "sd1"))).toBeNull(); // it has no 16:9
     expect(other(model("gone", "sdxl", "standard", false))).toBeNull();
     expect(other(real)).toBeNull();
+    expect(other(art, { loras: [lora("unknown")] })).toBeNull();
+    // What counts is what the LoRAs are made for, also when the model of the image is gone.
+    expect(other(art, several, null)).toMatchObject({ model: "art", settings: { steps: 20 } });
+    expect(other(model("flux", "flux", "flux-dev"), several, null)).toBeNull();
   });
 });

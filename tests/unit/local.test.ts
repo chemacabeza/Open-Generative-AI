@@ -12,7 +12,7 @@ import { openDb, type Db } from "../../src/lib/server/db";
 import { JobConflict, JobService } from "../../src/lib/server/jobService";
 import { inspectFile } from "../../src/lib/server/local/checkpoint";
 import { describeAdapter, inspectAdapter } from "../../src/lib/server/local/adapter";
-import { INTERRUPTED, LocalEngine, LoraReport } from "../../src/lib/server/local/engine";
+import { INTERRUPTED, LocalEngine, LoraReport, type Found } from "../../src/lib/server/local/engine";
 import { readGpu } from "../../src/lib/server/local/gpu";
 import { FileHashes } from "../../src/lib/server/local/hashes";
 import { LocalAi } from "../../src/lib/server/local/localAi";
@@ -402,10 +402,15 @@ esac`,
       input = { mode: "local", model, prompt: "scene of two", aspectRatio: "3:2", settings: { ...DEFAULT_LOCAL_SETTINGS, seed: 5, loras: applied, people: people.map(({ name, sha256 }) => ({ lora: sha256, name, prompt: `${name} whole`, face: `${name} close`, extras: [] })) } };
     });
     const make = async () => void (await jobs.create(uuid(1), input, "xl").submission);
+    /** What the face finder says about the scenes, one after the other, and about each woman who was painted again. Nothing, where that isn't the point. */
+    const sees = (scene: (wanted?: number) => Found[], body: (at: number) => Found[] | null = () => null) => {
+      let bodies = 0;
+      engine.faces = async (file, wanted) => (path.basename(file) === "body.png" ? body(bodies++) : scene(wanted));
+    };
     const box = (left: number) => ({ left, top: 150, width: 120, height: 150 });
 
     it("paints the scene without anybody's LoRA, and then each one with only her own", async () => {
-      engine.faces = async () => [box(850), box(250)];
+      sees(() => [box(850), box(250)]);
       await make();
       await until(1, "completed");
       expect(jobs.get(uuid(1))).toMatchObject({ width: 1216, height: 832 });
@@ -420,12 +425,12 @@ esac`,
 
     it("gives one alone her LoRA from the start, and only her face a second pass", async () => {
       input = { ...input, settings: { ...input.settings!, people: input.settings!.people!.slice(0, 1), loras: input.settings!.loras!.slice(0, 1) } };
-      engine.faces = async () => [box(500)];
+      sees(() => [box(500)]);
       await make();
       await until(1, "completed");
       expect(calls().map((call) => /\|-p\|(\w+ \w+)/.exec(call)![1])).toEqual(["scene of", "ana close"]);
       expect(calls().every((call) => call.includes("<lora:"))).toBe(true);
-      engine.faces = async () => []; // she looks away
+      sees(() => []); // she looks away
       await jobs.create(uuid(2), input, "xl").submission;
       await until(2, "completed");
       expect(calls()).toHaveLength(3);
@@ -435,7 +440,7 @@ esac`,
     it("makes a wrong scene again from a drawn layout with the right number of people, never in the same way", async () => {
       const asked: unknown[] = [];
       const answers = [[box(50), box(350), box(850)], [box(250), box(850)]];
-      engine.faces = async (file, wanted) => (asked.push(wanted), answers.shift() ?? []);
+      sees((wanted) => (asked.push(wanted), answers.shift() ?? []));
       await make();
       await until(1, "completed");
       expect(calls()).toHaveLength(7);
@@ -451,7 +456,7 @@ esac`,
 
     it("keeps the closest picture when no scene is right, says what is wrong, and lets the user decide", async () => {
       const answers = [[], [box(50), box(450), box(850)], [box(50), box(300), box(600), box(900)]];
-      engine.faces = async () => answers.shift() ?? [];
+      sees(() => answers.shift() ?? []);
       await make();
       await until(1, "completed");
       const all = calls();
@@ -471,8 +476,49 @@ esac`,
       expect(faceWarning(service().get(uuid(1))!)).not.toBeNull(); // also after a restart
     }, 15_000);
 
+    it("paints a woman once more, and closer to the scene, when she lost her place", async () => {
+      // Her part is 832 × 1216 and shows 832 of the scene's rows, so her face has to be about 219 high there.
+      const right = [{ left: 328, top: 219, width: 175, height: 219 }], huge = [{ left: 200, top: 100, width: 400, height: 500 }];
+      const change = (call: string) => Number(arg(call, "--strength"));
+      sees(() => [box(250), box(850)], (at) => [huge, right, right][at]);
+      await make();
+      await until(1, "completed");
+      expect(calls().map((call) => /\|-p\|(\w+ \w+)/.exec(call)![1])).toEqual(["scene of", "ana whole", "ana whole", "eva whole", "scene of", "ana close", "eva close"]);
+      expect(change(calls()[2])).toBeLessThan(change(calls()[1]));
+      expect(arg(calls()[2], "--seed")).not.toBe(arg(calls()[1], "--seed"));
+      // Not forever: what is less wrong stays.
+      const before = calls().length;
+      sees(() => [box(250), box(850)], () => huge);
+      await jobs.create(uuid(2), input, "xl").submission;
+      await until(2, "completed");
+      expect(calls().length - before).toBe(8);
+    }, 15_000);
+
+    it("starts nothing when it is canceled between two scenes", async () => {
+      sees(() => (setTimeout(() => jobs.cancel(uuid(1)), 0), []));
+      await make();
+      await vi.waitFor(() => expect(jobs.get(uuid(1))!.status).toBe("cancelled"), 4000);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect(calls()).toHaveLength(1);
+      expect(engine.working).toBe(false);
+    });
+
+    it("keeps the scene that is there when a later pass fails, and says so", async () => {
+      const fail = () => writeFileSync(path.join(root, "several/fail"), "[E] ggml_vulkan: Device memory allocation failed: ErrorOutOfDeviceMemory\n");
+      input = { ...input, settings: { ...input.settings!, tries: 1 } };
+      sees(() => (fail(), [box(50), box(450), box(850)]));
+      await make();
+      await until(1, "completed");
+      expect(faceWarning(jobs.get(uuid(1))!)).toBe("This picture shows 3 faces instead of 2. The characters themselves couldn’t be painted into it.");
+      rmSync(path.join(root, "several/fail"));
+      sees(() => (fail(), [box(250), box(850)])); // a right scene without them isn't what was asked for
+      await jobs.create(uuid(2), input, "xl").submission;
+      await until(2, "failed");
+      expect(jobs.get(uuid(2))!.outcome).toEqual({ problem: "memory" });
+    }, 15_000);
+
     it("says who has no place when there are too few, and paints only who has one", async () => {
-      engine.faces = async () => [box(400)];
+      sees(() => [box(400)]);
       await make();
       await until(1, "completed");
       expect(calls().slice(3).map((call) => /\|-p\|(\w+ \w+)/.exec(call)![1])).toEqual(["ana whole", "scene of", "ana close"]);
@@ -480,7 +526,7 @@ esac`,
     }, 15_000);
 
     it("makes as many scenes as the user allows", async () => {
-      engine.faces = async () => [];
+      sees(() => []);
       for (const [n, tries] of [[1, 1], [2, 5]] as const) {
         const before = calls().length;
         await jobs.create(uuid(n), { ...input, settings: { ...input.settings!, tries } }, "xl").submission;
@@ -493,7 +539,7 @@ esac`,
     }, 15_000);
 
     it("refuses to keep what there is nothing to decide about", async () => {
-      engine.faces = async () => [box(250), box(850)];
+      sees(() => [box(250), box(850)]);
       await make();
       await until(1, "completed");
       expect(() => jobs.accept(uuid(1))).toThrow(/nothing to decide/);

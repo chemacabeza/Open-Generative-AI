@@ -10,7 +10,7 @@ import { ACCESSORIES, clothesOf, FOCUS, LENSES, LIGHTS, LOOKS, OUTFITS, PHOTOGRA
 import { localModelInfo, type LocalModel } from "../../src/lib/models";
 import { Combinations } from "../../src/lib/server/combinations";
 import { openDb, type Db } from "../../src/lib/server/db";
-import { bodyChange, bodyOf, cut, expected, headOf, inOrder, layout, maskOf, putBack, shown, type Box } from "../../src/lib/server/local/people";
+import { bodyChange, bodyOf, cut, expected, headOf, inOrder, layout, maskOf, misplaced, putBack, shown, type Box } from "../../src/lib/server/local/people";
 import { parseCreateRequest } from "../../src/lib/server/validation";
 import type { WomanLora } from "../../src/lib/women";
 
@@ -108,6 +108,11 @@ describe("a mix", () => {
     }
     const own = { prompt: "my own words", negative: "x" };
     expect(thaw(two({ model: "m9" }), own, more)).toMatchObject({ model: "m9", prompt: "my own words" });
+    // Whoever is replaced in the meantime is replaced in the user's own text too.
+    const text = `${built(two(), more).prompt} A red kite.`, was = two({ model: "m9", prompt: text });
+    const next = followed(was, withPerson(was, "civitai-3", 0), more);
+    expect(next.prompt).toMatch(/Hana.*A red kite/);
+    expect(next.prompt).not.toMatch(/Fiona|red hair/);
   });
 
   it("sends how many scenes may be made, only for several people with passes of their own", () => {
@@ -388,6 +393,7 @@ describe("passes for each person", () => {
     expect(inOrder(heights(126, 72, 121, 107, 46), 3)?.map(({ height }) => height)).toEqual([126, 121, 107]);
     expect(inOrder(heights(123, 118, 115, 101), 3)).toBeNull();
     expect(inOrder(heights(124, 109, 34), 3)).toBeNull();
+    expect(inOrder(heights(200, 86), 2)).toHaveLength(2); // friends at different distances
   });
 
   it("knows who is shown when there are too many or too few", () => {
@@ -395,6 +401,25 @@ describe("passes for each person", () => {
     expect(shown([face(900, 100), face(0, 90), face(600, 120), face(300, 110)], 3)).toEqual({ all: [face(0, 90), face(300, 110), face(600, 120), face(900, 100)], spots: [1, 2, 3] });
     expect(shown([face(300, 110)], 3)).toEqual({ all: [face(300, 110)], spots: [0] });
     expect(shown([], 2)).toEqual({ all: [], spots: [] });
+  });
+
+  it("notices a woman who lost her place", () => {
+    const part = { left: 100, top: 0, width: 416, height: 608 }, face = { left: 250, top: 100, width: 60, height: 80 };
+    const there = { left: 300, top: 200, width: 120, height: 160 }; // twice as large in the size that the model paints
+    const off = (...faces: Box[]) => misplaced(faces, face, part, [832, 1216]);
+    expect(off(there)).toBeCloseTo(0);
+    expect(off({ ...there, left: 330, height: 170 })).toBeLessThan(1);
+    expect(off({ left: 200, top: 120, width: 240, height: 320 })).toBeGreaterThan(1);
+    expect(off({ ...there, left: 600 })).toBeGreaterThan(1);
+    expect(off({ ...there, left: 700 }, there)).toBeCloseTo(0); // a neighbor at the edge doesn't matter
+    expect(off()).toBe(Infinity);
+  });
+
+  it("puts the colors of the scene behind the layout", async () => {
+    const red = await sharp({ create: { width: 1344, height: 768, channels: 3, background: "#a02020" } }).png().toBuffer();
+    const { data, info } = await sharp(await layout(3, [1344, 768], [], red)).raw().toBuffer({ resolveWithObject: true });
+    expect([info.width, info.height, info.channels]).toEqual([1344, 768, 3]);
+    expect([...data.subarray(0, 3)]).toEqual([160, 32, 32]);
   });
 
   it("draws everybody inside the picture, as far away as before", async () => {

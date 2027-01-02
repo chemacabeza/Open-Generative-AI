@@ -549,16 +549,17 @@ export function carry(text: string, was: Parts, now: Parts): string {
 /** A changed mix, in which the user's own prompt follows what was chosen. `before` is used when nobody was selected in between. */
 export function followed(was: MixState, next: MixState, context: MixContext, before: Parts | null = null): MixState {
   if (next.prompt === null || next.prompt !== was.prompt) return next;
-  const from = buildMix(was, context).built;
+  const from = written(was, context);
   if (from?.automatic === next.prompt) return { ...next, prompt: null }; // nothing in it is the user's own
-  const old = from?.parts ?? before, now = buildMix(next, context).built?.parts;
+  const old = from?.parts ?? before, now = written(next, context)?.parts;
   return old && now ? { ...next, prompt: carry(next.prompt, old, now) } : next;
 }
+/** The texts of a mix, also when its model is gone: the mixer says so, but what the user wrote still has to be recognized. */
+const written = (state: MixState, context: MixContext) => buildMix(state, context).built ?? buildMix({ ...state, model: null }, context).built;
 /** A stored mix. If its text would be written differently today, the stored text is kept. */
 export function thaw(state: MixState, stored: { prompt: string; negative: string }, context: MixContext): MixState {
   const fresh = { ...state, prompt: null, negative: null };
-  // Its model may be gone. The mixer says so, but what the user wrote still has to be recognized.
-  const built = buildMix(fresh, context).built ?? buildMix({ ...fresh, model: null }, context).built;
+  const built = written(fresh, context);
   if (!built) return state;
   return { ...state, prompt: stored.prompt && stored.prompt !== built.automatic ? stored.prompt : null, negative: stored.negative !== built.settings.negativePrompt ? stored.negative : null };
 }

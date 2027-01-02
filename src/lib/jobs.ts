@@ -47,6 +47,8 @@ export interface FaceCheck {
   found: number;
   /** Who has no place in it. */
   missing: string[];
+  /** The scene is there, but the characters couldn't be painted into it. */
+  unfinished?: true;
 }
 
 /** What the browser sees. */
@@ -100,8 +102,8 @@ const faceCount = (count: number) => (count === 0 ? "no face" : count === 1 ? "1
 /** Why a finished picture should be looked at, or null. */
 export function faceWarning({ status, outcome }: Pick<JobView, "status" | "outcome">): string | null {
   if (status !== "completed" || !outcome?.faces) return null;
-  const { wanted, found, missing } = outcome.faces;
-  const who = missing.length > 0 ? ` ${some(missing)} ${missing.length > 1 ? "aren’t" : "isn’t"} in it.` : found > wanted ? " Somebody is in it whom you didn’t ask for." : "";
+  const { wanted, found, missing, unfinished } = outcome.faces;
+  const who = unfinished ? " The characters themselves couldn’t be painted into it." : missing.length > 0 ? ` ${some(missing)} ${missing.length > 1 ? "aren’t" : "isn’t"} in it.` : found > wanted ? " Somebody is in it whom you didn’t ask for." : "";
   return `This picture shows ${faceCount(found)} instead of ${wanted}.${who}`;
 }
 /** Whether the user still has to decide about it. */

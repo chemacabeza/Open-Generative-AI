@@ -19,8 +19,8 @@ export const FACE_CHANGE = 0.45;
 export const LAYOUT_CHANGE = [0.8, 0.75] as const;
 /** A face this much smaller than the smallest one that is wanted belongs to somebody in the background. */
 const BEHIND = 0.7;
-/** And so does one this much smaller than the largest. */
-const FAR = 0.45;
+/** And so does one this much smaller than the largest. Friends at different distances are still closer in size. */
+const FAR = 0.35;
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
@@ -43,9 +43,10 @@ export function inOrder(faces: readonly Box[], count: number): Box[] | null {
 const CLOTHES = ["#463e3c", "#3e485c", "#968c82", "#5f4646"];
 /**
  * A drawing of as many people as wanted, side by side, for a scene to start from. Their size follows the picture that
- * was made before, so that people who were shown from head to toe stay that far away.
+ * was made before, so that people who were shown from head to toe stay that far away. Its blurred colors are behind them:
+ * on plain gray, some models left the whole background gray.
  */
-export async function layout(count: number, [width, height]: Size, seen: readonly Box[] = []): Promise<Buffer> {
+export async function layout(count: number, [width, height]: Size, seen: readonly Box[] = [], before: Buffer | null = null): Promise<Buffer> {
   const { default: sharp } = await import("sharp");
   const sizes = seen.map((face) => face.height).sort((a, b) => a - b);
   const usual = sizes.length > 0 ? sizes[Math.floor(sizes.length / 2)] : height * 0.17;
@@ -61,8 +62,13 @@ export async function layout(count: number, [width, height]: Size, seen: readonl
       <rect x="${x - face * 0.2}" y="${y + face * 0.9}" width="${face * 0.4}" height="${face * 0.7}" fill="#c8a08c"/>
       <ellipse cx="${x}" cy="${y + face * 0.56}" rx="${face * 0.39}" ry="${face * 0.56}" fill="#d6ac96"/>`;
   });
-  const drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#969694"/><rect y="${height * 0.72}" width="100%" height="28%" fill="#787673"/>${figures.join("")}</svg>`;
-  return sharp(Buffer.from(drawing)).blur(6).removeAlpha().png({ compressionLevel: 1 }).toBuffer();
+  const drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${before ? "" : `<rect width="100%" height="100%" fill="#969694"/><rect y="${height * 0.72}" width="100%" height="28%" fill="#787673"/>`}${figures.join("")}</svg>`;
+  const soft = sharp(Buffer.from(drawing)).blur(6);
+  if (!before) return soft.removeAlpha().png({ compressionLevel: 1 }).toBuffer();
+  // Small enough that nobody in it is left as a shape.
+  const behind = await sharp(before).resize(Math.round(width / 24), Math.round(height / 24), { fit: "fill" }).blur(1.5).removeAlpha().png().toBuffer();
+  const colors = await sharp(behind).resize(width, height, { fit: "fill", kernel: "cubic" }).png({ compressionLevel: 1 }).toBuffer();
+  return sharp(colors).composite([{ input: await soft.png().toBuffer() }]).removeAlpha().png({ compressionLevel: 1 }).toBuffer();
 }
 
 /** Where faces are likely, for a computer without the face detector. */
@@ -88,10 +94,21 @@ export function bodyOf(faces: readonly Box[], at: number, size: Size, target: Si
   const face = faces[at];
   return around(face.left + face.width / 2, face.top - face.height * 0.9, face.height * 8, target, size);
 }
+/** The second try for a body that lost its place. The closer it stays to the scene, the less it can move. */
+export const GENTLE_CHANGE = 0.7;
 /** Clothes need much change to get their color. Far away, that much would also change the proportions of her body. */
 export const bodyChange = (face: Box, [, height]: Size) => (face.height > height * 0.14 ? BODY_CHANGE : BODY_CHANGE - 0.1);
 /** Whether she is so close to the camera that an upright part would cut off her shoulders. */
 export const isClose = (face: Box, [, height]: Size) => face.width * 4.4 > height * (2 / 3);
+/**
+ * How far a woman who was painted again is from her place: 0 when her face is as large as before and where it was, and
+ * 1 at the limit of what still fits with the others. Infinity when her face isn't found.
+ */
+export function misplaced(faces: readonly Box[], face: Box, part: Box, [width]: Size): number {
+  const scale = width / part.width, tall = face.height * scale;
+  const x = (face.left + face.width / 2 - part.left) * scale, y = (face.top + face.height / 2 - part.top) * scale;
+  return Math.min(...faces.map((each) => Math.max(Math.abs(Math.log(each.height / tall)) / Math.log(1.35), Math.hypot(each.left + each.width / 2 - x, each.top + each.height / 2 - y) / (tall * 0.6))), Infinity);
+}
 /** Her face with her hair. */
 export function headOf(faces: readonly Box[], at: number, size: Size, target: Size): Box {
   const face = faces[at];

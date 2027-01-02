@@ -15,7 +15,7 @@ import type { Uploads } from "../uploads";
 import type { Card } from "../card";
 import type { LoraLibrary } from "./loras";
 import { macOptions, macProfile, macSize, type MacProfile } from "./mac";
-import { BODY_CHANGE, bodyChange, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, isClose, JOIN_CHANGE, layout, LAYOUT_CHANGE, maskFile, maskOf, putBack, shown, type Box } from "./people";
+import { BODY_CHANGE, bodyChange, bodyOf, cut, expected, FACE_CHANGE, GENTLE_CHANGE, headOf, inOrder, isClose, JOIN_CHANGE, layout, LAYOUT_CHANGE, maskFile, maskOf, misplaced, putBack, shown, type Box } from "./people";
 import type { Entry, ModelRegistry } from "./registry";
 import { type Ram, readRam, sizeOf, toStart, watchRam } from "./ram";
 import { Resident } from "./resident";
@@ -527,7 +527,7 @@ export class LocalEngine implements ImageProvider {
       const pass: Pass = { ...scene, seed: (scene.seed + at * 1009) % 4294967296 };
       if (at > 0) {
         const file = path.join(work, "layout.png");
-        writeFileSync(file, await layout(people, run.size, best?.all), { mode: 0o600 });
+        writeFileSync(file, await layout(people, run.size, best?.all, best?.picture), { mode: 0o600 });
         pass.from = { file, mask: null, change: LAYOUT_CHANGE[Math.min(at, LAYOUT_CHANGE.length) - 1] };
         pass.negative = [scene.negative ?? run.negative, "extra people, crowd, people in the background, bystanders"].filter(Boolean).join(", ");
         before += scene.steps;
@@ -541,7 +541,7 @@ export class LocalEngine implements ImageProvider {
       }
       const file = path.join(work, "scene.png");
       writeFileSync(file, made, { mode: 0o600 });
-      const found = await this.faces(file, people).catch(() => null);
+      const found = await this.faces(file, people > 1 ? people : undefined).catch(() => null);
       if (active.stopped) return null;
       // One woman alone may look away. Then the picture is good as it is.
       if (people === 1 && (!found || !inOrder(found, 1))) return finished(made);
@@ -557,6 +557,9 @@ export class LocalEngine implements ImageProvider {
     const names = others.filter(({ person }) => person!.what === "face").map(({ person }) => person!.name);
     const check: FaceCheck | undefined = best.off === 0 ? undefined : { wanted: people, found: faces.length, missing: names.slice(spots.length) };
     if (spots.length === 0) return finished(picture, check);
+    total = before + others.filter(({ person }) => person!.at < spots.length).reduce((sum, pass) => sum + length(pass), 0);
+    /** A scene that isn't right anyway is still worth more to the user than an error. */
+    const broken = (result: CheckResult | null) => (result && check ? finished(best.picture, { ...check, unfinished: true }) : result);
 
     for (const planned of others) {
       const { name, what } = planned.person!;
@@ -567,7 +570,7 @@ export class LocalEngine implements ImageProvider {
         const file = path.join(work, "part.png");
         writeFileSync(file, picture, { mode: 0o600 });
         const joined = await paint({ ...pass, from: { file, mask: null, change: JOIN_CHANGE } }, "joining them with the scene");
-        if (!Buffer.isBuffer(joined)) return joined;
+        if (!Buffer.isBuffer(joined)) return broken(joined);
         picture = joined;
         before += length(pass);
         continue;
@@ -578,8 +581,27 @@ export class LocalEngine implements ImageProvider {
       const mask = maskOf(part, faces, at, run.size, what);
       const outline = path.join(work, "mask.png");
       writeFileSync(outline, await maskFile(mask, part, pass.size), { mode: 0o600 });
-      const painted = await paint({ ...pass, from: { file, mask: outline, change: what === "body" ? bodyChange(faces[at], run.size) : CHANGE[what] } }, what === "face" ? `${name}'s face` : name);
-      if (!Buffer.isBuffer(painted)) return painted;
+      let painted = await paint({ ...pass, from: { file, mask: outline, change: what === "body" ? bodyChange(faces[at], run.size) : CHANGE[what] } }, what === "face" ? `${name}'s face` : name);
+      if (!Buffer.isBuffer(painted)) return broken(painted);
+      if (what === "body") {
+        // With much change she can become larger than the others, or move. Then she is painted once more, closer to the scene.
+        const off = async (bytes: Buffer) => {
+          const look = path.join(work, "body.png");
+          writeFileSync(look, bytes, { mode: 0o600 });
+          const found = await this.faces(look, 1).catch(() => null);
+          return found ? misplaced(found, faces[at], part, pass.size) : 0; // without a face finder nobody can tell
+        };
+        const first = await off(painted);
+        if (active.stopped) return null;
+        if (first > 1) {
+          before += length(pass);
+          total += length(pass);
+          const again = await paint({ ...pass, seed: (pass.seed + 1009) % 4294967296, from: { file, mask: outline, change: GENTLE_CHANGE } }, `${name} again, because she lost her place`);
+          if (again === null) return null;
+          if (Buffer.isBuffer(again) && (await off(again)) < first) painted = again;
+          if (active.stopped) return null;
+        }
+      }
       picture = await putBack(picture, painted, part, mask);
       if (active.stopped) return null;
       before += length(pass);
@@ -661,6 +683,8 @@ export class LocalEngine implements ImageProvider {
 
   /** Starts sd-cli, and answers when it has ended. */
   private alone(run: Run, active: Active, work: string, pass: Pass, used: LoraReport, say: (step: number, steps: number) => string): Promise<Said> {
+    // Canceled while something was prepared for it: nothing would ever stop an engine that starts now.
+    if (active.stopped) return Promise.resolve({ code: null, signal: null, log: "", backend: null });
     const folder = path.join(work, "loras");
     rmSync(folder, { recursive: true, force: true });
     rmSync(path.join(work, "output.png"), { force: true });

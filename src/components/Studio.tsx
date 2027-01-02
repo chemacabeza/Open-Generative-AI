@@ -104,7 +104,10 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
   const [count, setCount] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState<"sending" | "recovering" | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(() => {
+    const wanted = initialLocal?.models.find(({ id }) => id === initialLocal.selected), first = initialLocal && firstChoice(initialLocal);
+    return wanted && !wanted.available ? `The file of ${wanted.name}, the model you chose last, is missing or has changed.${first ? ` ${first.name} is chosen now.` : ""}` : null;
+  });
   const [promptError, setPromptError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -349,7 +352,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
   const otherModel = (job: JobView | null) => {
     const to = input.mode === "local" ? findModel(input.model, models) : undefined, file = local?.models.find(({ id }) => id === input.model);
     if (!job || job.mode !== "local" || job.cloud || !to || !file || to.id === job.model) return null;
-    return { label: to.label, input: againWith(job, findModel(job.model, models), to, file) };
+    return { label: to.label, input: againWith(job, findModel(job.model, models), to, file, local?.loras ?? []) };
   };
 
   const changeLocal = useCallback((next: LocalState) => {
@@ -581,7 +584,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
                   models={models}
                   device={device}
                   local={local?.models.find(({ id }) => id === input.model)}
-                  usual={local ? firstChoice(local)?.id : undefined}
+                  usual={local ? (local.models.find(({ id }) => id === local.selected) ?? firstChoice(local))?.id : undefined}
                   lost={lost}
                   working={jobs.some((job) => job.mode === "local" && isPending(job.status))}
                   known={local?.loras ?? []}

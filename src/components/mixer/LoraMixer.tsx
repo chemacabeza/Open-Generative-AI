@@ -270,10 +270,14 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
   const lastOf = (state: MixState) => { const same = JSON.stringify({ ...state, seed: null }); return mine.find((each) => each.status === "completed" && JSON.stringify({ ...readMix(each.settings!.mixer), seed: null }) === same); };
   const store = async (name: string, from: JobView | null) => {
     const source = from ? mixOf(from, women, kind) : mix;
-    const whole = source && buildMix(source, context).built;
-    if (!source || !whole) return false;
+    // The picture keeps the name of its model, also when that one is gone. The mixer says so when the look is opened.
+    const whole = source && (buildMix(source, context).built ?? (from && buildMix({ ...source, model: null }, context).built));
+    if (!source || !whole) {
+      setNotice("This can’t be saved as it is: a character or a LoRA in it isn’t here anymore.");
+      return false;
+    }
     const exact = from?.settings?.loras ? { ...source, people: source.people.map((each, at) => ({ ...each, lora: whole.people[at].lora.sha256, strength: from.settings!.loras!.find(({ sha256 }) => sha256 === whole.people[at].lora.sha256)?.strength ?? each.strength })) } : source;
-    const done = await act("save", { ...(editing && !from && { id: editing }), name, mix: freeze(exact, whole, from?.settings?.seed ?? source.seed), prompt: from?.prompt ?? whole.prompt, negative: from?.settings?.negativePrompt ?? whole.settings.negativePrompt, modelName: from?.modelName ?? whole.model.name, people: whole.people.map((each) => each.name), job: (from ?? lastOf(mix))?.id });
+    const done = await act("save", { ...(editing && !from && { id: editing }), name, mix: { ...freeze(exact, whole, from?.settings?.seed ?? source.seed), ...(from?.settings && { model: from.model, steps: from.settings.steps, guidance: from.settings.guidance, sampler: from.settings.sampler ?? null }) }, prompt: from?.prompt ?? whole.prompt, negative: from?.settings?.negativePrompt ?? whole.settings.negativePrompt, modelName: from?.modelName ?? whole.model.name, people: whole.people.map((each) => each.name), job: (from ?? lastOf(mix))?.id });
     if (done) setEditing(null);
     return done !== null;
   };
