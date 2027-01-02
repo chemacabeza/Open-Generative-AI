@@ -747,7 +747,7 @@ export function change(prefs: WomanPrefs, words: readonly string[], next: Partia
   if (nobody && profile) {
     const now = after ? skinnedWords(after) : "";
     const who = whoIs(profile);
-    for (const own of now === skinnedWords(profile) ? [] : [skinnedWords(profile), skinnedBefore(profile)].filter(Boolean)) {
+    for (const own of now === skinnedWords(profile) ? [] : [skinnedWords(profile), skinnedBefore(profile)].filter((each) => each && text.includes(each)).slice(0, 1)) {
       if (!now || !after) text = text.replace(new RegExp(`(?:\\(${literal(own)}:[\\d.]+\\)|${literal(own)}), `), "");
       else {
         // Weights that came with the old color go with it. The user's own ones stay.

@@ -450,6 +450,13 @@ describe("what an independent review found", () => {
       const fair = step({ ...rest, profile: olive, prefs: { ...NEW_PREFS, prompt } }, { traits: { ...her.traits, skin: "fair" } }).prefs.prompt;
       expect(fair).toBe(`A sculptor of light olive skin tones, a portrait of (a very fair-skinned woman:1.3), (${who}:0.5), (fair skin:1.25).`);
     });
+    it("leaves a second woman in the user's own sentence as she is", () => {
+      for (const [skin, other] of [["beige", "a medium-skinned woman"], ["olive", "a light olive-skinned woman"]]) {
+        const profile = { ...her, traits: { ...her.traits, skin } } as Profile;
+        const prompt = `A portrait of ${whoWords(profile, true)}, next to ${other}, a red bicycle beside her.`;
+        for (const next of [{ ...her, traits: { ...her.traits, skin: "fair" } } as Profile, null]) expect(change({ ...NEW_PREFS, prompt }, [], {}, { profile, next, invented: true }).prompt).toContain(`, next to ${other}, a red bicycle beside her`);
+      }
+    });
     it("gives a text to somebody nothing is known about, without the skin of the one before", () => {
       for (const [skin, skinned, color] of [["olive", "a light olive-skinned woman", "light olive skin"], ["beige", "a medium-skinned woman", "medium beige skin"], ["deep", "a very dark-skinned woman", "deep ebony skin"]]) {
         const profile = { ...her, traits: { ...her.traits, skin } } as Profile;
