@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { KnownError } from "./errors";
 import type { CloudRequest } from "../cloud/tools";
 import type { JobInput } from "../jobs";
-import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, type AppliedLora, type FacePass, type LocalEdit, type LocalSettings, type MixPerson, type ModelInfo } from "../models";
+import { findModel, LOCAL_LIMITS, LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, SCENE_TRIES, settingsFor, type AppliedLora, type FacePass, type LocalEdit, type LocalSettings, type MixPerson, type ModelInfo } from "../models";
 import { MOST_PASSES, readMix } from "../mixer";
 import { isWan2gp } from "../wan2gp";
 import { readRegenerated } from "../regenerate";
@@ -65,7 +65,7 @@ function readWoman(value: unknown): JobInput["woman"] | null {
 }
 
 function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): LocalSettings {
-  const { negativePrompt, steps, guidance, seed, sampler, loras, edit, people, mono, mixer, face } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
+  const { negativePrompt, steps, guidance, seed, sampler, loras, edit, people, tries, mono, mixer, face } = { ...settingsFor(variant), ...(value as Partial<Record<keyof LocalSettings, unknown>> | null) };
   const within = (name: keyof typeof LOCAL_LIMITS, number: unknown, whole: boolean): number => {
     const [low, high] = LOCAL_LIMITS[name];
     if (typeof number !== "number" || !(number >= low && number <= high) || (whole && !Number.isInteger(number))) {
@@ -86,10 +86,16 @@ function parseSettings(value: unknown, { variant = "standard" }: ModelInfo): Loc
     seed: seed === null ? null : within("seed", seed, true),
     ...(edit !== undefined && edit !== null && { edit: parseEdit(edit, within) }),
     ...(passes.length > 0 && { people: passes }),
+    ...(passes.length > 1 && tries !== undefined && tries !== null && { tries: parseTries(tries) }),
     ...(mono === true && { mono: true as const }),
     ...(mixer !== undefined && mixer !== null && { mixer: readMix(mixer) }),
     ...(face !== undefined && face !== null && passes.length === 0 && !(edit as LocalEdit | null | undefined)?.mask && { face: parseFace(face) }),
   };
+}
+
+function parseTries(value: unknown): number {
+  if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > SCENE_TRIES.most) throw new ValidationError(`Choose from 1 to ${SCENE_TRIES.most} scenes.`);
+  return value as number;
 }
 
 /** Several people with a LoRA each, and never the same one twice. */

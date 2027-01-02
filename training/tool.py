@@ -19,6 +19,7 @@ Image.MAX_IMAGE_PIXELS = 100_000_000
 AREA = 1024 * 1024  # what SDXL was trained on
 STEP = 64
 SAME_PICTURE = 6  # bits of 64 that may differ between two copies of a picture
+SURE = 0.8  # how certain the finder has to be that something is a face
 SAME_FACE = 0.363  # the limit that the authors of SFace recommend for "the same person"
 
 
@@ -28,20 +29,42 @@ def progress(done, total, what):
 
 class Faces:
     def __init__(self):
-        self.finder = cv2.FaceDetectorYN.create(str(ENGINE / "models/yunet.onnx"), "", (320, 320), 0.8, 0.3, 50)
+        self.finder = cv2.FaceDetectorYN.create(str(ENGINE / "models/yunet.onnx"), "", (320, 320), SURE, 0.3, 50)
         self.reader = cv2.FaceRecognizerSF.create(str(ENGINE / "models/sface.onnx"), "")
 
-    def find(self, picture):
-        """Faces from large to small, as (box in the picture, numbers that describe the face)."""
+    def find(self, picture, wanted=0):
+        """Faces from large to small, as (box in the picture, numbers that describe the face).
+
+        With `wanted`, a picture with fewer faces is looked at again, larger and then with less certainty: from head to
+        toe, or turned away a little, people's faces are easily missed.
+        """
         bgr = cv2.cvtColor(np.asarray(picture), cv2.COLOR_RGB2BGR)
+        small, scale, found = self.look(bgr)
+        for longest, sure in ((2048, SURE), (2048, 0.6)) if wanted else ():
+            if found is not None and len(found) >= wanted:
+                break
+            closer = self.look(bgr, (longest,), sure, larger=True)
+            if closer[2] is not None and (found is None or len(closer[2]) > len(found)):
+                small, scale, found = closer
+        return self.read(small, scale, found)
+
+    def look(self, bgr, sizes=(1024, 384), sure=SURE, larger=False):
+        """The picture as it was looked at, its scale, and what was found there."""
         # The finder misses faces that fill a large picture, but sees them when the picture is small.
-        for longest in (1024, 384):
-            scale = min(1.0, longest / max(bgr.shape[:2]))
-            small = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else bgr
+        self.finder.setScoreThreshold(sure)
+        for longest in sizes:
+            scale = longest / max(bgr.shape[:2])
+            if not larger:
+                scale = min(1.0, scale)
+            small = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC) if scale != 1 else bgr
             self.finder.setInputSize((small.shape[1], small.shape[0]))
             _, found = self.finder.detect(small)
             if found is not None:
                 break
+        self.finder.setScoreThreshold(SURE)
+        return small, scale, found
+
+    def read(self, small, scale, found):
         faces = []
         for row in found if found is not None else []:
             feature = self.reader.feature(self.reader.alignCrop(small, row)).flatten()
@@ -57,7 +80,7 @@ def find(request):
     pictures, marks = [], []
     for name in request["files"]:
         with Image.open(name) as opened:
-            pictures.append([box for box, _ in faces.find(opened.convert("RGB"))])
+            pictures.append([box for box, _ in faces.find(opened.convert("RGB"), int(request.get("wanted", 0)))])
             marks.append(faces.marks)
     return {"pictures": pictures, "marks": marks}
 

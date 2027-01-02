@@ -1,7 +1,9 @@
 import type { JobInput, JobView } from "./jobs";
-import { LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, settingsFor, sizesFor, type AppliedLora, type Family, type LocalModel, type LocalSettings, type MixPerson } from "./models";
+import { LORA_LIMITS, MAX_PROMPT_LENGTH, PRESETS, SCENE_TRIES, settingsFor, sizesFor, type AppliedLora, type Family, type LocalModel, type LocalSettings, type MixPerson } from "./models";
 import { ACCESSORIES, clothesOf, DIRECTIONS, FABRICS, COLORS, FOCUS, lensFor, LENSES, lightOf, LIGHTS, LOOKS, MOOD_OUTFITS, NO_TUNING, OLD_LIGHTS, OUTFITS, photoFor, PHOTOGRAPHY, PLACES, POSES, tuned, TUNES, type Mood, type Photo, type Place, type Tune, type Tuning } from "./looks";
 import { DEFAULT_NEGATIVE, DEFAULT_STRENGTH, EXPRESSION, modelsForLora, QUALITIES, triggersOf, type Woman, type WomanLora } from "./women";
+
+export { SCENE_TRIES };
 
 /** The LoRA Mixer: everything between "these people, this scene" and a complete request for the local engine. Shared by the page and the server. */
 
@@ -152,8 +154,10 @@ export interface MixState {
   guidance: number | null;
   sampler: string | null;
   seed: number | null;
+  /** How many scenes may be made until one shows everybody. Null for the usual number. */
+  tries: number | null;
 }
-export const EMPTY_MIX: MixState = { people: [], extras: [], scene: "auto", photo: "auto", background: "auto", lighting: "auto", lens: "auto", focus: null, tuning: NO_TUNING, direction: "auto", emphasis: NO_EMPHASIS, mode: "high", improved: false, prompt: null, negative: null, model: null, ratio: null, steps: null, guidance: null, sampler: null, seed: null };
+export const EMPTY_MIX: MixState = { people: [], extras: [], scene: "auto", photo: "auto", background: "auto", lighting: "auto", lens: "auto", focus: null, tuning: NO_TUNING, direction: "auto", emphasis: NO_EMPHASIS, mode: "high", improved: false, prompt: null, negative: null, model: null, ratio: null, steps: null, guidance: null, sampler: null, seed: null, tries: null };
 export const newCharacter = (id: string): MixCharacter => ({ id, lora: null, strength: null, clothing: "auto", color: null, fabric: null, hair: "auto", expression: "auto", pose: "auto", accessory: "auto" });
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -192,6 +196,7 @@ export function readMix(value: unknown): MixState {
     guidance: number(raw.guidance, 1, 20),
     sampler: text(raw.sampler, 40),
     seed: number(raw.seed, 0, 4294967295, true),
+    tries: number(raw.tries, 1, SCENE_TRIES.most, true),
   };
 }
 
@@ -330,6 +335,12 @@ export function buildMix(state: MixState, { women, extras, models }: MixContext)
   if (misfit) return no(`${misfit.lora!.name} is made for ${FAMILY_NAME[misfit.lora!.family]}, but this picture uses ${FAMILY_NAME[family]}. Remove it, or choose a LoRA for ${FAMILY_NAME[family]}.`, without(misfit.lora!.sha256, misfit.lora!.name));
 
   const usable = modelsForLora(models, { family });
+  // Never another model than the one that was chosen, without saying so.
+  if (state.model && !usable.some(({ id }) => id === state.model)) {
+    const asked = models.find(({ id }) => id === state.model);
+    const why = !asked ? "The chosen model isn’t in your list anymore." : !asked.available ? `The file of ${asked.name} is missing or has changed.` : `${asked.name} is a model for ${FAMILY_NAME[asked.family]}, and these LoRAs are made for ${FAMILY_NAME[family]}.`;
+    return no(`${why} Choose another one.`, { label: `Use ${usable[0].name}`, state: { ...state, model: null, steps: null, guidance: null, sampler: null } });
+  }
   const model = usable.find(({ id }) => id === state.model) ?? usable[0];
   const several = found.length > 1;
   const separate = state.mode === "high" && found.length <= MOST_PASSES;
@@ -426,6 +437,7 @@ export function buildMix(state: MixState, { women, extras, models }: MixContext)
     seed: state.seed,
     loras: applied,
     ...(passes && { people: passes }),
+    ...(passes && several && state.tries !== null && { tries: state.tries }),
     ...(photo === PHOTOGRAPHY.mono && { mono: true as const }),
     mixer: state,
   };
@@ -545,7 +557,8 @@ export function followed(was: MixState, next: MixState, context: MixContext, bef
 /** A stored mix. If its text would be written differently today, the stored text is kept. */
 export function thaw(state: MixState, stored: { prompt: string; negative: string }, context: MixContext): MixState {
   const fresh = { ...state, prompt: null, negative: null };
-  const built = buildMix(fresh, context).built;
+  // Its model may be gone. The mixer says so, but what the user wrote still has to be recognized.
+  const built = buildMix(fresh, context).built ?? buildMix({ ...fresh, model: null }, context).built;
   if (!built) return state;
   return { ...state, prompt: stored.prompt && stored.prompt !== built.automatic ? stored.prompt : null, negative: stored.negative !== built.settings.negativePrompt ? stored.negative : null };
 }

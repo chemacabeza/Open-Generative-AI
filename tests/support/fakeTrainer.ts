@@ -6,7 +6,7 @@ import { fakeLora } from "./fakeLora";
  * Stands in for the trainer's Python: the same files and commands as sd-scripts and training/tool.py,
  * in a second and without a graphics card. `behavior` is read at every start.
  */
-export function fakeTrainer(training: string, behavior: { stepMs?: number; crashAt?: number } = {}) {
+export function fakeTrainer(training: string, behavior: { stepMs?: number; crashAt?: number; /** How many faces it sees in every picture. */ faces?: number } = {}) {
   const engine = path.join(training, ".engine");
   mkdirSync(path.join(engine, "venv/bin"), { recursive: true });
   mkdirSync(path.join(engine, "sd-scripts"), { recursive: true });
@@ -26,12 +26,16 @@ const args = process.argv.slice(2).filter((each) => each !== "-u");
 fs.appendFileSync(path.join(engine, "calls"), JSON.stringify({ args, env: Object.keys(process.env) }) + "\n");
 if (args[0].endsWith("tool.py")) {
   const request = JSON.parse(fs.readFileSync(0));
-  const answer = { look, prepare, describe, evaluate }[args[1]](request);
+  const answer = { look, prepare, describe, evaluate, faces }[args[1]](request);
   console.log("PROGRESS 1 2 Working\nANSWER " + JSON.stringify(answer));
 } else train();
 
 function look({ files }) {
   return { pictures: files.map(() => ({ faces: 0, box: null, sure: 0, turn: 0, sharp: 0, light: 120, contrast: 0, print: "0" })) };
+}
+function faces({ files }) {
+  const count = behavior.faces ?? 1;
+  return { pictures: files.map(() => Array.from({ length: count }, (_, at) => [40 + at * 1100 / count, 150, 90, 120])) };
 }
 function prepare({ folder, choices }) {
   const images = fs.readdirSync(folder + "/original").filter((name) => !name.startsWith(".")).sort().map((file, at) => {

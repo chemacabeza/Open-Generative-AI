@@ -4,7 +4,7 @@ import { complete, edit, mark, PLACE, randomWoman, type Draft } from "@/lib/draf
 import type { JobView } from "@/lib/jobs";
 import { MAX_PROMPT_LENGTH, type LocalModel } from "@/lib/models";
 import { AGE, flagsOf, HEIGHT, HEIGHT_TYPED, MOST_ACCESSORIES, MOST_PERSONALITY, OCCUPATIONS, optionOf, originOf, PERSONALITY, randomAppearance, resolved, stature, TRAIT_LABEL, TRAIT_NAMES, type Accessory, type Personality, type Profile, type Trait } from "@/lib/profile";
-import { CHOICE_LABEL, CHOICES, configure, isCreated, STYLES, type Choice, type Extra, type Look, type StyleId, type Woman, type WomanPrefs } from "@/lib/women";
+import { CHOICE_LABEL, CHOICES, configure, isCreated, replacedModel, STYLES, type Choice, type Extra, type Look, type StyleId, type Woman, type WomanPrefs } from "@/lib/women";
 import { FIELD } from "../../library/shared";
 import { Advanced } from "../Advanced";
 import { imageOf, Stage } from "../Stage";
@@ -255,6 +255,7 @@ export function Creator({ draft, saved, changed, names, models, extras, jobs, de
           </div>
           {saved && invented && job?.status === "completed" && <p className="text-xs text-soft">Saving also makes the picture above her photograph.</p>}
           {cannot && <p className="text-sm leading-relaxed text-clay">{cannot}</p>}
+          {!cannot && replacedModel(prefs, setup) && <p className="text-sm leading-relaxed text-clay">{replacedModel(prefs, setup)}</p>}
           {!cannot && !setup && <p className="text-sm leading-relaxed text-clay">There is no model on this computer that can photograph her.</p>}
           {setup && <p className="text-xs leading-relaxed text-soft">Made on this computer with {setup.model.name}, {setup.size.join(" × ")}. {saved ? <button type="button" className="font-medium text-cobalt underline underline-offset-2" onClick={() => onOpen(saved.id)}>Open her in My Women</button> : photographs.length > 0 ? "Her pictures stay with her when you save." : ""}</p>}
         </div>

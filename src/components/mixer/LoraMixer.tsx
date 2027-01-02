@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JobInput, JobView } from "@/lib/jobs";
 import {
-  ACCESSORIES, buildMix, EMPTY_MIX, EXAMPLES, expectedTime, EXPRESSIONS, followed, freeze, HAIRSTYLES, isPersonal, kindByName, lookOf, mixFrom, mixName, mixOf, movePerson, named, placeOf, POSES, QUICK, randomMix, readMix, recommend, review, KIND_OF, SCENE_CARDS,
+  ACCESSORIES, buildMix, EMPTY_MIX, EXAMPLES, expectedTime, EXPRESSIONS, followed, freeze, HAIRSTYLES, isPersonal, kindByName, lookOf, mixFrom, mixName, mixOf, movePerson, named, placeOf, POSES, QUICK, randomMix, readMix, recommend, review, KIND_OF, SCENE_CARDS, SCENE_TRIES,
   SLOTS, slotOf, surprise, thaw, withExtra, withLook, withoutPerson, withPerson, withSaved, type Built, type Combination, type Kind, type MixCharacter, type MixContext, type MixState, type Parts, type Slot,
 } from "@/lib/mixer";
 import { LORA_LIMITS, PRESETS, sizesFor, type CatalogView, type LocalState } from "@/lib/models";
@@ -41,6 +41,8 @@ interface Props {
   onGenerate: (input: JobInput) => void;
   onCancel: (job: JobView) => void;
   onEdit: (job: JobView) => void;
+  /** Keeps a picture that doesn't show everybody who was asked for. */
+  onAccept: (job: JobView) => void;
   onDelete: (job: JobView) => void;
   onConfirm: (request: Confirmation) => void;
   onLocal: (state: LocalState) => void;
@@ -48,7 +50,7 @@ interface Props {
 type Open = { what: "offers"; slot: Slot | null } | { what: "scene" } | { what: "gallery"; slot: Slot; at: number | null } | { what: "save"; job: JobView | null } | null;
 
 /** Two photographs, a scene, one button. Everything else is filled in, and can be changed. */
-export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGenerate, onCancel, onEdit, onDelete, onConfirm, onLocal }: Props) {
+export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGenerate, onCancel, onEdit, onAccept, onDelete, onConfirm, onLocal }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const { state } = useWomen(setNotice);
   const [mix, setMix] = useState<MixState>(() => {
@@ -157,8 +159,8 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
   };
 
   /** People who aren't in Women Studio yet can't take a place. The user adds them. */
-  const loadLoras = (loras: Parameters<typeof mixFrom>[0], say: string | null = null) => {
-    const next = mixFrom(loras, women, kind);
+  const loadLoras = (loras: Parameters<typeof mixFrom>[0], say: string | null = null, model: string | null = null) => {
+    const next = { ...mixFrom(loras, women, kind), model };
     const unknown = next.extras.filter(({ sha256 }) => kind(sha256) === "characters").map(({ sha256 }) => all.find((each) => each.sha256 === sha256)?.person ?? "Somebody");
     load({ ...next, extras: next.extras.filter(({ sha256 }) => kind(sha256) !== "characters") }, unknown.length > 0 ? `${unknown.join(" and ")}: not in Women Studio yet. Click the photograph in the library to add her.` : say);
     if (unknown.length > 0) setShelf("characters");
@@ -172,7 +174,11 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
     if (!want || !state) return;
     asked.current = null;
     if ("woman" in want) load(withPerson(EMPTY_MIX, want.woman), "Now click the second woman’s photograph, or generate her alone.", 2);
-    else if ("loras" in want) loadLoras(want.loras);
+    else if ("loras" in want) {
+      // The model chosen there comes along. Where it can't work with these LoRAs, the mixer says so instead of taking another.
+      const from = want.model ? local.models.find(({ id }) => id === want.model) : undefined;
+      loadLoras(want.loras, from ? `The model is ${from.name}, as in Image Generation.` : null, from?.id ?? null);
+    }
     else void fetch(`/api/jobs/${want.job}`, { cache: "no-store" }).then((response) => (response.ok ? (response.json() as Promise<JobView>) : null), () => null).then((found) => {
       const next = found && mixOf(found, women, kind);
       if (next) load(thaw(next, { prompt: found.prompt, negative: found.settings!.negativePrompt }, context), "This is the mix of that picture, with its LoRAs, settings and seed.");
@@ -454,7 +460,7 @@ export function LoraMixer({ local, catalog, pictures, jobs, busy, recent, onGene
             <label className="col-span-2 flex min-h-9 cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="size-5 accent-cobalt" checked={technical} onChange={({ target }) => { setTechnical(target.checked); try { localStorage.setItem(TECHNICAL, target.checked ? "on" : "off"); } catch {} }} />Show technical details</label>
           </div>
           <Output
-            job={job} jobs={mine} busy={busy} model={built?.model.name ?? null} names={names} technical={technical} onShow={setShown} onCancel={onCancel} onAgain={again} onEdit={onEdit} onDelete={onDelete}
+            job={job} jobs={mine} busy={busy} model={built?.model.name ?? null} names={names} technical={technical} onShow={setShown} onCancel={onCancel} onAgain={again} onEdit={onEdit} onAccept={onAccept} onDelete={onDelete}
             onSave={(each) => setOpen({ what: "save", job: each })}
             onReuse={(each) => reuse(each, true)}
           />
@@ -528,6 +534,13 @@ function Advanced({ mix, built, onChange }: { mix: MixState; built: Built; onCha
         <label>Sampler
           <select className={field} value={settings.sampler} onChange={({ target }) => onChange({ sampler: target.value })}>{PRESETS[model.variant].samplers.map((each) => <option key={each}>{each}</option>)}</select>
         </label>
+        {settings.people && settings.people.length > 1 && <label className="col-span-2 md:col-span-3">Number of people
+          <select className={field} value={mix.tries ?? ""} onChange={({ target }) => onChange({ tries: number(target.value) })}>
+            <option value="">Strict — up to {SCENE_TRIES.usual} scenes until everybody is in it</option>
+            <option value={SCENE_TRIES.most}>Very strict — up to {SCENE_TRIES.most} scenes</option>
+            <option value={1}>Quick — one scene, whatever it shows</option>
+          </select>
+        </label>}
         <label>Seed<input type="number" min={0} max={4294967295} className={field} placeholder="Random" value={mix.seed ?? ""} onChange={({ target }) => { const seed = number(target.value); if (seed === null || (Number.isInteger(seed) && seed >= 0 && seed <= 4294967295)) onChange({ seed }); }} /></label>
         <label className="col-span-2 md:col-span-3">Avoid<textarea rows={3} maxLength={2000} className={`${field} py-2`} value={settings.negativePrompt} onChange={({ target }) => onChange({ negative: target.value })} /></label>
         <p className="col-span-2 leading-relaxed text-soft md:col-span-3">Needs about {gb(built.memory)} of graphics memory. If another program uses it, or the card is busy, the picture waits for its turn. Nothing is ever sent to a cloud service from here.</p>

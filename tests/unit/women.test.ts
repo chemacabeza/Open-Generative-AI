@@ -14,7 +14,7 @@ import { ImageStorage } from "@/lib/server/storage";
 import type { Trained } from "@/lib/server/training/training";
 import { parseCreateRequest, WOMAN } from "@/lib/server/validation";
 import { testedStrength, Women } from "@/lib/server/women/women";
-import { AUTO_LOOK, change, CHOICES, configure, DEFAULT_NEGATIVE, hairOf, joinParts, NEW_PREFS, promptParts, randomLocation, randomOutfit, randomStyle, readPrefs, requestFor, STYLES, surprise, triggersOf, type Choice, type Look, type StyleId, type WomanLora } from "@/lib/women";
+import { AUTO_LOOK, change, CHOICES, configure, DEFAULT_NEGATIVE, hairOf, joinParts, NEW_PREFS, promptParts, randomLocation, randomOutfit, randomStyle, readPrefs, replacedModel, requestFor, STYLES, surprise, triggersOf, type Choice, type Look, type StyleId, type WomanLora } from "@/lib/women";
 import { fakeCheckpoint, TENSORS } from "../support/fakeCheckpoint";
 import { fakeLora, LORA } from "../support/fakeLora";
 import { FakeCivitai } from "../support/fakeRemote";
@@ -91,6 +91,10 @@ describe("the settings", () => {
     const old = { ...lora, family: "sd1" as const };
     expect(configure({ loras: [old] }, NEW_PREFS, models)).toMatchObject({ model: { name: "v1-5" }, size: [512, 768] });
     expect(configure({ loras: [old] }, { ...NEW_PREFS, model: "id-juggernautXL" }, models)!.model.name).toBe("v1-5");
+    const gone = { ...NEW_PREFS, model: "id-juggernautXL" };
+    expect(replacedModel(gone, configure({ loras: [old] }, gone, models))).toMatch(/isn’t available.*v1-5 is used instead/);
+    expect(replacedModel(NEW_PREFS, configure({ loras: [old] }, NEW_PREFS, models))).toBeNull();
+    expect(replacedModel(gone, configure({ loras: [lora] }, gone, models))).toBeNull(); // it is there, and goes with this LoRA
     expect(configure({ loras: [{ ...lora, family: "flux" }] }, NEW_PREFS, models)).toBeNull();
     const turbo = configure({ loras: [lora] }, { ...NEW_PREFS, model: "id-sdxl-turbo" }, models)!;
     expect(turbo).toMatchObject({ settings: { steps: 4, guidance: 1 }, negative: false, size: [512, 768] });
@@ -135,7 +139,7 @@ describe("the database", () => {
 
       // As version 5 left it, with an entry, a preset and an album.
       const old = openDb(path.join(root, "old"));
-      old.exec("DROP TABLE women_covers; ALTER TABLE jobs DROP COLUMN regenerated; ALTER TABLE jobs DROP COLUMN saved_at; DROP TABLE women_photos; DROP TABLE combinations; DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; PRAGMA user_version = 5;");
+      old.exec("ALTER TABLE jobs DROP COLUMN outcome; DROP TABLE women_covers; ALTER TABLE jobs DROP COLUMN regenerated; ALTER TABLE jobs DROP COLUMN saved_at; DROP TABLE women_photos; DROP TABLE combinations; DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; PRAGMA user_version = 5;");
       old.prepare("INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, created_at, image_file, settings) VALUES ('a', 'h', 'local', 'm', 'old one', '2:3', 'completed', 1, 1, 'a.png', '{\"steps\":20}')").run();
       old.prepare("INSERT INTO presets (id, kind, name, value, created_at) VALUES ('p', 'image', 'mine', '{}', 1)").run();
       old.prepare("INSERT INTO photo_albums (id, url, added_at) VALUES ('x', 'https://photos.example/x', 1)").run();
@@ -145,7 +149,7 @@ describe("the database", () => {
         const db = openDb(path.join(root, "old"));
         expect(db.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
         expect(columns(db)).toEqual(wanted);
-        expect(db.prepare("SELECT * FROM jobs").all()).toEqual([{ ...before, woman: null, look: null, reference: null, regenerated: null, saved_at: null }]);
+        expect(db.prepare("SELECT * FROM jobs").all()).toEqual([{ ...before, woman: null, look: null, reference: null, regenerated: null, saved_at: null, outcome: null }]);
         expect(db.prepare("SELECT (SELECT count(*) FROM presets) + (SELECT count(*) FROM photo_albums) AS n").get()).toEqual({ n: 2 });
         expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
         if (time === 0) db.prepare("INSERT INTO women (id, favorite, added_at) VALUES ('civitai-1', 1, 1)").run();

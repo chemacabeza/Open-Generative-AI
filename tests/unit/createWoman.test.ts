@@ -415,7 +415,7 @@ describe("created characters on the server", () => {
 
   it("come into a library of version 11 without changing anything in it", () => {
     db.prepare("INSERT INTO women (id, name, favorite, prefs, added_at) VALUES ('civitai-1', 'Sofia', 1, '{}', 5)").run();
-    db.exec("DROP TABLE women_covers; ALTER TABLE jobs DROP COLUMN regenerated; ALTER TABLE jobs DROP COLUMN saved_at; DROP TABLE women_photos; ALTER TABLE women DROP COLUMN profile; PRAGMA user_version = 11;");
+    db.exec("ALTER TABLE jobs DROP COLUMN outcome; DROP TABLE women_covers; ALTER TABLE jobs DROP COLUMN regenerated; ALTER TABLE jobs DROP COLUMN saved_at; DROP TABLE women_photos; ALTER TABLE women DROP COLUMN profile; PRAGMA user_version = 11;");
     const before = db.prepare("SELECT * FROM women").all() as object[];
     db.close();
     db = openDb(root);

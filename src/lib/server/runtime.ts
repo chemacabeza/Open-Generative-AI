@@ -151,13 +151,13 @@ function start(): Runtime {
     quality: qualities,
   });
   // A picture of several people is painted person by person, so their faces have to be found first.
-  if (local) local.engine.faces = async (file) => {
+  if (local) local.engine.faces = async (file, wanted) => {
     if (!training.engine.ready || training.engine.off) return null;
     const folder = path.join(folders.training, ".engine", `.faces-${randomUUID()}`); // its service can read there
     mkdirSync(folder, { mode: 0o700 });
     try {
       copyFileSync(file, path.join(folder, "scene.png"));
-      const { pictures, marks } = await training.engine.run<{ pictures: [number, number, number, number][][]; marks?: [number, number][][][] }>("faces", { files: [path.join(folder, "scene.png")] });
+      const { pictures, marks } = await training.engine.run<{ pictures: [number, number, number, number][][]; marks?: [number, number][][][] }>("faces", { files: [path.join(folder, "scene.png")], ...(wanted && { wanted }) });
       return pictures[0].map(([left, top, width, height], at) => ({ left, top, width, height, ...(marks?.[0]?.[at] && { marks: marks[0][at] }) }));
     } finally {
       rmSync(folder, { recursive: true, force: true });

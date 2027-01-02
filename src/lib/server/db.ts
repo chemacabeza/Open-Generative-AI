@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type Db = Database.Database;
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 export function openDb(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true });
@@ -208,6 +208,8 @@ export function openDb(dataDir: string): Db {
       );
       CREATE INDEX women_covers_woman ON women_covers (woman, id DESC);
     `);
+    // Version 14 added what was noticed about a job besides its status. Only a new column.
+    if (version < 14) db.exec("ALTER TABLE jobs ADD COLUMN outcome TEXT;");
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }).immediate();
   return db;

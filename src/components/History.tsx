@@ -1,4 +1,4 @@
-import { inMixer, isPending, type JobView } from "@/lib/jobs";
+import { inMixer, isPending, needsReview, type JobView } from "@/lib/jobs";
 import { Thumbnail } from "./Result";
 import { CreatedAt, ModeBadge, modelLabel, STATUS_LABEL } from "./JobDetails";
 
@@ -49,8 +49,8 @@ export function History({ jobs, total, selectedId, onOpen, onShowMore, onMixer, 
                 </span>
                 <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                   <ModeBadge mode={job.mode} />
-                  <span className={job.status === "failed" || job.status === "unconfirmed" ? "font-semibold text-clay" : "text-soft"}>
-                    {STATUS_LABEL[job.status]}
+                  <span className={job.status === "failed" || job.status === "unconfirmed" || needsReview(job) ? "font-semibold text-clay" : "text-soft"}>
+                    {needsReview(job) ? "Needs a look" : STATUS_LABEL[job.status]}
                   </span>
                 </span>
               </button>

@@ -4,8 +4,8 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "nod
 import path from "node:path";
 import { promisify } from "node:util";
 import engineInfo from "../../../../desktop/engine.json";
-import type { Provenance } from "../../jobs";
-import { PRESETS, sizesFor } from "../../models";
+import type { FaceCheck, Problem, Provenance } from "../../jobs";
+import { PRESETS, SCENE_TRIES, sizesFor } from "../../models";
 import { inspectImage } from "../image";
 import { spawnBound } from "../platform";
 import { SubmitRejected, type CheckResult, type ImageProvider } from "../providers/types";
@@ -15,7 +15,7 @@ import type { Uploads } from "../uploads";
 import type { Card } from "../card";
 import type { LoraLibrary } from "./loras";
 import { macOptions, macProfile, macSize, type MacProfile } from "./mac";
-import { BODY_CHANGE, bodyChange, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, isClose, JOIN_CHANGE, maskFile, maskOf, putBack, SCENES, type Box } from "./people";
+import { BODY_CHANGE, bodyChange, bodyOf, cut, expected, FACE_CHANGE, headOf, inOrder, isClose, JOIN_CHANGE, layout, LAYOUT_CHANGE, maskFile, maskOf, putBack, shown, type Box } from "./people";
 import type { Entry, ModelRegistry } from "./registry";
 import { type Ram, readRam, sizeOf, toStart, watchRam } from "./ram";
 import { Resident } from "./resident";
@@ -38,6 +38,10 @@ interface Run {
   /** How often it had to wait for memory. */
   waited: number;
   passes: Pass[];
+  /** How many scenes may be made until one shows everybody. */
+  tries: number;
+  /** What is avoided where a pass says nothing else. */
+  negative: string;
   /** Black and white, without a trace of color. */
   mono: boolean;
   size: readonly [number, number];
@@ -173,23 +177,24 @@ export class LocalEngine implements ImageProvider {
     if (this.off) throw new SubmitRejected(this.off);
     if (!settings) throw new SubmitRejected("The settings for this image are missing.");
     if (LORA_TAG.test(input.prompt) || LORA_TAG.test(settings.face?.prompt ?? "")) throw new SubmitRejected(LORA_TAG_PROBLEM);
-    let model;
-    let loras;
-    try {
-      model = this.registry.resolve(input.model);
-      loras = this.loras.resolve(settings.loras ?? [], model.family);
-    } catch (error) {
-      throw new SubmitRejected(error instanceof ModelError ? error.message : "The model can't be read.");
-    }
+    const find = <T>(problem: Problem, look: () => T): T => {
+      try {
+        return look();
+      } catch (error) {
+        throw new SubmitRejected(error instanceof ModelError ? error.message : problem === "lora" ? "A LoRA can't be read." : "The model can't be read.", problem);
+      }
+    };
+    const model = find("model", () => this.registry.resolve(input.model));
+    const loras = find("lora", () => this.loras.resolve(settings.loras ?? [], model.family));
     const variant = model.variant ?? "standard";
     const { edit } = settings;
     // A picture that is changed arrives in the full size already.
     const mac = this.mac;
     const fit = (size: readonly [number, number]) => (mac && !edit ? macSize(mac, model.family, size) : size);
     const chosen = sizesFor(model.family, variant)[input.aspectRatio];
-    if (!chosen) throw new SubmitRejected("That model doesn't support this aspect ratio.");
+    if (!chosen) throw new SubmitRejected("That model doesn't support this aspect ratio.", "model");
     const size = fit(chosen);
-    if (mac && model.size > mac.largest) throw new SubmitRejected(`This model has ${gigabytes(model.size)} GB, which is too much for this Mac's memory. Choose a smaller one, such as an SDXL or Stable Diffusion 1.5 model, or make the picture on your remote computer.`);
+    if (mac && model.size > mac.largest) throw new SubmitRejected(`This model has ${gigabytes(model.size)} GB, which is too much for this Mac's memory. Choose a smaller one, such as an SDXL or Stable Diffusion 1.5 model, or make the picture on your remote computer.`, "memory");
     const picture = edit && this.uploads?.find(edit.image);
     const mask = edit?.mask ? this.uploads?.find(edit.mask) : null;
     if (edit && (!picture || (edit.mask && !mask))) throw new SubmitRejected("The picture to change isn't here anymore. Choose it again.");
@@ -226,9 +231,9 @@ export class LocalEngine implements ImageProvider {
     const server: Run["server"] = keeps ? {
       key: `${device.id} ${model.path}`,
       args: ["--backend", device.id, ...budget(model.size), ...weights(model)],
-      body: async ({ prompt, loras, size, steps, seed, from }) => ({
+      body: async ({ prompt, loras, size, steps, seed, from, negative = settings.negativePrompt }) => ({
         prompt,
-        negative_prompt: settings.negativePrompt && PRESETS[variant].negative ? settings.negativePrompt : "",
+        negative_prompt: negative && PRESETS[variant].negative ? negative : "",
         width: size[0], height: size[1], seed,
         ...(from && { init_image: readFileSync(from.file).toString("base64"), strength: from.change }),
         ...(from?.mask && { mask_image: readFileSync(from.mask).toString("base64") }),
@@ -267,7 +272,7 @@ export class LocalEngine implements ImageProvider {
     const face: Run["face"] = settings.face && !mask && people.length === 0
       ? { from: own?.path ?? null, keep: settings.face.keep && input.woman ? { woman: input.woman.id, who: settings.face.who } : null, pass: { prompt: settings.face.prompt, negative: settings.face.negative, loras: shared, size: sizes["1:1"], steps: settings.steps, seed: settings.face.seed ?? (seed + 1) % 4294967296, from: null, person: null } }
       : null;
-    this.runs.set(id, { face, needs, args, server: face ? null : server, room: "enough", waited: 0, mono: settings.mono === true, passes, size, model: model.path, provenance, loras: adapters, result: { state: "queued" } });
+    this.runs.set(id, { face, needs, args, server: face ? null : server, room: "enough", waited: 0, mono: settings.mono === true, tries: settings.tries ?? SCENE_TRIES.usual, negative: settings.negativePrompt, passes, size, model: model.path, provenance, loras: adapters, result: { state: "queued" } });
     this.queue.push(id);
     this.next();
     return { providerJobId: id, device: device.name, provenance };
@@ -344,8 +349,8 @@ export class LocalEngine implements ImageProvider {
   size: (pid: number) => number = sizeOf;
   private looking = false;
 
-  /** Finds the faces in a picture, or answers null when this computer can't. */
-  faces: (file: string) => Promise<Found[] | null> = async () => null;
+  /** Finds the faces in a picture, or answers null when this computer can't. With `wanted`, it looks closer when there are fewer. */
+  faces: (file: string, wanted?: number) => Promise<Found[] | null> = async () => null;
 
   /** The profile picture of an invented character, or null while there is none that shows her as `who` says. */
   portrait: (woman: string, who: string) => Promise<Buffer | null> = async () => null;
@@ -421,7 +426,7 @@ export class LocalEngine implements ImageProvider {
     if (run.passes.length > 1 || run.face) {
       void (run.face ? this.refined(run, run.face, active, work, used) : this.several(run, active, work, used)).then(done, (error: unknown) => {
         if (!active.stopped) console.error("[azulejo] a picture in several passes failed:", error instanceof Error ? error.message : "unknown error");
-        done(active.stopped ? null : { state: "failed", message: "This picture couldn't be put together. Details are in the log." });
+        done(active.stopped ? null : { state: "failed", message: "This picture couldn't be put together. Details are in the log.", problem: "engine" });
       });
       return;
     }
@@ -434,7 +439,7 @@ export class LocalEngine implements ImageProvider {
   private skipped(loras: Adapter[], code: number | null, used: LoraReport): CheckResult | null {
     const skipped = code === 0 ? used.problem(loras) : null;
     if (skipped) console.error("[azulejo] a LoRA wasn't fully applied, so the image was discarded:", used.details.slice(-4).join("\n") || "the engine never mentioned it");
-    return skipped ? { state: "failed", message: skipped } : null;
+    return skipped ? { state: "failed", message: skipped, problem: "lora" } : null;
   }
 
   /**
@@ -501,7 +506,7 @@ export class LocalEngine implements ImageProvider {
     const people = others.filter(({ person }) => person!.what === "face").length;
     // All steps of all passes as one count, so that the time that is left can be told.
     const length = (pass: Pass) => (pass.person ? Math.max(1, Math.floor(pass.steps * CHANGE[pass.person.what])) : pass.steps);
-    const total = run.passes.reduce((sum, pass) => sum + length(pass), 0);
+    let total = run.passes.reduce((sum, pass) => sum + length(pass), 0);
     let before = 0;
     let backend: string | null = null;
     const paint = async (pass: Pass, about: string): Promise<Buffer | CheckResult | null> => {
@@ -514,25 +519,49 @@ export class LocalEngine implements ImageProvider {
       return result.state === "completed" ? result.load() : result;
     };
 
-    let picture: Buffer | null = null;
-    let faces: Box[] | null = null;
-    for (let at = 0; at < SCENES && !faces; at++) {
-      const made = await paint({ ...scene, seed: (scene.seed + at * 1009) % 4294967296 }, at === 0 ? "the scene" : `the scene again, because it didn't show ${people} people`);
-      if (!Buffer.isBuffer(made)) return made;
-      picture = made;
+    const finished = (bytes: Buffer, faces?: FaceCheck): CheckResult => ({ state: "completed", load: async () => bytes, identify: () => this.identify(run, backend, used), ...(faces && { faces }) });
+
+    // Each try differs from the one before. The first is free, as the words say it. If it shows the wrong number of people, the next ones start from a drawn layout with the right one.
+    let best: { picture: Buffer; all: Box[]; spots: number[]; off: number } | null = null;
+    for (let at = 0; at < run.tries && best?.off !== 0; at++) {
+      const pass: Pass = { ...scene, seed: (scene.seed + at * 1009) % 4294967296 };
+      if (at > 0) {
+        const file = path.join(work, "layout.png");
+        writeFileSync(file, await layout(people, run.size, best?.all), { mode: 0o600 });
+        pass.from = { file, mask: null, change: LAYOUT_CHANGE[Math.min(at, LAYOUT_CHANGE.length) - 1] };
+        pass.negative = [scene.negative ?? run.negative, "extra people, crowd, people in the background, bystanders"].filter(Boolean).join(", ");
+        before += scene.steps;
+        total += scene.steps;
+      }
+      const made = await paint(pass, at === 0 ? "the scene" : `the scene again from a layout, because it showed ${best!.all.length} instead of ${people} people`);
+      if (!Buffer.isBuffer(made)) {
+        // What is there already is worth more than an error, unless the user stopped it.
+        if (made && best) break;
+        return made;
+      }
       const file = path.join(work, "scene.png");
       writeFileSync(file, made, { mode: 0o600 });
-      const found = await this.faces(file).catch(() => null);
+      const found = await this.faces(file, people).catch(() => null);
       if (active.stopped) return null;
-      faces = found ? inOrder(found, people) : expected(people, run.size);
       // One woman alone may look away. Then the picture is good as it is.
-      if (people === 1 && (!found || !faces)) return { state: "completed", load: async () => made, identify: () => this.identify(run, backend, used) };
+      if (people === 1 && (!found || !inOrder(found, 1))) return finished(made);
+      const { all, spots } = shown(found ?? expected(people, run.size), people);
+      const off = Math.abs(all.length - people);
+      if (!best || off < best.off) best = { picture: made, all, spots, off };
     }
-    if (!picture || !faces) return { state: "failed", message: `The scene never showed exactly ${people} faces, after ${SCENES} tries. Press Generate again, or choose another scene or Fast Mode.` };
-    before = scene.steps;
+    if (!best) return null;
+    before += scene.steps;
+    let { picture } = best;
+    // With too many people, who was asked for is painted over the largest ones. With too few, the last ones have no place.
+    const { all: faces, spots } = best;
+    const names = others.filter(({ person }) => person!.what === "face").map(({ person }) => person!.name);
+    const check: FaceCheck | undefined = best.off === 0 ? undefined : { wanted: people, found: faces.length, missing: names.slice(spots.length) };
+    if (spots.length === 0) return finished(picture, check);
 
     for (const planned of others) {
-      const { at, name, what } = planned.person!;
+      const { name, what } = planned.person!;
+      if (planned.person!.at >= spots.length) continue;
+      const at = spots[planned.person!.at];
       const pass = what === "body" && isClose(faces[at], run.size) ? { ...planned, size: planned.wide! } : planned;
       if (what === "join") {
         const file = path.join(work, "part.png");
@@ -555,8 +584,7 @@ export class LocalEngine implements ImageProvider {
       if (active.stopped) return null;
       before += length(pass);
     }
-    const bytes = picture;
-    return { state: "completed", load: async () => bytes, identify: () => this.identify(run, backend, used) };
+    return finished(picture, check);
   }
 
   /** Makes one pass in the way that suits the memory, and in a more careful way when that didn't work. */
@@ -704,21 +732,21 @@ function conclude(file: string, size: readonly [number, number], log: string, co
   }
   const errors = log.split(/[\r\n]+/).filter((line) => line.startsWith("[E]"));
   console.error("[azulejo] local engine failed:", signal ?? code, errors.slice(-4).join("\n") || "no details");
-  return { state: "failed", message: explain(log, signal) };
+  return { state: "failed", ...explain(log, signal) };
 }
 
-function explain(log: string, signal: NodeJS.Signals | null) {
+function explain(log: string, signal: NodeJS.Signals | null): { problem: Problem; message: string } {
   if (signal === "SIGKILL" || OUT_OF_MEMORY.test(log)) {
-    return "There wasn't enough memory for this image. Close other programs, choose a smaller model, or change the device in Settings.";
+    return { problem: "memory", message: signal === "SIGKILL" ? "There wasn't enough memory for this image: this computer's own memory (RAM) was almost full, so the engine was stopped. Close other programs, or choose a smaller model." : "There wasn't enough memory on the graphics card for this image, not even in the slower way that needs less. Close other programs that use the card, or choose a smaller model." };
   }
-  if (/LoRA '.*' has no matching model weights/.test(log)) return "A LoRA doesn't fit this model. Remove it, or choose another model.";
+  if (/LoRA '.*' has no matching model weights/.test(log)) return { problem: "lora", message: "A LoRA doesn't fit this model. Remove it, or choose another model." };
   if (/cannot read model family|unknown format|unsupported model/i.test(log)) {
-    return "The engine can't use this model file. Choose a complete Stable Diffusion 1.x or SDXL checkpoint.";
+    return { problem: "model", message: "The engine can't use this model file. Choose a complete Stable Diffusion 1.x or SDXL checkpoint." };
   }
   if (/vulkan|device lost|ggml_metal/i.test(log.split(/[\r\n]+/).filter((line) => line.startsWith("[E]")).join("\n"))) {
-    return "The graphics card stopped working on this image. Try again, or choose the processor in Settings.";
+    return { problem: "engine", message: "The graphics card stopped working on this image. Try again, or choose the processor in Settings." };
   }
-  return "The local engine stopped with an error. Details are in the log.";
+  return { problem: "engine", message: "The local engine stopped with an error. Details are in the log." };
 }
 
 const weights = ({ path: file, parts }: Entry) =>

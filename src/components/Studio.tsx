@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isPending, type JobInput, type JobList, type JobView } from "@/lib/jobs";
 import { findModel, isActive, localModelInfo, LORA_LIMITS, MODELS, modelsFor, settingsFor, type AppliedLora, type CatalogView, type LocalModel, type LocalState } from "@/lib/models";
+import { againWith, sameAgain } from "@/lib/again";
 import { studioPath } from "@/lib/studios";
 import { addToOutbox, readOutbox, removeFromOutbox, type Outgoing } from "@/lib/outbox";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
@@ -109,8 +110,11 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const sending = useRef(false); // blocks a second click before React re-renders
   const preview = useRef<HTMLDivElement>(null);
+  const form = useRef(input);
+  useEffect(() => void (form.current = input), [input]);
 
   const models = useMemo(() => [...MODELS, ...(local?.models ?? []).map(localModelInfo)], [local]);
+  const lost = useMemo(() => new Set((local?.models ?? []).filter(({ available }) => !available).map(({ id }) => id)), [local]);
   const device = local && (local.devices.find(({ id }) => id === local.device)?.name ?? local.automatic);
 
   const making = isMaking(section) ? section : null;
@@ -330,14 +334,28 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
   };
 
   /** Only for local images, which cost nothing. Starts a new job with the same settings. */
-  const retry = ({ mode, model, prompt, aspectRatio, settings, woman, cloud }: JobView) => {
-    if (cloud) void send({ mode, model, prompt, aspectRatio, cloud });
-    else if (findModel(model, models)) void send({ mode, model, prompt, aspectRatio, settings, woman });
+  const retry = (job: JobView) => {
+    if (job.cloud || findModel(job.model, models)) void send(sameAgain(job));
     else setNotice("That local model isn’t in your list anymore. Choose another one, then generate again.");
+  };
+
+  const keep = async (job: JobView) => {
+    const response = await fetch(`/api/jobs/${job.id}/accept`, { method: "POST" }).catch(() => null);
+    if (response?.ok) put((await response.json()) as JobView);
+    else setNotice("The image couldn’t be marked as kept. It is still in your history. Try again.");
+  };
+
+  /** The form is for the next picture. What was made before, perhaps in the LoRA Mixer, has a model of its own. */
+  const otherModel = (job: JobView | null) => {
+    const to = input.mode === "local" ? findModel(input.model, models) : undefined, file = local?.models.find(({ id }) => id === input.model);
+    if (!job || job.mode !== "local" || job.cloud || !to || !file || to.id === job.model) return null;
+    return { label: to.label, input: againWith(job, findModel(job.model, models), to, file) };
   };
 
   const changeLocal = useCallback((next: LocalState) => {
     setLocal(next);
+    const now = form.current, first = firstChoice(next);
+    if (now.mode === "local" && now.model && !next.models.some(({ id }) => id === now.model)) setNotice(`The chosen model isn’t in your list anymore.${first ? ` ${first.name} is chosen now.` : ""}`);
     setInput((now) => {
       const first = firstChoice(next);
       if (now.mode !== "local" || next.models.some(({ id }) => id === now.model)) return now;
@@ -346,8 +364,10 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
   }, []);
 
   /** Starts with this model next time too. If saving fails, only that is lost. */
-  const remember = (model: string) =>
+  const remember = (model: string) => {
+    setLocal((now) => now && { ...now, selected: model });
     void fetch("/api/local/selected", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) }).catch(() => undefined);
+  };
 
   const use = (model: LocalModel) => {
     setInput((now) => ({ ...localInput(model), prompt: now.prompt, settings: adjust(now.settings, findModel(now.model, models)?.variant, model.variant) }));
@@ -509,7 +529,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
         {section === "mixer" && (local ? (
           <LoraMixer
             local={local} catalog={catalog} pictures={pictures} jobs={jobs} busy={busy !== null} recent={recent}
-            onGenerate={(next) => make(next, 1)} onCancel={cancel} onEdit={(job) => editPicture(job, 0)} onDelete={askToDelete} onConfirm={setConfirmation} onLocal={changeLocal}
+            onGenerate={(next) => make(next, 1)} onCancel={cancel} onEdit={(job) => editPicture(job, 0)} onAccept={keep} onDelete={askToDelete} onConfirm={setConfirmation} onLocal={changeLocal}
           />
         ) : <p className="rounded-2xl bg-wash p-6 leading-relaxed">The LoRA Mixer makes its pictures with Local AI, which is part of the desktop app and of the Docker version.</p>)}
         {section === "fooocus" && <FooocusStudio onConfirm={setConfirmation} />}
@@ -519,7 +539,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
           <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-2xl font-semibold">{SECTION_LABEL[making]}</h2>
-              {making === "image" && local && place === "studio" && <button type="button" className="btn ml-auto" onClick={() => openInMixer({ loras: (input.settings?.loras ?? []).map(({ sha256, strength }) => ({ sha256, strength })) })}>Open in LoRA Mixer</button>}
+              {making === "image" && local && place === "studio" && <button type="button" className="btn ml-auto" onClick={() => openInMixer({ loras: (input.settings?.loras ?? []).map(({ sha256, strength }) => ({ sha256, strength })), model: input.mode === "local" ? input.model : null })}>Open in LoRA Mixer</button>}
               {choices.length > 1 && (
                 <div role="group" aria-label="Where to make it" className="flex">
                   {choices.map((each) => (
@@ -561,6 +581,8 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
                   models={models}
                   device={device}
                   local={local?.models.find(({ id }) => id === input.model)}
+                  usual={local ? firstChoice(local)?.id : undefined}
+                  lost={lost}
                   working={jobs.some((job) => job.mode === "local" && isPending(job.status))}
                   known={local?.loras ?? []}
                   catalog={catalog}
@@ -589,6 +611,9 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
                   onRecheck={recheck}
                   onCancel={cancel}
                   onRetry={retry}
+                  onAccept={keep}
+                  chosen={otherModel(selected)}
+                  onMake={(next) => make(next, 1)}
                   onOpenFolder={local && !inBrowser ? openImages : null}
                   onEdit={local ? editPicture : null}
                   onMixer={local ? (job) => openInMixer({ job: job.id }) : null}

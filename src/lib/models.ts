@@ -91,6 +91,8 @@ export interface LocalSettings {
   edit?: LocalEdit;
   /** Each of them is painted in a pass of her own, from left to right, after the scene. One alone only gets a pass for her face. */
   people?: MixPerson[];
+  /** How many scenes may be made until one shows everybody. SCENE_TRIES.usual without it. */
+  tries?: number;
   /** Takes the last traces of color out of the finished picture. */
   mono?: true;
   /** The choices in the LoRA Mixer that led to this, so that it can be opened there again. */
@@ -148,6 +150,9 @@ export interface AppliedLora {
 
 /** The app's own limits. The engine has none, but more or stronger adapters mostly spoil the image. */
 export const LORA_LIMITS = { strength: [0.05, 2], step: 0.05, count: 8 } as const;
+
+/** A scene that shows too many or too few people is made again, but not forever. */
+export const SCENE_TRIES = { usual: 3, most: 5 } as const;
 
 export const LOCAL_LIMITS = { steps: [1, 60], guidance: [1, 20], seed: [0, 4294967295], strength: [0.05, 1] } as const;
 export const settingsFor = (variant: Variant): LocalSettings => {

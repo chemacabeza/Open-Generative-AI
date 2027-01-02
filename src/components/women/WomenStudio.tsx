@@ -5,7 +5,7 @@ import { MODES } from "@/lib/regenerate";
 import type { LocalModel, LocalState } from "@/lib/models";
 import { applyLook, type PromptCard } from "@/lib/prompts";
 import { draftOf, example, newDraft, readDraft, ready, written, type Draft } from "@/lib/draft";
-import { AUTO_LOOK, change, CHOICE_LABEL, CHOICES, configure, describeLook, forWoman, introduce, isCreated, NEW_PREFS, ownOf, randomLocation, randomOutfit, randomStyle, requestFor, surprise, type Candidate, type Choice, type Extra, type Look, type Reference, type Scene, type StyleId, type Woman, type WomanPrefs } from "@/lib/women";
+import { AUTO_LOOK, change, CHOICE_LABEL, CHOICES, configure, describeLook, forWoman, introduce, isCreated, NEW_PREFS, ownOf, randomLocation, randomOutfit, randomStyle, replacedModel, requestFor, surprise, type Candidate, type Choice, type Extra, type Look, type Reference, type Scene, type StyleId, type Woman, type WomanPrefs } from "@/lib/women";
 import type { Confirmation } from "../ConfirmDialog";
 import { Gallery } from "../library/Gallery";
 import { FIELD } from "../library/shared";
@@ -452,6 +452,7 @@ export function WomenStudio(props: Props) {
                 )}
                 <button type="button" className="btn btn-main min-h-14 rounded-xl text-lg" disabled={blocked || cannot !== null} onClick={() => generate(woman, prefs)}>{busy ? "Sending…" : "Generate Image"}</button>
                 {cannot && <p className="-mt-1 text-sm leading-relaxed text-clay">{cannot}</p>}
+                {!cannot && replacedModel(prefs, setup) && <p className="-mt-1 text-sm leading-relaxed text-clay">{replacedModel(prefs, setup)}</p>}
                 <div className="grid grid-cols-2 gap-2">
                   {!invented && <button type="button" className={`${button} col-span-2`} disabled={blocked || cannot !== null} onClick={() => generate(woman, { ...prefs, seed: null })}>Generate Another</button>}
                   {!invented && regenerateButton}
