@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { inMixer, isPending, type JobView } from "@/lib/jobs";
+import { faceWarning, inMixer, isPending, needsReview, problemTitle, type JobInput, type JobView } from "@/lib/jobs";
 import { Result } from "./Result";
 import { CreatedAt, ModeBadge, modelLabel, STATUS_LABEL } from "./JobDetails";
 
@@ -13,6 +13,11 @@ interface Props {
   onRecheck: (job: JobView) => void;
   onCancel: (job: JobView) => void;
   onRetry: (job: JobView) => void;
+  /** Keeps a picture that doesn't show everybody who was asked for. */
+  onAccept: (job: JobView) => void;
+  /** The model that is chosen in the form, when this picture was made with another one. */
+  chosen: { label: string; /** Makes this picture with it. Null when its LoRAs don't go with that model. */ input: JobInput | null } | null;
+  onMake: (input: JobInput) => void;
   /** Null in the web version. */
   onOpenFolder: (() => void) | null;
   /** Takes a finished picture to the editor. Null when nothing here can edit. */
@@ -28,15 +33,16 @@ const PENDING_TEXT = {
   processing: "Your image is being made.",
 };
 
-export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRecheck, onCancel, onRetry, onOpenFolder, onEdit, onMixer, empty }: Props) {
+export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRecheck, onCancel, onRetry, onAccept, onMake, chosen: other, onOpenFolder, onEdit, onMixer, empty }: Props) {
   const [chosen, setChosen] = useState<{ id: string; part: number } | null>(null);
   const part = job && chosen?.id === job.id && chosen.part < job.files ? chosen.part : 0;
   const imageUrl = job && `/api/jobs/${job.id}/image`;
   return (
     <section aria-label="Preview" className="min-w-0">
       <div className="relative flex h-[min(68vh,44rem)] min-h-80 items-center justify-center overflow-hidden rounded-tile border border-line bg-mat max-lg:h-[min(62vh,calc(100vw-2rem))]">
-        <Stage job={job} part={part} empty={empty} busy={busy} onRecheck={onRecheck} onCancel={onCancel} onRetry={onRetry} />
+        <Stage job={job} part={part} empty={empty} busy={busy} onRecheck={onRecheck} onCancel={onCancel} onRetry={onRetry} onMake={onMake} other={other} />
       </div>
+      {job && !busy && <Review job={job} onAccept={onAccept} onRetry={onRetry} onDelete={onDelete} />}
       {job && job.files > 1 && !busy && (
         <div role="group" aria-label="Results" className="mt-2 flex flex-wrap gap-2">
           {Array.from({ length: job.files }, (_, at) => (
@@ -66,7 +72,7 @@ export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRechec
             </p>
             <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-soft">
               <ModeBadge mode={job.mode} />
-              <span>{modelLabel(job)}</span>
+              <span>Model: {modelLabel(job)}</span>
               {job.aspectRatio && <span>{job.aspectRatio}</span>}
               {job.width && (
                 <span>
@@ -80,6 +86,7 @@ export function Preview({ job, busy, copied, onCopy, onReuse, onDelete, onRechec
               )}
               <CreatedAt job={job} />
             </p>
+            {other && !isPending(job.status) && <p className="mt-1 text-sm text-soft">This is the model of this image. The form is set to {other.label}, which the next one will use.</p>}
             {job.settings && (
               <p className="mt-1 text-sm break-words text-soft">
                 {job.settings.steps} steps, guidance {job.settings.guidance}, seed {job.settings.seed}
@@ -164,7 +171,7 @@ function Exactly({ job: { provenance, settings } }: { job: JobView }) {
   );
 }
 
-function Stage({ job, part, empty, busy, onRecheck, onCancel, onRetry }: Pick<Props, "job" | "empty" | "busy" | "onRecheck" | "onCancel" | "onRetry"> & { part: number }) {
+function Stage({ job, part, empty, busy, other, onRecheck, onCancel, onRetry, onMake }: Pick<Props, "job" | "empty" | "busy" | "onRecheck" | "onCancel" | "onRetry" | "onMake"> & { part: number; other: Props["chosen"] }) {
   if (busy) {
     return (
       <Working title={busy === "sending" ? "Sending" : "Reconnecting"}>
@@ -189,7 +196,7 @@ function Stage({ job, part, empty, busy, onRecheck, onCancel, onRetry }: Pick<Pr
     case "failed":
     case "unconfirmed":
       return (
-        <Note title={job.status === "failed" ? job.media === "image" ? "This image wasn’t made" : `This ${job.media === "video" ? "video" : "sound"} wasn’t made` : STATUS_LABEL[job.status]} tone={job.status === "cancelled" ? undefined : "problem"}>
+        <Note title={problemTitle(job) ?? (job.status === "failed" ? job.media === "image" ? "This image wasn’t made" : `This ${job.media === "video" ? "video" : "sound"} wasn’t made` : STATUS_LABEL[job.status])} tone={job.status === "cancelled" ? undefined : "problem"}>
           {job.message}
           {job.status === "unconfirmed" && !job.canRecheck && (
             <>
@@ -205,7 +212,12 @@ function Stage({ job, part, empty, busy, onRecheck, onCancel, onRetry }: Pick<Pr
           )}
           {job.mode === "local" && (
             <button type="button" className="btn mx-auto mt-4 flex" onClick={() => onRetry(job)}>
-              Generate again
+              {other ? `Generate again with ${modelLabel(job)}` : "Generate again"}
+            </button>
+          )}
+          {job.mode === "local" && other?.input && (
+            <button type="button" className="btn mx-auto mt-2 flex" onClick={() => onMake(other.input!)}>
+              Generate with {other.label}
             </button>
           )}
         </Note>
@@ -224,6 +236,23 @@ function Stage({ job, part, empty, busy, onRecheck, onCancel, onRetry }: Pick<Pr
         </Working>
       );
   }
+}
+
+/** A finished picture that doesn't show everybody who was asked for. It is shown, and the user decides. */
+function Review({ job, onAccept, onRetry, onDelete }: Pick<Props, "onAccept" | "onRetry" | "onDelete"> & { job: JobView }) {
+  const warning = faceWarning(job);
+  if (!warning) return null;
+  if (!needsReview(job)) return <p className="mt-2 text-sm text-soft">{warning}</p>;
+  return (
+    <div role="group" aria-label="Check this image" className="mt-3 rounded-tile border border-clay bg-clay-wash px-4 py-3">
+      <p className="leading-relaxed">{warning} Keep it, or make another one.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" className="btn" onClick={() => onAccept(job)}>Keep this image</button>
+        <button type="button" className="btn" onClick={() => onRetry(job)}>Generate again</button>
+        <button type="button" className="btn btn-risk" onClick={() => onDelete(job)}>Discard</button>
+      </div>
+    </div>
+  );
 }
 
 /** The engine's own step count. Nothing is shown while there is none, such as when the model loads. */

@@ -1,4 +1,4 @@
-import { isPending, type JobInput, type JobList, type JobStatus, type JobView } from "../jobs";
+import { isPending, needsReview, type JobInput, type JobList, type JobStatus, type JobView, type Outcome, type Problem } from "../jobs";
 import { LOCAL_LIMITS, type Mode } from "../models";
 import type { Regenerated } from "../regenerate";
 import { readLook, type Reference } from "../women";
@@ -60,6 +60,7 @@ interface JobRow {
   look: string | null;
   regenerated: string | null;
   saved_at: number | null;
+  outcome: string | null;
 }
 
 const LEASE_MS = 120_000;
@@ -235,12 +236,24 @@ export class JobService {
     return this.get(id);
   }
 
+  /** The user keeps a picture that doesn't show everybody who was asked for. What was noticed stays written down. */
+  accept(id: string): JobView | null {
+    const job = this.get(id);
+    if (!job) return null;
+    if (!needsReview(job)) {
+      if (job.outcome?.faces?.accepted) return job; // a second click, or another tab
+      throw new JobConflict("There is nothing to decide about this image.");
+    }
+    this.db.prepare("UPDATE jobs SET outcome = json_set(outcome, '$.faces.accepted', json('true')) WHERE id = ? AND status = 'completed' AND deleted_at IS NULL").run(id);
+    return this.get(id);
+  }
+
   delete(id: string): boolean {
     const row = this.row(id);
     if (!row || row.deleted_at) return false;
     if (isPending(row.status)) throw new JobConflict("This image is still being made. Delete it once it finishes.");
     this.db
-      .prepare("UPDATE jobs SET deleted_at = ?, prompt = '', settings = NULL, cloud = NULL, look = NULL, regenerated = NULL, provenance = NULL, message = NULL, next_check_at = NULL WHERE id = ?")
+      .prepare("UPDATE jobs SET deleted_at = ?, prompt = '', settings = NULL, cloud = NULL, look = NULL, regenerated = NULL, provenance = NULL, outcome = NULL, message = NULL, next_check_at = NULL WHERE id = ?")
       .run(this.now(), id);
     this.db.prepare("DELETE FROM demo_jobs WHERE request_id = ?").run(id);
     if (row.image_file) this.storage.remove(row.image_file);
@@ -302,7 +315,7 @@ export class JobService {
         )
         .run(accepted.providerJobId, accepted.costCredits ?? null, accepted.device ?? null, accepted.provenance ? JSON.stringify(accepted.provenance) : null, this.now() + 500, row.id);
     } catch (error) {
-      if (error instanceof SubmitRejected) this.fail(row.id, error.message, false);
+      if (error instanceof SubmitRejected) this.fail(row.id, error.message, false, error.problem);
       else this.markUnconfirmed(row);
     }
   }
@@ -357,7 +370,7 @@ export class JobService {
 
   private async checkProviderJob(row: JobRow, providerJobId: string) {
     const result = await this.provider(row.mode).check(providerJobId);
-    if (result.state === "failed") return this.fail(row.id, result.message, false);
+    if (result.state === "failed") return this.fail(row.id, result.message, false, result.problem);
     if (result.state !== "completed") {
       const age = this.now() - row.tracking_since;
       if (age > TRACK_LIMIT_MS) {
@@ -385,10 +398,10 @@ export class JobService {
     const kept = this.db
       .prepare(
         `UPDATE jobs SET status = 'completed', message = NULL, can_recheck = 0, owner_pid = NULL, next_check_at = NULL,
-           image_file = ?, image_mime = ?, media = ?, extra_files = ?, width = ?, height = ?, cost_credits = coalesce(?, cost_credits), provenance = coalesce(?, provenance), completed_at = ?
+           image_file = ?, image_mime = ?, media = ?, extra_files = ?, width = ?, height = ?, cost_credits = coalesce(?, cost_credits), provenance = coalesce(?, provenance), completed_at = ?, outcome = ?
          WHERE id = ? AND deleted_at IS NULL AND status <> 'cancelled'`,
       )
-      .run(file, info.mime, "type" in info ? info.type : "image", more.length > 0 ? JSON.stringify(more) : null, info.width, info.height, result.costCredits ?? null, provenance ? JSON.stringify(provenance) : null, this.now(), row.id);
+      .run(file, info.mime, "type" in info ? info.type : "image", more.length > 0 ? JSON.stringify(more) : null, info.width, info.height, result.costCredits ?? null, provenance ? JSON.stringify(provenance) : null, this.now(), result.faces ? JSON.stringify({ faces: { ...result.faces, accepted: toInput(row).settings?.tries === 1 && !result.faces.unfinished /* whatever number of people it shows, as the user wanted */ } } satisfies Outcome) : null, row.id);
     if (kept.changes === 0) for (const each of [file, ...more.map((extra) => extra.file)]) this.storage.remove(each); // canceled while it was being saved
     this.provider(row.mode).release?.(providerJobId);
   }
@@ -414,13 +427,13 @@ export class JobService {
     this.db.prepare("UPDATE jobs SET next_check_at = ?, owner_pid = NULL WHERE id = ? AND status <> 'cancelled'").run(at, id);
   }
 
-  private fail(id: string, message: string, canRecheck: boolean) {
+  private fail(id: string, message: string, canRecheck: boolean, problem?: Problem) {
     this.db
       .prepare(
-        `UPDATE jobs SET status = 'failed', message = ?, can_recheck = ?, owner_pid = NULL, next_check_at = NULL
+        `UPDATE jobs SET status = 'failed', message = ?, can_recheck = ?, outcome = ?, owner_pid = NULL, next_check_at = NULL
          WHERE id = ? AND status NOT IN ('completed', 'cancelled')`,
       )
-      .run(message, canRecheck ? 1 : 0, id);
+      .run(message, canRecheck ? 1 : 0, problem ? JSON.stringify({ problem } satisfies Outcome) : null, id);
   }
 
   private provider(mode: Mode): ImageProvider {
@@ -466,6 +479,7 @@ const view = (row: JobRow): JobView => ({
   provenance: row.provenance ? (JSON.parse(row.provenance) as JobView["provenance"]) : null,
   status: row.status,
   message: row.message,
+  outcome: row.outcome ? (JSON.parse(row.outcome) as Outcome) : null,
   canRecheck: row.can_recheck === 1,
   providerJobId: row.mode === "live" ? row.provider_job_id : null,
   media: row.media,

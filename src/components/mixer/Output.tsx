@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- the user's own pictures */
 import { useEffect, useRef, useState } from "react";
-import { isPending, type JobView } from "@/lib/jobs";
+import { faceWarning, isPending, needsReview, problemTitle, type JobView } from "@/lib/jobs";
 import { FullScreen } from "../women/FullScreen";
 import { imageOf } from "../women/Stage";
 
@@ -43,6 +43,7 @@ interface Props {
   onShow: (id: string) => void;
   onCancel: (job: JobView) => void;
   onAgain: (job: JobView) => void;
+  onAccept: (job: JobView) => void;
   onEdit: (job: JobView) => void;
   onSave: (job: JobView) => void;
   onReuse: (job: JobView) => void;
@@ -50,12 +51,13 @@ interface Props {
 }
 
 /** The picture, or what it is waiting for. */
-export function Output({ job, jobs, busy, model, names, technical, onShow, onCancel, onAgain, onEdit, onSave, onReuse, onDelete }: Props) {
+export function Output({ job, jobs, busy, model, names, technical, onShow, onCancel, onAgain, onAccept, onEdit, onSave, onReuse, onDelete }: Props) {
   const [full, setFull] = useState(false);
   const left = useTimeLeft(job);
   const steps = job && stepsOf(job);
   const used = job?.settings?.loras ?? [];
   const ready = job?.status === "completed";
+  const warning = job && faceWarning(job);
   const button = "btn rounded-xl px-2";
   const title = (each: JobView) => each.settings?.people?.map(({ name }) => name).join(" and ") || each.prompt.slice(0, 80);
   return (
@@ -74,14 +76,20 @@ export function Output({ job, jobs, busy, model, names, technical, onShow, onCan
               </>
             ) : (
               <>
-                <p className="font-display text-lg font-semibold">{job.status === "cancelled" ? "Canceled" : "This photograph wasn’t made"}</p>
+                <p className="font-display text-lg font-semibold">{job.status === "cancelled" ? "Canceled" : (problemTitle(job) ?? "This photograph wasn’t made")}</p>
                 <p className="text-sm leading-relaxed">{job.message}</p>
               </>
             )}
           </div>
         ) : <p className="px-6 text-center text-sm leading-relaxed text-soft">Your photograph appears here. Select somebody, then press Generate Image.</p>}
       </div>
-      <p role="status" className="sr-only">{busy ? "Sending." : ready ? "The photograph is ready." : (job?.message ?? "")}</p>
+      {warning && job && (needsReview(job) ? (
+        <div role="group" aria-label="Check this photograph" className="rounded-xl border border-clay bg-clay-wash p-3">
+          <p className="text-sm leading-relaxed">{warning} Keep it, or press Generate Again for another one.</p>
+          <button type="button" className={`${button} mt-2`} onClick={() => onAccept(job)}>Keep this photograph</button>
+        </div>
+      ) : <p className="text-sm text-soft">{warning}</p>)}
+      <p role="status" className="sr-only">{busy ? "Sending." : ready ? (warning ?? "The photograph is ready.") : (job?.message ?? "")}</p>
       {ready && job.completedAt && !technical && <p className="text-sm text-soft">Made in {Math.round((job.completedAt - job.createdAt) / 1000)} seconds on this computer.</p>}
       {technical && <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         <dt className="text-soft">Model</dt><dd className="truncate">{job ? job.modelName : (model ?? "Automatic")}</dd>

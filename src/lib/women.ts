@@ -719,6 +719,10 @@ export function configure(woman: Person, prefs: WomanPrefs, all: readonly LocalM
   };
 }
 
+/** Says so when the chosen model is gone and another one takes its place. */
+export const replacedModel = (prefs: Pick<WomanPrefs, "model">, setup: Pick<Setup, "models" | "model"> | null): string | null =>
+  setup && prefs.model && !setup.models.some(({ id }) => id === prefs.model) ? `The model that was chosen for her isn’t available, or doesn’t go with her LoRA. ${setup.model.name} is used instead.` : null;
+
 export const requestFor = (woman: Pick<Woman, "id">, prefs: WomanPrefs, { model, prompt, ratio, settings }: Setup): JobInput => ({ mode: "local", model: model.id, prompt, aspectRatio: ratio, settings, woman: { id: woman.id, look: prefs.look, ...(prefs.reference && { reference: prefs.reference }) } });
 
 /** Whom a text is about: her profile, before and after, and the additions that can be used. */

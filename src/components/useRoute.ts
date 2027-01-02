@@ -62,7 +62,7 @@ export function addWoman(lora: string) {
 
 const MIX = "azulejo-mix";
 /** What the LoRA Mixer opens with: a picture's LoRAs and settings, somebody, or a list of LoRAs. */
-export type ToMix = { job: string } | { woman: string } | { loras: { sha256: string; strength: number }[] };
+export type ToMix = { job: string } | { woman: string } | { loras: { sha256: string; strength: number }[]; /** The model chosen where they were used. */ model?: string | null };
 
 export function openInMixer(what: ToMix) {
   sessionStorage.setItem(MIX, JSON.stringify(what));

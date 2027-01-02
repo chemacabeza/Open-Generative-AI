@@ -1,7 +1,14 @@
-import type { JobInput, Provenance } from "../../jobs";
+import type { FaceCheck, JobInput, Problem, Provenance } from "../../jobs";
 
 /** The provider definitely did not start a job. */
-export class SubmitRejected extends Error {}
+export class SubmitRejected extends Error {
+  constructor(
+    message: string,
+    readonly problem?: Problem,
+  ) {
+    super(message);
+  }
+}
 
 /** The provider may or may not have started a job. Never retry automatically. */
 export class SubmitUncertain extends Error {}
@@ -20,8 +27,8 @@ export type CheckResult =
   /** The message says what it is waiting for, if that is more than its turn. */
   | { state: "queued"; message?: string }
   | { state: "processing"; message?: string }
-  | { state: "failed"; message: string }
-  | { state: "completed"; load: () => Promise<Buffer>; more?: (() => Promise<Buffer>)[]; costCredits?: number; identify?: () => Promise<Provenance> };
+  | { state: "failed"; message: string; problem?: Problem }
+  | { state: "completed"; load: () => Promise<Buffer>; more?: (() => Promise<Buffer>)[]; costCredits?: number; identify?: () => Promise<Provenance>; /** It doesn't show the people who were asked for. */ faces?: FaceCheck };
 
 export interface ImageProvider {
   submit(requestId: string, input: JobInput): Promise<{ providerJobId: string; costCredits?: number; device?: string; provenance?: Provenance }>;

@@ -32,6 +32,25 @@ export interface Provenance {
   loras?: { sha256: string; file: string; tensors: number | null }[];
 }
 
+/** What stopped a local picture, so that it can be named instead of being one error for everything. */
+export type Problem = "model" | "lora" | "memory" | "engine";
+
+/** What was noticed about a job besides its status. */
+export interface Outcome {
+  problem?: Problem;
+  /** The picture is there, but it doesn't show the people who were asked for. */
+  faces?: FaceCheck & { /** The user looked at it and kept it. */ accepted: boolean };
+}
+
+export interface FaceCheck {
+  wanted: number;
+  found: number;
+  /** Who has no place in it. */
+  missing: string[];
+  /** Why the characters couldn't be painted into it, if only the scene is there. */
+  unfinished?: string;
+}
+
 /** What the browser sees. */
 export interface JobView extends JobInput {
   id: string;
@@ -44,6 +63,7 @@ export interface JobView extends JobInput {
   status: JobStatus;
   /** Why a job failed, or what a pending job is waiting for. */
   message: string | null;
+  outcome: Outcome | null;
   /** The provider may still have this image: checking again costs nothing. */
   canRecheck: boolean;
   providerJobId: string | null;
@@ -67,6 +87,27 @@ export interface JobList {
 
 /** A picture whose LoRAs can be opened in the LoRA Mixer. */
 export const inMixer = ({ mode, settings }: Pick<JobInput, "mode" | "settings">) => mode === "local" && !settings?.edit && (settings?.loras?.length ?? 0) > 0;
+
+const PROBLEM_TITLE: Record<Problem, string> = {
+  model: "The model couldn’t be used",
+  lora: "A LoRA doesn’t go with this model",
+  memory: "There wasn’t enough memory",
+  engine: "The engine couldn’t make this image",
+};
+/** Names what went wrong with a local picture. Null when nothing more is known than that it failed. */
+export const problemTitle = ({ status, outcome }: Pick<JobView, "status" | "outcome">) => (status === "failed" && outcome?.problem ? PROBLEM_TITLE[outcome.problem] : null);
+
+const some = (names: readonly string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+const faceCount = (count: number) => (count === 0 ? "no face" : count === 1 ? "1 face" : `${count} faces`);
+/** Why a finished picture should be looked at, or null. */
+export function faceWarning({ status, outcome }: Pick<JobView, "status" | "outcome">): string | null {
+  if (status !== "completed" || !outcome?.faces) return null;
+  const { wanted, found, missing, unfinished } = outcome.faces;
+  const who = unfinished ? ` The characters themselves couldn’t be painted into it. ${unfinished}` : missing.length > 0 ? ` ${some(missing)} ${missing.length > 1 ? "aren’t" : "isn’t"} in it.` : found > wanted ? " Somebody is in it whom you didn’t ask for." : "";
+  return `This picture shows ${faceCount(found)} instead of ${wanted}.${who}`;
+}
+/** Whether the user still has to decide about it. */
+export const needsReview = (job: Pick<JobView, "status" | "outcome">) => faceWarning(job) !== null && !job.outcome!.faces!.accepted;
 
 export const isPending = (status: JobStatus) =>
   status === "submitting" || status === "queued" || status === "processing";

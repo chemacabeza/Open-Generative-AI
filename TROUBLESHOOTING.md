@@ -28,6 +28,8 @@ For Fooocus, see [FOOOCUS.md](FOOOCUS.md#when-something-doesnt-work).
 | Waiting for memory | Less than 6 GB of the computer's memory (RAM) is free. Close other programs. The picture starts by itself afterwards |
 | A picture says there wasn't enough memory | The engine was stopped to protect the computer. `./run.sh logs` says how much was used. Close other programs, or choose a smaller model |
 | The computer freezes or restarts while pictures are made | Update to 3.1.0. Keep `OGA_KEEP_MODEL=0`: with it the engine's server keeps the model loaded, but it grew to 54 GB once. It has limits now, but it stays an experiment |
+| A picture of several people “needs a look” | The model drew too many or too few people in every try. The closest picture is shown: keep it, discard it, or generate again with a new seed. Under **Advanced Settings** in the LoRA Mixer, **Number of people** sets how many scenes are tried |
+| An image shows another model than the form | The form is for the next image. An image keeps the name of the model that made it. **Generate with …** under a failed image makes it with the form’s model |
 | Women Studio or the LoRA Mixer asks which person you mean | Two characters have the same name. Click the photograph. The app doesn't guess |
 | A model is missing | Its folder has to be in the storage folder or in `OGA_EXTRA_FOLDERS`. Then run `./run.sh restart` |
 

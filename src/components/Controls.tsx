@@ -15,6 +15,10 @@ interface Props {
   device: string | null;
   /** The chosen local model. */
   local: LocalModel | undefined;
+  /** The local model that was chosen last, for when Local AI is turned on again. */
+  usual: string | undefined;
+  /** Models whose file isn't where it was. */
+  lost: ReadonlySet<string>;
   /** A local image is being made. */
   working: boolean;
   /** Adapters on this computer. */
@@ -32,7 +36,7 @@ interface Props {
   onGenerate: () => void;
 }
 
-export function Controls({ input, liveSetup, models: known, known: files, catalog, device, local, working, onLoras, onLibrary, busy, promptError, count, onCount, onChange, onGenerate }: Props) {
+export function Controls({ input, liveSetup, models: known, known: files, catalog, device, local, usual, lost, working, onLoras, onLibrary, busy, promptError, count, onCount, onChange, onGenerate }: Props) {
   const models = modelsFor(input.mode, known);
   const chosen = findModel(input.model, known);
   const ratios = chosen?.ratios ?? [];
@@ -46,6 +50,7 @@ export function Controls({ input, liveSetup, models: known, known: files, catalo
   };
 
   const loras = input.settings?.loras ?? [];
+  const gone = input.mode === "local" && lost.has(input.model);
   const blocked = loras.some((lora) => lora.enabled !== false && loraProblem(lora, files, chosen?.family) !== null);
 
   /** Adds each word once, and changes nothing else. */
@@ -114,7 +119,7 @@ export function Controls({ input, liveSetup, models: known, known: files, catalo
                 className="sr-only"
                 checked={input.mode === mode}
                 disabled={mode === "live" && liveSetup !== null}
-                onChange={() => chooseModel(mode, modelsFor(mode, known)[0]?.id)}
+                onChange={() => chooseModel(mode, (mode === "local" ? usual : undefined) ?? modelsFor(mode, known)[0]?.id)}
               />
               {MODE_LABEL[mode]}
             </label>
@@ -158,8 +163,8 @@ export function Controls({ input, liveSetup, models: known, known: files, catalo
             onChange={(event) => chooseModel(input.mode, event.target.value)}
           >
             {models.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.label}
+              <option key={model.id} value={model.id} disabled={lost.has(model.id)}>
+                {model.label}{lost.has(model.id) && " (file missing)"}
               </option>
             ))}
           </select>
@@ -217,8 +222,9 @@ export function Controls({ input, liveSetup, models: known, known: files, catalo
 
       {/* Fixed to the bottom of the screen on phones, so it is always within reach. */}
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper p-3 lg:static lg:border-0 lg:p-0">
+        {gone && <p className="mb-2 text-sm font-medium text-clay">The file of this model is missing or has changed. Choose another model.</p>}
         {blocked && <p className="mb-2 text-sm font-medium text-clay">Turn off or remove the LoRA that can’t be used.</p>}
-        <button type="submit" disabled={busy || !chosen || blocked} className="btn btn-main min-h-12 w-full text-base">
+        <button type="submit" disabled={busy || !chosen || gone || blocked} className="btn btn-main min-h-12 w-full text-base">
           {busy ? "Sending…" : input.mode === "live" ? "Generate (uses credits)" : count > 1 ? `Generate ${count}` : "Generate"}
         </button>
       </div>

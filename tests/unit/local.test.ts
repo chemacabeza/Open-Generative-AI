@@ -7,11 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { copyFormats, relativePath, sortLoras } from "../../src/lib/loraList";
 import { DEFAULT_LOCAL_SETTINGS, type AppliedLora, type LocalLora, type LoraSort } from "../../src/lib/models";
 import { AUTO_LOOK } from "../../src/lib/women";
+import { faceWarning, needsReview, problemTitle } from "../../src/lib/jobs";
 import { openDb, type Db } from "../../src/lib/server/db";
 import { JobConflict, JobService } from "../../src/lib/server/jobService";
 import { inspectFile } from "../../src/lib/server/local/checkpoint";
 import { describeAdapter, inspectAdapter } from "../../src/lib/server/local/adapter";
-import { INTERRUPTED, LocalEngine, LoraReport } from "../../src/lib/server/local/engine";
+import { INTERRUPTED, LocalEngine, LoraReport, type Found } from "../../src/lib/server/local/engine";
 import { readGpu } from "../../src/lib/server/local/gpu";
 import { FileHashes } from "../../src/lib/server/local/hashes";
 import { LocalAi } from "../../src/lib/server/local/localAi";
@@ -401,10 +402,15 @@ esac`,
       input = { mode: "local", model, prompt: "scene of two", aspectRatio: "3:2", settings: { ...DEFAULT_LOCAL_SETTINGS, seed: 5, loras: applied, people: people.map(({ name, sha256 }) => ({ lora: sha256, name, prompt: `${name} whole`, face: `${name} close`, extras: [] })) } };
     });
     const make = async () => void (await jobs.create(uuid(1), input, "xl").submission);
+    /** What the face finder says about the scenes, one after the other, and about each woman who was painted again. Nothing, where that isn't the point. */
+    const sees = (scene: (wanted?: number) => Found[], body: (at: number) => Found[] | null = () => null) => {
+      let bodies = 0;
+      engine.faces = async (file, wanted) => (path.basename(file) === "body.png" ? body(bodies++) : scene(wanted));
+    };
     const box = (left: number) => ({ left, top: 150, width: 120, height: 150 });
 
     it("paints the scene without anybody's LoRA, and then each one with only her own", async () => {
-      engine.faces = async () => [box(850), box(250)];
+      sees(() => [box(850), box(250)]);
       await make();
       await until(1, "completed");
       expect(jobs.get(uuid(1))).toMatchObject({ width: 1216, height: 832 });
@@ -419,29 +425,126 @@ esac`,
 
     it("gives one alone her LoRA from the start, and only her face a second pass", async () => {
       input = { ...input, settings: { ...input.settings!, people: input.settings!.people!.slice(0, 1), loras: input.settings!.loras!.slice(0, 1) } };
-      engine.faces = async () => [box(500)];
+      sees(() => [box(500)]);
       await make();
       await until(1, "completed");
       expect(calls().map((call) => /\|-p\|(\w+ \w+)/.exec(call)![1])).toEqual(["scene of", "ana close"]);
       expect(calls().every((call) => call.includes("<lora:"))).toBe(true);
-      engine.faces = async () => []; // she looks away
+      sees(() => []); // she looks away
       await jobs.create(uuid(2), input, "xl").submission;
       await until(2, "completed");
       expect(calls()).toHaveLength(3);
     });
 
-    it("tries the scene again when it shows someone too many, and says so when that never helps", async () => {
-      const answers = [[box(250)], [box(250), box(850)]];
-      engine.faces = async () => answers.shift() ?? [];
+    const arg = (call: string, name: string) => new RegExp(`\\|${name}\\|([^|]*)\\|`).exec(call)?.[1];
+    it("makes a wrong scene again from a drawn layout with the right number of people, never in the same way", async () => {
+      const asked: unknown[] = [];
+      const answers = [[box(50), box(350), box(850)], [box(250), box(850)]];
+      sees((wanted) => (asked.push(wanted), answers.shift() ?? []));
       await make();
       await until(1, "completed");
       expect(calls()).toHaveLength(7);
-      expect(new Set(calls().slice(0, 2).map((call) => /--seed\|(\d+)/.exec(call)![1])).size).toBe(2);
+      const [first, second] = calls();
+      expect(first).not.toContain("|-i|");
+      expect(second).toMatch(/\|-i\|[^|]*layout\.png\|--strength\|0\.8\|/);
+      expect(arg(second, "--seed")).not.toBe(arg(first, "--seed"));
+      expect(arg(second, "-n")).toContain("extra people");
+      expect(arg(second, "-p")).toBe(arg(first, "-p"));
+      expect(asked).toEqual([2, 2]);
+      expect(jobs.get(uuid(1))!.outcome).toBeNull();
+    }, 15_000);
+
+    it("keeps the closest picture when no scene is right, says what is wrong, and lets the user decide", async () => {
+      const answers = [[], [box(50), box(450), box(850)], [box(50), box(300), box(600), box(900)]];
+      sees(() => answers.shift() ?? []);
+      await make();
+      await until(1, "completed");
+      const all = calls();
+      expect(new Set(all.slice(0, 3).map((call) => `${arg(call, "--seed")} ${arg(call, "--strength")}`)).size).toBe(3);
+      expect(all).toHaveLength(8); // three scenes, and then both women over the largest two of three
+      const job = jobs.get(uuid(1))!;
+      expect(job).toMatchObject({ width: 1216, height: 832, outcome: { faces: { wanted: 2, found: 3, missing: [], accepted: false } } });
+      expect(needsReview(job)).toBe(true);
+      expect(faceWarning(job)).toBe("This picture shows 3 faces instead of 2. Somebody is in it whom you didn’t ask for.");
+      expect(jobs.image(uuid(1))).not.toBeNull();
+
+      const kept = jobs.accept(uuid(1))!;
+      expect(kept).toMatchObject({ status: "completed", outcome: { faces: { found: 3, accepted: true } } });
+      expect(needsReview(kept)).toBe(false);
+      expect(jobs.accept(uuid(1))).toEqual(kept); // a second click changes nothing
+      expect(jobs.accept(uuid(9))).toBeNull();
+      expect(faceWarning(service().get(uuid(1))!)).not.toBeNull(); // also after a restart
+    }, 15_000);
+
+    it("paints a woman once more, and closer to the scene, when she lost her place", async () => {
+      // Her part is 832 × 1216 and shows 832 of the scene's rows, so her face has to be about 219 high there.
+      const right = [{ left: 328, top: 219, width: 175, height: 219 }], huge = [{ left: 200, top: 100, width: 400, height: 500 }];
+      const change = (call: string) => Number(arg(call, "--strength"));
+      sees(() => [box(250), box(850)], (at) => [huge, right, right][at]);
+      await make();
+      await until(1, "completed");
+      expect(calls().map((call) => /\|-p\|(\w+ \w+)/.exec(call)![1])).toEqual(["scene of", "ana whole", "ana whole", "eva whole", "scene of", "ana close", "eva close"]);
+      expect(change(calls()[2])).toBeLessThan(change(calls()[1]));
+      expect(arg(calls()[2], "--seed")).not.toBe(arg(calls()[1], "--seed"));
+      // Not forever: what is less wrong stays.
+      const before = calls().length;
+      sees(() => [box(250), box(850)], () => huge);
+      await jobs.create(uuid(2), input, "xl").submission;
+      await until(2, "completed");
+      expect(calls().length - before).toBe(8);
+    }, 15_000);
+
+    it("starts nothing when it is canceled between two scenes", async () => {
+      sees(() => (setTimeout(() => jobs.cancel(uuid(1)), 0), []));
+      await make();
+      await vi.waitFor(() => expect(jobs.get(uuid(1))!.status).toBe("cancelled"), 4000);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect(calls()).toHaveLength(1);
+      expect(engine.working).toBe(false);
+    });
+
+    it("keeps the scene that is there when a later pass fails, and says so", async () => {
+      const fail = () => writeFileSync(path.join(root, "several/fail"), "[E] ggml_vulkan: Device memory allocation failed: ErrorOutOfDeviceMemory\n");
+      input = { ...input, settings: { ...input.settings!, tries: 1 } };
+      sees(() => (fail(), [box(50), box(450), box(850)]));
+      await make();
+      await until(1, "completed");
+      expect(faceWarning(jobs.get(uuid(1))!)).toMatch(/^This picture shows 3 faces instead of 2\. The characters themselves couldn’t be painted into it\. .*memory/);
+      expect(needsReview(jobs.get(uuid(1))!)).toBe(true); // one scene was wanted, but not one without them
+      rmSync(path.join(root, "several/fail"));
+      sees(() => (fail(), [box(250), box(850)])); // a right scene without them isn't what was asked for
       await jobs.create(uuid(2), input, "xl").submission;
       await until(2, "failed");
-      expect(jobs.get(uuid(2))!.message).toMatch(/never showed exactly 2 faces/);
-      expect(calls()).toHaveLength(10);
+      expect(jobs.get(uuid(2))!.outcome).toEqual({ problem: "memory" });
     }, 15_000);
+
+    it("says who has no place when there are too few, and paints only who has one", async () => {
+      sees(() => [box(400)]);
+      await make();
+      await until(1, "completed");
+      expect(calls().slice(3).map((call) => /\|-p\|(\w+ \w+)/.exec(call)![1])).toEqual(["ana whole", "scene of", "ana close"]);
+      expect(faceWarning(jobs.get(uuid(1))!)).toBe("This picture shows 1 face instead of 2. eva isn’t in it.");
+    }, 15_000);
+
+    it("makes as many scenes as the user allows", async () => {
+      sees(() => []);
+      for (const [n, tries] of [[1, 1], [2, 5]] as const) {
+        const before = calls().length;
+        await jobs.create(uuid(n), { ...input, settings: { ...input.settings!, tries } }, "xl").submission;
+        await until(n, "completed");
+        expect(calls().length - before).toBe(tries);
+      }
+      expect(needsReview(jobs.get(uuid(1))!)).toBe(false); // one scene, whatever it shows, was the user's own choice
+      expect(needsReview(jobs.get(uuid(2))!)).toBe(true);
+      expect(() => jobs.accept(uuid(1))).not.toThrow();
+    }, 15_000);
+
+    it("refuses to keep what there is nothing to decide about", async () => {
+      sees(() => [box(250), box(850)]);
+      await make();
+      await until(1, "completed");
+      expect(() => jobs.accept(uuid(1))).toThrow(/nothing to decide/);
+    });
 
     describe("the face of an invented character", () => {
       const who = "created-11111111-1111-4111-8111-111111111111";
@@ -544,13 +647,15 @@ esac`,
   });
 
   it.each([
-    ["memory", /enough memory/],
-    ["family", /can't use this model file/],
-    ["empty", /stopped with an error/],
-    ["garbage", /stopped with an error/],
-  ])("explains a failure: %s", async (prompt, message) => {
+    ["memory", /enough memory/, "memory"],
+    ["family", /can't use this model file/, "model"],
+    ["empty", /stopped with an error/, "engine"],
+    ["garbage", /stopped with an error/, "engine"],
+  ])("explains a failure: %s", async (prompt, message, problem) => {
     await create(1, prompt);
     await until(1, "failed");
+    expect(jobs.get(uuid(1))!.outcome).toEqual({ problem });
+    expect(problemTitle(jobs.get(uuid(1))!)).not.toBeNull();
     expect(jobs.get(uuid(1))!.message).toMatch(message);
     expect(readdirSync(path.join(root, "images"))).toEqual([]);
   });
@@ -693,7 +798,7 @@ esac`,
 
 it("brings an older library up to date without losing anything", () => {
   const db = openDb(root);
-  db.exec("DROP TABLE women_covers; ALTER TABLE jobs DROP COLUMN regenerated; ALTER TABLE jobs DROP COLUMN saved_at; DROP TABLE women_photos; DROP TABLE combinations; DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; ALTER TABLE jobs DROP COLUMN settings; ALTER TABLE jobs DROP COLUMN model_name; ALTER TABLE jobs DROP COLUMN device; ALTER TABLE jobs DROP COLUMN provenance; ALTER TABLE jobs DROP COLUMN cloud; ALTER TABLE jobs DROP COLUMN media; ALTER TABLE jobs DROP COLUMN extra_files; DROP TABLE presets; PRAGMA user_version = 1;");
+  db.exec("ALTER TABLE jobs DROP COLUMN outcome; DROP TABLE women_covers; ALTER TABLE jobs DROP COLUMN regenerated; ALTER TABLE jobs DROP COLUMN saved_at; DROP TABLE women_photos; DROP TABLE combinations; DROP TABLE picture_quality; ALTER TABLE photo_datasets DROP COLUMN album; DROP TABLE lora_people; DROP TABLE prompt_presets; DROP TABLE image_prompts; DROP TABLE prompt_notes; DROP TABLE prompt_templates; DROP TABLE prompt_settings; ALTER TABLE jobs DROP COLUMN reference; DROP INDEX jobs_woman; DROP TABLE women; ALTER TABLE jobs DROP COLUMN woman; ALTER TABLE jobs DROP COLUMN look; ALTER TABLE jobs DROP COLUMN settings; ALTER TABLE jobs DROP COLUMN model_name; ALTER TABLE jobs DROP COLUMN device; ALTER TABLE jobs DROP COLUMN provenance; ALTER TABLE jobs DROP COLUMN cloud; ALTER TABLE jobs DROP COLUMN media; ALTER TABLE jobs DROP COLUMN extra_files; DROP TABLE presets; PRAGMA user_version = 1;");
   db.prepare("INSERT INTO jobs (id, input_hash, mode, model, prompt, aspect_ratio, status, tracking_since, created_at) VALUES (?, 'h', 'demo', 'demo-print', 'old', '1:1', 'failed', 1, 1)").run(uuid(1));
   db.close();
   const upgraded = openDb(root);

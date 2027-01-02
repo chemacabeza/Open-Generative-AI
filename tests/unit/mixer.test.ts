@@ -7,10 +7,10 @@ import {
   buildMix, EMPTY_MIX, EXAMPLES, followed, freeze, kindByName, lookOf, mixFrom, mixOf, movePerson, named, newCharacter, randomMix, readMix, recommend, review, SCENE_CARDS, SCENES, suggested, surprise, thaw, withExtra, withLook, withoutPerson, withPerson, withSaved, slotOf, type MixContext, type MixState, type Tested,
 } from "../../src/lib/mixer";
 import { ACCESSORIES, clothesOf, FOCUS, LENSES, LIGHTS, LOOKS, OUTFITS, PHOTOGRAPHY, PLACES, POSES } from "../../src/lib/looks";
-import type { LocalModel } from "../../src/lib/models";
+import { localModelInfo, type LocalModel } from "../../src/lib/models";
 import { Combinations } from "../../src/lib/server/combinations";
 import { openDb, type Db } from "../../src/lib/server/db";
-import { bodyChange, bodyOf, cut, expected, headOf, inOrder, maskOf, putBack, type Box } from "../../src/lib/server/local/people";
+import { bodyChange, bodyOf, cut, expected, headOf, inOrder, layout, maskOf, misplaced, putBack, shown, type Box } from "../../src/lib/server/local/people";
 import { parseCreateRequest } from "../../src/lib/server/validation";
 import type { WomanLora } from "../../src/lib/women";
 
@@ -94,6 +94,36 @@ describe("a mix", () => {
     expect(why(two(), context({ women: [woman(1, "Fiona")] }))).toMatch(/isn’t in Women Studio/);
     expect(why(two(), context({ women: [woman(1, "Fiona"), woman(2, "Old", [lora(2, "old", { family: "sd1" })])] }))).toMatch(/different kinds of models/);
     expect(why(two(), context({ models: [] }))).not.toBeNull();
+  });
+
+  it("never takes another model than the chosen one without saying so", () => {
+    const more = context({ models: [model, { ...model, id: "m2", name: "ArtDiffusion" }, { ...model, id: "m3", name: "Lost", available: false }, { ...model, id: "m4", name: "Small", family: "sd1" }] });
+    expect(built(two({ model: "m2" }), more).input.model).toBe("m2");
+    for (const [id, said] of [["m3", /file of Lost is missing/], ["m4", /Small is a model for Stable Diffusion 1.5.*made for SDXL/], ["m9", /isn’t in your list anymore/]] as const) {
+      const { built: none, problem, fix } = buildMix(two({ model: id, steps: 7 }), more);
+      expect(none).toBeNull();
+      expect(problem).toMatch(said);
+      expect(fix!.state).toMatchObject({ model: null, steps: null });
+      expect(buildMix(fix!.state, more).built).not.toBeNull();
+    }
+    const own = { prompt: "my own words", negative: "x" };
+    expect(thaw(two({ model: "m9" }), own, more)).toMatchObject({ model: "m9", prompt: "my own words" });
+    // Whoever is replaced in the meantime is replaced in the user's own text too.
+    const text = `${built(two(), more).prompt} A red kite.`, was = two({ model: "m9", prompt: text });
+    const next = followed(was, withPerson(was, "civitai-3", 0), more);
+    expect(next.prompt).toMatch(/Hana.*A red kite/);
+    expect(next.prompt).not.toMatch(/Fiona|red hair/);
+  });
+
+  it("sends how many scenes may be made, only for several people with passes of their own", () => {
+    expect(built(two()).settings).not.toHaveProperty("tries");
+    expect(built(two({ tries: 5 })).settings.tries).toBe(5);
+    expect(built(two({ tries: 5, mode: "fast" })).settings).not.toHaveProperty("tries");
+    expect(readMix({ tries: 99 }).tries).toBeNull();
+    const request = (tries: unknown) => { const { input } = built(two()); return parseCreateRequest({ requestId: "11111111-1111-4111-8111-111111111111", ...input, settings: { ...input.settings, tries } }, () => localModelInfo(model)).input.settings!; };
+    expect(request(1).tries).toBe(1);
+    expect(request(undefined)).not.toHaveProperty("tries");
+    for (const wrong of [0, 6, 1.5, "3"]) expect(() => request(wrong)).toThrow(/from 1 to 5/);
   });
 
   it("comes back exactly from what was saved, and from a picture", () => {
@@ -358,6 +388,60 @@ describe("passes for each person", () => {
     expect(inOrder([...faces, { left: 5, top: 5, width: 20, height: 25 }], 2)).toEqual(faces);
     expect(inOrder([...faces, { left: 550, top: 190, width: 100, height: 130 }], 2)).toBeNull();
     expect(inOrder([faces[0]], 2)).toBeNull();
+    // Measured in three scenes of a street: a passer-by behind them, four women, and two with somebody far away.
+    const heights = (...all: number[]) => all.map((height, at) => ({ left: at * 200, top: 100, width: height * 0.75, height }));
+    expect(inOrder(heights(126, 72, 121, 107, 46), 3)?.map(({ height }) => height)).toEqual([126, 121, 107]);
+    expect(inOrder(heights(123, 118, 115, 101), 3)).toBeNull();
+    expect(inOrder(heights(124, 109, 34), 3)).toBeNull();
+    expect(inOrder(heights(200, 86), 2)).toHaveLength(2); // friends at different distances
+  });
+
+  it("knows who is shown when there are too many or too few", () => {
+    const face = (left: number, height: number) => ({ left, top: 100, width: 80, height });
+    expect(shown([face(900, 100), face(0, 90), face(600, 120), face(300, 110)], 3)).toEqual({ all: [face(0, 90), face(300, 110), face(600, 120), face(900, 100)], spots: [1, 2, 3] });
+    expect(shown([face(300, 110)], 3)).toEqual({ all: [face(300, 110)], spots: [0] });
+    expect(shown([], 2)).toEqual({ all: [], spots: [] });
+  });
+
+  it("notices a woman who lost her place", () => {
+    const part = { left: 100, top: 0, width: 416, height: 608 }, face = { left: 250, top: 100, width: 60, height: 80 };
+    const there = { left: 300, top: 200, width: 120, height: 160 }; // twice as large in the size that the model paints
+    const off = (...faces: Box[]) => misplaced(faces, face, part, [832, 1216]);
+    expect(off(there)).toBeCloseTo(0);
+    expect(off({ ...there, left: 330, height: 170 })).toBeLessThan(1);
+    expect(off({ left: 200, top: 120, width: 240, height: 320 })).toBeGreaterThan(1);
+    expect(off({ ...there, left: 600 })).toBeGreaterThan(1);
+    expect(off({ ...there, left: 700 }, there)).toBeCloseTo(0); // a neighbor at the edge doesn't matter
+    expect(off()).toBe(Infinity);
+  });
+
+  it("puts the colors of the scene behind the layout", async () => {
+    const red = await sharp({ create: { width: 1344, height: 768, channels: 3, background: "#a02020" } }).png().toBuffer();
+    const { data, info } = await sharp(await layout(3, [1344, 768], [], red)).raw().toBuffer({ resolveWithObject: true });
+    expect([info.width, info.height, info.channels]).toEqual([1344, 768, 3]);
+    expect([...data.subarray(0, 3)]).toEqual([160, 32, 32]);
+    // Nothing is left of whoever was there: a green woman between the places of the three.
+    const face = { left: 400, top: 100, width: 80, height: 100 };
+    const woman = await sharp({ create: { width: 200, height: 668, channels: 3, background: "#20c020" } }).png().toBuffer();
+    const scene = await sharp(red).composite([{ input: woman, left: 340, top: 100 }]).png().toBuffer();
+    const behind = await sharp(await layout(3, [1344, 768], [face], scene)).raw().toBuffer();
+    for (let at = 0; at < behind.length; at += 3) if (behind[at + 1] > behind[at] + 20) throw new Error(`green at ${(at / 3) % 1344}`);
+  });
+
+  it("draws everybody inside the picture, as far away as before", async () => {
+    const skin = async (count: number, [width, height]: readonly [number, number], seen?: Box[]) => {
+      const { data, info } = await sharp(await layout(count, [width, height], seen)).raw().toBuffer({ resolveWithObject: true });
+      expect([info.width, info.height, info.channels]).toEqual([width, height, 3]);
+      const rows = Array.from({ length: height }, (_, y) => {
+        let runs = 0, on = false;
+        for (let x = 0; x < width; x++) { const at = (y * width + x) * 3, is = data[at] > 195 && data[at] - data[at + 2] > 40; if (is && !on) runs++; on = is; }
+        return runs;
+      });
+      return { people: Math.max(...rows), tall: rows.filter((runs) => runs > 0).length };
+    };
+    for (const count of [2, 3, 4]) for (const shape of [[1344, 768], [1216, 832], [832, 1216], [1024, 1024]] as const) expect((await skin(count, shape)).people).toBe(count);
+    const near = await skin(3, [1344, 768], [{ left: 0, top: 0, width: 90, height: 125 }]), far = await skin(3, [1344, 768], [{ left: 0, top: 0, width: 45, height: 62 }]);
+    expect(far.tall).toBeLessThan(near.tall * 0.65);
     expect(expected(3, size).map(({ left }) => left)).toEqual(expected(3, size).map(({ left }) => left).sort((a, b) => a - b));
   });
 
