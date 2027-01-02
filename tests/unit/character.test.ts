@@ -6,7 +6,7 @@ import { LANGUAGES, languageFor, languageOptions, languagesOf } from "@/lib/lang
 import { MAX_PROMPT_LENGTH, type LocalModel } from "@/lib/models";
 import { joinName, nameParts, NEW_PROFILE, profileProblem, readProfile, resolved, restOf, TRAIT_NAMES, TRAITS, type Profile } from "@/lib/profile";
 import { change, CHOICES, configure, EXPRESSION, GAZE, HEAD, NEW_PREFS, readPrefs, type WomanPrefs } from "@/lib/women";
-import { faceOf, whoWords } from "@/lib/wording";
+import { faceOf, skinnedWords, whoWords } from "@/lib/wording";
 
 // What "Create a Woman" adds to a character: a language, both names, finer points, a mood, and suggestions that can be repeated.
 
@@ -489,6 +489,33 @@ describe("what an independent review found", () => {
         for (const next of [step({ ...rest, profile: her, prefs: { ...NEW_PREFS, prompt } }, { age: 45 }), step({ ...rest, profile: her, prefs: { ...NEW_PREFS, prompt } }, { traits: { ...her.traits, skin: "fair" } })]) {
           expect(next.prefs.prompt).not.toContain(gone === again ? "on her face" : "Portug");
           expect(next.prefs.prompt).toContain("a red bicycle beside her");
+        }
+      }
+    });
+    it("says everything once in a scene with a subject of its own, and brings nothing back there", () => {
+      const scene = { subject: "a woman dancing in the rain" };
+      const all = Object.keys(TRAITS.skin);
+      for (const skin of all) {
+        const profile = { ...her, traits: { ...her.traits, skin } } as Profile;
+        const prefs = { ...NEW_PREFS, scene, look: { ...NEW_PREFS.look, camera: "auto" } };
+        const text = made(profile, prefs).prompt.replace("realistic skin texture", "a red bicycle beside her");
+        const [hers, from] = whoWords(profile, true);
+        expect(text.startsWith(`a woman dancing in the rain, ${hers}, (`), text).toBe(true);
+        expect(text.split(hers)).toHaveLength(2);
+        const old = text.replace(new RegExp(`(\\([^()]* skin:[\\d.]+\\)), \\(${who}:0\\.2\\)`), `(${who}:0.5), $1`).replace(/, \([^()]* on her face[^()]*\)/, "");
+        expect(old).toContain(`${hers}, (${who}:0.5), (`);
+        for (const prompt of [text, old, plain(text), text.replace(`${from}, `, "")]) {
+          const draft = { ...rest, profile, prefs: { ...prefs, prompt } };
+          const origins = prompt.includes("Portug") ? 2 : 1;
+          const far = edit(draft, { prefs: { look: { ...prefs.look, camera: "full-body" } } }).prefs.prompt!;
+          expect(far.split("Portuguese woman"), far).toHaveLength(origins);
+          expect(far.split(plain(hers))).toHaveLength(2);
+          for (const next of all.filter((each) => each !== skin)) {
+            const changed = step(draft, { traits: { ...profile.traits, skin: next } }).prefs.prompt!;
+            expect(changed.split("Portuguese woman"), changed).toHaveLength(origins);
+            expect(changed.split(skinnedWords({ ...profile, traits: { ...profile.traits, skin: next } })), changed).toHaveLength(2);
+            expect(changed.match(/-skinned woman/g), changed).toHaveLength(1);
+          }
         }
       }
     });

@@ -91,6 +91,31 @@ describe("regenerating", () => {
     }
   });
 
+  it("cuts long lists at a comma, and never what says that she is an adult", () => {
+    const her = { ...vera, profile: { ...profile, traits: { ...profile.traits, skin: "fair", eyes: "amber" } } } as typeof vera;
+    for (let length = 1700; length <= 2000; length += 10) for (const mode of ["portrait", "full-body", "outfit"] as const) for (const face of [true, false]) {
+      const negative = Array.from({ length: 200 }, (_, at) => `thing ${at} ${"x".repeat(at % 5)}`).join(", ").slice(0, length);
+      const { settings } = of(her, mode, { negative, face });
+      for (const text of [settings.negativePrompt!, settings.face!.negative]) {
+        expect(text.length).toBeLessThanOrEqual(2000);
+        for (const each of text.replace(/\.$/, "").split(", ")) expect(each, `${length} ${mode}`).toMatch(/^(?:[^():]+|\([^():]+:[\d.]+\))$/);
+        for (const each of ["child", "teenager", "underage"]) expect(text.split(/, |\.$/)).toContain(each);
+      }
+      expect(() => parseCreateRequest({ requestId: randomUUID(), mode: "local", model: "m", prompt: "p", aspectRatio: "2:3", settings }, () => ({ id: "m", label: "x", mode: "local", ratios: ["2:3"], variant: "standard", family: "sdxl" }))).not.toThrow();
+    }
+  });
+
+  it("doesn't fight other eyes or another skin that the user asks for, and only those", () => {
+    const her = { ...vera, profile: { ...profile, traits: { ...profile.traits, skin: "fair", eyes: "amber" } } } as typeof vera;
+    for (const [change, eyes, skin] of [["with a deep tan and green eyes", false, false], ["with a deep tan", true, false], ["with bright green eyes", false, true], ["brown-eyed, dark brown skin", false, false], ["in a tan coat, her eyes closed", true, true], ["reading a book", true, true]] as const) for (const face of [true, false]) {
+      const { settings } = of(her, "custom", { change, begin: false, face });
+      for (const text of [settings.negativePrompt!, settings.face!.negative]) {
+        expect([text.includes("(green eyes:1.3)"), text.includes("(tanned skin:1.4)")], change).toEqual([eyes, skin]);
+        expect(text).toContain("plastic skin");
+      }
+    }
+  });
+
   it("changes what the mode is for, in front of everything that stays", () => {
     expect(of(sofia, "pose", { choice: "sitting" }).prompt).toContain("(sitting on a chair, her knees and lap visible:1.35)");
     expect(of(sofia, "pose", { change: "leaning against a wall" }).prompt).toContain("(leaning against a wall:1.35)");

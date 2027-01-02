@@ -329,7 +329,7 @@ export function inventedParts(look: Look, improved: boolean, scene: Scene | null
   const stressed = (text: string) => (weighted ? `(${text}:1.2)` : text);
   const stands = far && !/\b(?:sit|walk|stand|lean|lying|run|danc|fashion pose)/i.test(all.pose) ? "standing with relaxed arms, hands visible" : "";
   const parts: Record<string, string> = {
-    ...all, subject: strong(all.subject), who: [strong(all.who), origin].filter(Boolean).join(", "), expression: moodWords(all.expression, look.expression, weighted), height: own.height, build: own.body, tint: own.skin, eyes: own.eyes, hair: own.hair, makeup: own.makeup, manner: own.manner,
+    ...all, subject: strong(all.subject), her: origin && strong(all.who), who: origin || strong(all.who), expression: moodWords(all.expression, look.expression, weighted), height: own.height, build: own.body, tint: own.skin, eyes: own.eyes, hair: own.hair, makeup: own.makeup, manner: own.manner,
     age: far ? "" : own.age, face: far ? "" : own.face, brows: far ? "" : own.brows, lips: far ? "" : own.lips,
     ...(far && Object.fromEntries([...FACE_DETAILS, ...SKIN_DETAILS].map((each) => [each, ""]))),
     pose: [stands, all.pose || (all.gaze ? "" : "looking at the camera")].filter(Boolean).join(", "),
@@ -339,8 +339,8 @@ export function inventedParts(look: Look, improved: boolean, scene: Scene | null
     ...(whole && { eyes: own.eyes.replace(/^\((.*):[\d.]+\)$/, "$1"), feet: stressed("legs, feet and shoes on the floor visible"), room: "space above her head and below her shoes", finish: all.finish.replace("professional headshot", "professional photograph") }),
   };
   const order = far
-    ? ["subject", "tint", "who", "height", "build", ...BODY_DETAILS, "clothing", ...(whole ? ["feet", "room", "composition"] : []), "pose", "expression", "gaze", "head", "hair", ...HAIR_DETAILS, "eyes", "accessories", "location", "background", "lighting"]
-    : ["subject", "tint", "who", "height", "hair", "eyes", "age", ...HAIR_DETAILS, ...SKIN_DETAILS, "build", "face", "brows", "lips", ...FACE_DETAILS, "expression", "gaze", "head", "pose", ...BODY_DETAILS, "makeup", "clothing", "accessories", "location", "background", "lighting"];
+    ? ["subject", "her", "tint", "who", "height", "build", ...BODY_DETAILS, "clothing", ...(whole ? ["feet", "room", "composition"] : []), "pose", "expression", "gaze", "head", "hair", ...HAIR_DETAILS, "eyes", "accessories", "location", "background", "lighting"]
+    : ["subject", "her", "tint", "who", "height", "hair", "eyes", "age", ...HAIR_DETAILS, ...SKIN_DETAILS, "build", "face", "brows", "lips", ...FACE_DETAILS, "expression", "gaze", "head", "pose", ...BODY_DETAILS, "makeup", "clothing", "accessories", "location", "background", "lighting"];
   const said = new Set<string>();
   const once = (text: string) => text.split(", ").filter((each) => !said.has(each.toLowerCase()) && said.add(each.toLowerCase())).join(", ");
   return ["words", ...order, ...["age", "face", "brows", "lips", ...FACE_DETAILS, ...SKIN_DETAILS, "makeup", "camera", "angle", "skin", "color", "feet", "room", "composition", "finish", "manner", "work", "improved", "extra", "body", "shadows", "again"].filter((name) => !order.includes(name))].map((name) => [name, once(parts[name] ?? "")]);
@@ -770,7 +770,14 @@ export function change(prefs: WomanPrefs, words: readonly string[], next: Partia
   const opening = (parts: Parts, who: Profile | null) => { const subject = parts.find(([name]) => name === "subject")?.[1] ?? ""; const end = ends(who).find((each) => subject.endsWith(` of ${each}`)); return end ? subject.slice(0, -end.length - 4) : null; };
   const [was, is] = [say(prefs, profile), say(changed, after)];
   const both = opening(was, profile) !== null && opening(is, after) !== null;
-  const open = (parts: Parts, who: Profile | null) => (both ? parts.map(([name, part]): Parts[number] => [name, name === "subject" ? (opening(parts, who) ?? part) : name === "who" ? "" : part]) : parts.map(([name, part]): Parts[number] => [name, who === after || name !== "subject" && name !== "who" ? part : part.replace(whoIs(profile), () => whoIs(after))]));
+  // What was exchanged already isn't looked for again. Where it's missing, the user took it out.
+  const has = (parts: Parts, name: string) => parts.some(([each, part]) => each === name && part !== "");
+  const exchanged = new Set(["her", "who"].filter((name) => nobody && (both || (has(was, name) && has(is, name)))));
+  const open = (parts: Parts, who: Profile | null) => parts.map(([name, part]): Parts[number] => {
+    if (exchanged.has(name)) return [name, ""];
+    if (both) return [name, name === "subject" ? (opening(parts, who) ?? part) : part];
+    return [name, who === after || !["subject", "her", "who"].includes(name) ? part : part.replace(whoIs(profile), () => whoIs(after))];
+  });
   const others = nobody && profile ? [promptParts(words, prefs.look, prefs.improved, prefs.scene, profile), say(prefs, profile, !weighted), partsBefore(profile)] : [];
   return { ...changed, prompt: revise(text, open(was, profile), open(is, after), ...others.map((each) => open(each, profile))) };
 }
