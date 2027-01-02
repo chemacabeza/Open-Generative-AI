@@ -31,7 +31,7 @@ const AGE_WEIGHT = (age: number | null) => (age === null || age >= 70 ? 1 : age 
 
 /** How much a color needs to be stressed before it is painted, and what comes instead of it without that. */
 const EYES: Record<string, [weight: number, avoid: string, text?: string]> = {
-  brown: [1.1, "blue eyes, green eyes"], "dark-brown": [1.1, "blue eyes, light eyes"], hazel: [1.2, "blue eyes, dark brown eyes", "hazel eyes, greenish-brown irises"], amber: [1.3, "dark brown eyes", "golden amber eyes, light honey-colored irises"],
+  brown: [1.1, "blue eyes, green eyes"], "dark-brown": [1.1, "blue eyes, light eyes"], hazel: [1.2, "blue eyes, dark brown eyes", "hazel eyes, greenish-brown irises"], amber: [1.3, "(green eyes:1.3), (hazel eyes:1.2), dark brown eyes", "light amber eyes, honey-brown irises"],
   green: [1.35, "brown eyes, dark eyes, green eyeshadow", "green eyes, green irises"], blue: [1.15, "brown eyes"], gray: [1.2, "brown eyes"],
 };
 const HAIR: Record<string, [weight: number, avoid: string]> = {
@@ -42,9 +42,16 @@ const LENGTH: Record<string, string> = { pixie: "long hair", short: "long hair",
 const SHORT = new Set(["pixie", "short", "bob"]);
 const STYLE: Record<string, string> = { straight: "curly hair", wavy: "", curly: "straight hair", coily: "straight hair", ponytail: "loose hair", bun: "loose hair", braid: "", slicked: "" };
 const BODY: Record<string, [weight: number, avoid: string]> = { slim: [1.1, "overweight"], athletic: [1.1, ""], average: [1.1, ""], curvy: [1.2, "skinny"], "plus-size": [1.3, "slim, skinny"], muscular: [1.25, "skinny"] };
+/**
+ * What a model paints instead is avoided with weights, because a nationality asks for it in every other word.
+ * "A dark-skinned woman" has to be avoided as a whole. The same the other way around makes dark faces paler, so it isn't done there.
+ */
+const NOT_DARK = "(a dark-skinned woman:1.5), (dark skin:1.4), (brown skin:1.4), (black skin:1.4)";
+const NOT_DARKER = "(a dark-skinned woman:1.5), (dark skin:1.3), (brown skin:1.3), (black skin:1.3)";
+const NOT_LIGHT = "(pale skin:1.4), (light skin:1.4), (fair skin:1.4), (white skin:1.4), (pale face:1.4)";
 const SKIN: Record<string, [weight: number, avoid: string, text?: string]> = {
-  porcelain: [1.25, "tanned skin, dark skin"], fair: [1.25, "tanned skin, dark skin"], light: [1.2, "tanned skin, dark skin"], beige: [1.3, "dark skin, brown skin, pale skin", "light medium beige skin"], olive: [1.3, "pale skin, dark skin, deep tan", "light tan olive skin"],
-  tan: [1.2, "pale skin"], brown: [1.25, "pale skin"], "dark-brown": [1.3, "light skin"], deep: [1.4, "light skin, pale skin, fair skin", "very dark deep ebony skin"],
+  porcelain: [1.25, `${NOT_DARK}, (tanned skin:1.4)`], fair: [1.25, `${NOT_DARK}, (tanned skin:1.4)`], light: [1.2, NOT_DARK], beige: [1.3, `${NOT_DARKER}, pale skin`, "light medium beige skin"], olive: [1.3, `${NOT_DARKER}, (pale skin:1.1), (white skin:1.1)`, "light tan olive skin"],
+  tan: [1.2, "pale skin, black skin"], brown: [1.25, "(pale skin:1.3), (light skin:1.3), (white skin:1.3)"], "dark-brown": [1.3, NOT_LIGHT], deep: [1.4, NOT_LIGHT, "very dark deep ebony skin"],
 };
 /** Moods that a model paints as an ordinary face when they are only named. */
 const MOODS: Record<string, number> = { laughing: 1.2, sad: 1.3, thoughtful: 1.3, shy: 1.3, surprised: 1.25, mysterious: 1.25 };
@@ -65,12 +72,13 @@ export function consistent(profile: Profile, { expression }: { expression: strin
 
 /**
  * Models take a skin color from the nationality unless it is said of the woman herself, before anything about where she is from.
- * "Dark brown skin" further on loses against "a Portuguese woman", whatever its weight. So she comes first, and her nationality after her with less.
+ * "Dark brown skin" further on loses against "a Portuguese woman", whatever its weight: every word colors the ones after it.
+ * So all about her skin comes first, where she is from follows with very little, and the end says her skin once more.
  */
 const SKINNED: Record<string, string> = { porcelain: "pale-skinned", fair: "very fair-skinned", light: "fair-skinned", beige: "light beige-skinned", olive: "light tan-skinned", tan: "tan-skinned", brown: "brown-skinned", "dark-brown": "dark-skinned", deep: "very dark-skinned" };
 /** The further a skin is from what a model expects, the more it takes. */
 const HER: Record<string, number> = { porcelain: 1.3, fair: 1.3, "dark-brown": 1.35, deep: 1.45 };
-const ORIGIN: Record<string, number> = { porcelain: 0.5, fair: 0.5, "dark-brown": 0.5, deep: 0.4 };
+const ORIGIN = 0.2;
 const DARK = new Set(["brown", "dark-brown", "deep"]);
 /** Hair that models darken on dark skin. */
 const BRIGHT = new Set(["light-brown", "dark-blonde", "blonde", "platinum", "auburn", "red"]);
@@ -78,24 +86,33 @@ const BRIGHT = new Set(["light-brown", "dark-blonde", "blonde", "platinum", "aub
 /** "a dark-skinned woman": what stands in front of who she is. Empty while nothing is known about her skin. */
 export const skinnedWords = (profile: Profile) => { const skinned = SKINNED[resolved(profile).skin ?? ""]; return skinned ? article(`${skinned} woman`) : ""; };
 
-/** How the release of 2027-01-01 said two of these, and its weights. Texts that were written then can still be changed by choice. */
+/** How earlier releases said some of these, and their weights. Texts that were written then can still be changed by choice. */
 const SKINNED_BEFORE: Record<string, string> = { beige: "a medium-skinned woman", olive: "a light olive-skinned woman" };
 const SKIN_BEFORE: Record<string, string> = { olive: "light olive skin" };
 export const skinnedBefore = (profile: Profile) => SKINNED_BEFORE[resolved(profile).skin ?? ""] ?? "";
 export const skinBefore = (profile: Profile) => SKIN_BEFORE[resolved(profile).skin ?? ""] ?? "";
-export const WHO_BEFORE: [her: number, origin: number] = [1.25, 0.8];
+const EYES_BEFORE: Record<string, string> = { amber: "golden amber eyes, light honey-colored irises" };
+export const eyesBefore = (profile: Profile) => EYES_BEFORE[resolved(profile).eyes ?? ""] ?? "";
+const ORIGIN_BEFORE: Record<string, number> = { porcelain: 0.5, fair: 0.5, "dark-brown": 0.5, deep: 0.4 };
 
 /** How much her skin counts where she is named, and how much where she is from. */
-export function whoStrength(profile: Profile): [her: number, origin: number] {
-  const skin = resolved(profile).skin ?? "";
-  return [HER[skin] ?? 1.25, ORIGIN[skin] ?? 0.6];
-}
+export const whoStrength = (profile: Profile): [her: number, origin: number] => [HER[resolved(profile).skin ?? ""] ?? 1.25, ORIGIN];
+/** All weights that came from here and not from the user: now, on 2027-01-02 and on 2027-01-01. */
+export const ownStrengths = (profile: Profile): [her: number, origin: number][] => { const now = whoStrength(profile); return [now, [now[0], ORIGIN_BEFORE[resolved(profile).skin ?? ""] ?? 0.6], [1.25, 0.8]]; };
 
-/** Who she is, for an invented character. Models without weights understand whole sentences, and get one. */
-export function whoWords(profile: Profile, weighted: boolean, [her, origin] = whoStrength(profile)): string {
+/** Who she is, for an invented character: her skin, and then who that is. Models without weights understand whole sentences, and get one. */
+export function whoWords(profile: Profile, weighted: boolean, [her, origin] = whoStrength(profile)): [her: string, who: string] {
   const skinned = skinnedWords(profile);
-  if (!weighted || !skinned) return weighted ? stress(whoIs(profile), WHO) : whoIs(profile);
-  return `${stress(skinned, her)}, ${stress(whoIs(profile), origin)}`;
+  if (!weighted || !skinned) return [weighted ? stress(whoIs(profile), WHO) : whoIs(profile), ""];
+  return [stress(skinned, her), stress(whoIs(profile), origin)];
+}
+/** The same with all about her skin in between. */
+export const herWords = (profile: Profile, weighted: boolean, tint: string, strength?: [her: number, origin: number]) => { const [her, who] = whoWords(profile, weighted, strength); return [her, tint, who].filter(Boolean).join(", "); };
+
+/** Her skin once more, for the end of a text. */
+export function skinAgain(profile: Profile, weighted: boolean, close: boolean): string {
+  const skinned = weighted ? SKINNED[resolved(profile).skin ?? ""] : "";
+  return skinned ? stress(`${skinned.replace("-skinned", " skin")} on her face${close ? " and neck" : ", neck, arms and hands"}`, 1.2) : "";
 }
 
 /** Like `profileParts`, with weights on what models tend to miss. What says nothing, such as "natural lips", is left out. */
@@ -124,18 +141,19 @@ export function characterParts(profile: Profile, { expression, close, weighted }
 }
 
 /** What to avoid because it would be somebody else. */
-export function characterNegative(profile: Profile, { expression, close }: { expression: string; close: boolean }): string {
+export function characterNegative(profile: Profile, { expression, close, weighted = true }: { expression: string; close: boolean; weighted?: boolean }): string {
   const clean = consistent(profile, { expression });
   const found = resolved(clean);
   const chosen = (trait: Trait) => found[trait] ?? "";
   const words = [
+    SKIN[chosen("skin")]?.[1], // first, where it counts most
     ageWords(clean.age).avoid,
     clean.accessories.includes("sunglasses") ? "" : EYES[chosen("eyes")]?.[1],
     HAIR[chosen("hair")]?.[1], LENGTH[chosen("length")], STYLE[chosen("hairstyle")],
-    SKIN[chosen("skin")]?.[1], close ? "" : BODY[chosen("body")]?.[1],
+    close ? "" : BODY[chosen("body")]?.[1],
     chosen("makeup") === "none" ? "makeup, lipstick" : "",
   ].flatMap((text) => (text ? text.split(", ") : []));
-  return [...new Set(words)].join(", ");
+  return [...new Set(weighted ? words : words.map((each) => each.replace(/^\((.*):[\d.]+\)$/, "$1")))].join(", ");
 }
 
 /** What stays the same in every picture of her. Clothes, places and moods come and go. */
@@ -152,5 +170,5 @@ export const faceOf = (profile: Profile | null) => {
 export function faceWords(profile: Profile, { expression, mood, light, weighted }: { expression: string; mood: string; light: string; weighted: boolean }): string {
   const own = characterParts(profile, { expression, close: true, weighted });
   const fine = (which: readonly (keyof typeof own)[]) => which.map((each) => own[each]);
-  return `${[`A photorealistic close-up portrait of ${whoWords(profile, weighted)}`, own.skin, own.hair, own.eyes, own.age, ...fine(HAIR_DETAILS), ...fine(SKIN_DETAILS), own.face, own.brows, own.lips, ...fine(FACE_DETAILS), mood, own.makeup, own.accessories && `wearing ${own.accessories}`, light, "realistic skin texture, natural colors, sharp focus on the eyes"].filter(Boolean).join(", ")}.`;
+  return `${[`A photorealistic close-up portrait of ${herWords(profile, weighted, own.skin)}`, own.hair, own.eyes, own.age, ...fine(HAIR_DETAILS), ...fine(SKIN_DETAILS), own.face, own.brows, own.lips, ...fine(FACE_DETAILS), mood, own.makeup, own.accessories && `wearing ${own.accessories}`, light, "realistic skin texture, natural colors, sharp focus on the eyes", skinAgain(profile, weighted, true)].filter(Boolean).join(", ")}.`;
 }

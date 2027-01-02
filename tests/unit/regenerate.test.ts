@@ -52,7 +52,7 @@ describe("regenerating", () => {
       const { prompt, settings } = of(her, mode, { begin, ...(mode === "custom" && { change: "reading a book" }) });
       expect(prompt, mode).toContain("(dark brown skin:1.3)");
       expect(prompt).toContain("green eyes");
-      expect(prompt).toContain(`(a dark-skinned woman:1.4), (a 34-year-old ${begin ? "Spanish woman from Seville, Spain" : "woman"}:0.4), (dark brown skin:1.3)`);
+      expect(prompt).toContain(`(a dark-skinned woman:1.4), (dark brown skin:1.3), (a 34-year-old ${begin ? "Spanish woman from Seville, Spain" : "woman"}:0.2)`);
       if (begin || /half-body|full-body/.test(prompt)) continue; // the photograph shows the rest, and nobody sees freckles from there
       expect(prompt).toContain("many freckles across the face");
       expect(prompt).toContain("cool rosy undertone");
@@ -68,8 +68,26 @@ describe("regenerating", () => {
       expect(settings.face!.prompt, mode).toMatch(/^A photorealistic close-up portrait of \(a fair-skinned woman:1\.25\), \(light skin:1\.2\), .*hair.*blue eyes/);
       expect(settings.face!.prompt).not.toContain("Nigeria");
       for (const each of ["dark skin", "brown eyes"]) expect(settings.face!.negative).toContain(each);
-      expect(prompt).toContain("(light skin:1.2), with "); // her glasses stay as well
+      expect(prompt).toMatch(/\(light skin:1\.2\), \(a 34-year-old [^()]*:0\.2\), with /); // her glasses stay as well
       for (const text of [prompt, settings.face!.prompt]) expect(text).toMatch(/with [^,]*glasses/);
+    }
+  });
+
+  it("avoids what a nationality would bring with the same weights, whole and once", () => {
+    for (const [skin, nationality, avoid] of [["fair", "NG", "(a dark-skinned woman:1.5)"], ["deep", "JP", "(pale skin:1.4)"], ["olive", "SE", "(dark skin:1.3)"]]) {
+      const her = { ...vera, profile: { ...profile, nationalities: [nationality], country: nationality, city: "", traits: { ...profile.traits, skin, eyes: "amber" } } } as typeof vera;
+      for (const mode of MODE_NAMES) for (const face of [true, false]) {
+        const { settings } = of(her, mode, { face, ...(mode === "custom" && { change: "reading a book" }) });
+        for (const text of [settings.negativePrompt!, ...(settings.face ? [settings.face.negative] : [])]) {
+          const phrases = text.replace(/\.$/, "").split(", ");
+          for (const each of phrases) expect(each, text).toMatch(/^(?:[^():]+|\([^():]+:[\d.]+\))$/);
+          expect(new Set(phrases.map((each) => each.toLowerCase())).size).toBe(phrases.length);
+        }
+        expect((settings.face?.negative ?? settings.negativePrompt!).split(/, |\.$/), mode).toEqual(expect.arrayContaining([avoid, "(green eyes:1.3)"]));
+      }
+      const flux = prepare(her, startWith("improve", before), before, MODELS.filter(({ family }) => family === "flux"), [])!;
+      expect(flux.setup.model.family).toBe("flux");
+      for (const text of [flux.prompt, flux.settings.negativePrompt ?? ""]) expect(text).not.toMatch(/-skinned woman:|skin:1|eyes:1/);
     }
   });
 

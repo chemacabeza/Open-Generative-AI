@@ -4,7 +4,7 @@ import { MAX_PROMPT_LENGTH, PRESETS, type LocalModel, type LocalSettings } from 
 import { FACE_DETAILS, SKIN_DETAILS } from "./details";
 import { whoIs, type Profile } from "./profile";
 import { ADULT, AUTO_LOOK, CAMERA, CLOSE, cameraOf, CHOICES, configure, LOCATION, CLOTHING, moodOf, NEW_PREFS, POSE, STYLES, triggersOf, type Extra, type Look, type Scene, type Setup, type Woman } from "./women";
-import { characterNegative, faceOf, skinnedWords, stress, whoWords } from "./wording";
+import { characterNegative, faceOf, herWords, skinnedWords, stress } from "./wording";
 
 /** Regenerate Woman: another photograph of the same woman, made from one that is there. Shared by the page and the server. */
 
@@ -234,14 +234,14 @@ export function prepare(woman: Person, wanted: Regeneration, before: Before, mod
   const text = plain(wanted.positive).split(/,\s*/).filter((each) => !seen || !CLOSER.test(each)).join(", ");
   // Her age is in the photograph. With more weight, or once more for the face, it would be painted on top of it.
   // What she always wears, such as glasses, is part of her too. The photograph shows who she is, so where she is from counts for little, and nothing in a picture that keeps only her face. Otherwise her body gets another skin than her face.
-  const her = invented && profile ? [whoWords(begin ? profile : { ...profile, context: false }, model.family !== "flux", [1.4, 0.4]), said.tint, said.accessories].filter(Boolean).join(", ") : who;
+  const her = invented && profile ? [herWords(begin ? profile : { ...profile, context: false }, model.family !== "flux", said.tint, [1.4, 0.2]), said.accessories].filter(Boolean).join(", ") : who;
   // "photograph of the selected adult woman" becomes the kind of photograph, of her.
   const place = new RegExp(`(?:\\b(?:photograph|photo|portrait|picture) of )?${SELECTED}`, "i");
   const named = place.test(text) ? text.replace(place, (found) => `${shot ? `${strong(shot, weight)} of ` : found.slice(0, -SELECTED.length)}${her}, ${about}`) : `${[shot && strong(shot, weight), her, about, text].filter(Boolean).join(", ")}`;
   const words = lora ? [...triggersOf(lora), ...setup.extras.flatMap((extra) => extra.words)] : setup.extras.flatMap((extra) => extra.words);
   const prompt = `${[...words, named].join(", ").slice(0, MAX_PROMPT_LENGTH - 1)}.`;
 
-  const all = invented && profile ? characterNegative(profile, { expression: look.expression, close: CLOSE.has(cameraOf(look)) }) : "";
+  const all = invented && profile ? characterNegative(profile, { expression: look.expression, close: CLOSE.has(cameraOf(look)), weighted: model.family !== "flux" }) : "";
   // What her own colors exclude. With a hairstyle in the user's words, nothing is said against any hair.
   const traits = mode === "hairstyle" && own ? all.split(", ").filter((each) => !/hair|roots|highlights/.test(each)).join(", ") : all;
   const others = begin ? "" : all;
