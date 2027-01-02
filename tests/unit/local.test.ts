@@ -509,7 +509,8 @@ esac`,
       sees(() => (fail(), [box(50), box(450), box(850)]));
       await make();
       await until(1, "completed");
-      expect(faceWarning(jobs.get(uuid(1))!)).toBe("This picture shows 3 faces instead of 2. The characters themselves couldn’t be painted into it.");
+      expect(faceWarning(jobs.get(uuid(1))!)).toMatch(/^This picture shows 3 faces instead of 2\. The characters themselves couldn’t be painted into it\. .*memory/);
+      expect(needsReview(jobs.get(uuid(1))!)).toBe(true); // one scene was wanted, but not one without them
       rmSync(path.join(root, "several/fail"));
       sees(() => (fail(), [box(250), box(850)])); // a right scene without them isn't what was asked for
       await jobs.create(uuid(2), input, "xl").submission;

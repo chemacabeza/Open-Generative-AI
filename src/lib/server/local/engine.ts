@@ -559,7 +559,7 @@ export class LocalEngine implements ImageProvider {
     if (spots.length === 0) return finished(picture, check);
     total = before + others.filter(({ person }) => person!.at < spots.length).reduce((sum, pass) => sum + length(pass), 0);
     /** A scene that isn't right anyway is still worth more to the user than an error. */
-    const broken = (result: CheckResult | null) => (result && check ? finished(best.picture, { ...check, unfinished: true }) : result);
+    const broken = (result: CheckResult | null) => (result && check ? finished(best.picture, { ...check, unfinished: result.state === "failed" ? result.message : "The engine stopped." }) : result);
 
     for (const planned of others) {
       const { name, what } = planned.person!;
@@ -611,6 +611,8 @@ export class LocalEngine implements ImageProvider {
 
   /** Makes one pass in the way that suits the memory, and in a more careful way when that didn't work. */
   private async once(run: Run, active: Active, work: string, pass: Pass, used: LoraReport, say: (step: number, steps: number) => string): Promise<Said> {
+    // Canceled while something was prepared for it: no model has to be loaded anymore.
+    if (active.stopped) return { code: null, signal: null, log: "", backend: null };
     if (run.room === "plenty" && run.server) {
       const said = await this.withLoaded(run, run.server, active, work, pass, used, say);
       if (said || active.stopped) return said ?? { code: null, signal: null, log: "", backend: null };

@@ -106,7 +106,7 @@ export function Studio({ home, initial, liveSetup, inBrowser, initialLocal }: Pr
   const [busy, setBusy] = useState<"sending" | "recovering" | null>(null);
   const [notice, setNotice] = useState<string | null>(() => {
     const wanted = initialLocal?.models.find(({ id }) => id === initialLocal.selected), first = initialLocal && firstChoice(initialLocal);
-    return wanted && !wanted.available ? `The file of ${wanted.name}, the model you chose last, is missing or has changed.${first ? ` ${first.name} is chosen now.` : ""}` : null;
+    return wanted && !wanted.available ? `The file of ${wanted.name}, the model you chose last, is missing or has changed.${first && !initialLocal.demo ? ` ${first.name} is chosen now.` : ""}` : null;
   });
   const [promptError, setPromptError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);

@@ -401,7 +401,7 @@ export class JobService {
            image_file = ?, image_mime = ?, media = ?, extra_files = ?, width = ?, height = ?, cost_credits = coalesce(?, cost_credits), provenance = coalesce(?, provenance), completed_at = ?, outcome = ?
          WHERE id = ? AND deleted_at IS NULL AND status <> 'cancelled'`,
       )
-      .run(file, info.mime, "type" in info ? info.type : "image", more.length > 0 ? JSON.stringify(more) : null, info.width, info.height, result.costCredits ?? null, provenance ? JSON.stringify(provenance) : null, this.now(), result.faces ? JSON.stringify({ faces: { ...result.faces, accepted: toInput(row).settings?.tries === 1 /* whatever it shows, as the user wanted */ } } satisfies Outcome) : null, row.id);
+      .run(file, info.mime, "type" in info ? info.type : "image", more.length > 0 ? JSON.stringify(more) : null, info.width, info.height, result.costCredits ?? null, provenance ? JSON.stringify(provenance) : null, this.now(), result.faces ? JSON.stringify({ faces: { ...result.faces, accepted: toInput(row).settings?.tries === 1 && !result.faces.unfinished /* whatever number of people it shows, as the user wanted */ } } satisfies Outcome) : null, row.id);
     if (kept.changes === 0) for (const each of [file, ...more.map((extra) => extra.file)]) this.storage.remove(each); // canceled while it was being saved
     this.provider(row.mode).release?.(providerJobId);
   }
