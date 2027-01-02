@@ -2,7 +2,7 @@ import type { JobInput } from "./jobs";
 import { MAX_PROMPT_LENGTH, PRESETS, settingsFor, sizesFor, type AppliedLora, type Family, type LocalModel, type LocalSettings } from "./models";
 import { BODY_DETAILS, DETAIL_NAMES, FACE_DETAILS, HAIR_DETAILS, SKIN_DETAILS } from "./details";
 import { chance, identityOf, profileParts, resolved, whoIs, type Profile } from "./profile";
-import { skinnedWords, whoWords, characterNegative, characterParts, faceOf, faceWords, moodWords } from "./wording";
+import { skinnedBefore, skinnedWords, skinBefore, WHO_BEFORE, whoStrength, whoWords, characterNegative, characterParts, faceOf, faceWords, moodWords } from "./wording";
 
 /** Women Studio: everything between "this woman" and a complete request for the local engine. Shared by the page and the server. */
 
@@ -322,9 +322,10 @@ export function inventedParts(look: Look, improved: boolean, scene: Scene | null
   const own = characterParts(profile, { expression: look.expression, close: CLOSE.has(camera), weighted });
   const who = whoIs(profile);
   // "Portrait" alone brings the camera to her face, whatever comes before it. Arms and hands keep it away.
-  const strong = (text: string) => text.replace(who, () => whoWords(profile, weighted)).replace("half-body portrait of", "half-body photograph, head to hips, of").replace("full-body photograph, head to toe, of", (shot) => (weighted ? "(full-body photograph, head to toe, wide shot:1.35) of" : shot));
+  const strong = (text: string) => text.replace(who, () => whoWords(profile, weighted)).replace("half-body portrait of", "half-body photograph, head to hips, of").replace("full-body photograph, head to toe, of", (shot) => (weighted ? "(full-body photograph, head to toe, wide shot:1.4) of" : shot));
   // All of her only fits if nothing else asks for her face: no weight on her eyes, no headshot, and something to stand on.
   const whole = camera === "full-body";
+  const stressed = (text: string) => (weighted ? `(${text}:1.2)` : text);
   const stands = far && !/\b(?:sit|walk|stand|lean|lying|run|danc|fashion pose)/i.test(all.pose) ? "standing with relaxed arms, hands visible" : "";
   const parts: Record<string, string> = {
     ...all, subject: strong(all.subject), who: strong(all.who), expression: moodWords(all.expression, look.expression, weighted), height: own.height, build: own.body, tint: own.skin, eyes: own.eyes, hair: own.hair, makeup: own.makeup, manner: own.manner,
@@ -334,14 +335,14 @@ export function inventedParts(look: Look, improved: boolean, scene: Scene | null
     clothing: all.clothing && !/^(?:wearing|in|with) /.test(all.clothing) ? `wearing ${all.clothing}` : all.clothing,
     accessories: own.accessories && `with ${own.accessories}`,
     skin: "realistic skin texture", body: "", shadows: "",
-    ...(whole && { eyes: own.eyes.replace(/^\((.*):[\d.]+\)$/, "$1"), composition: ["legs and shoes on the floor visible", all.composition].filter(Boolean).join(", "), finish: all.finish.replace("professional headshot", "professional photograph") }),
+    ...(whole && { eyes: own.eyes.replace(/^\((.*):[\d.]+\)$/, "$1"), feet: stressed("legs, feet and shoes on the floor visible"), room: "space above her head and below her shoes", finish: all.finish.replace("professional headshot", "professional photograph") }),
   };
   const order = far
-    ? ["subject", "who", "tint", "height", "build", ...BODY_DETAILS, "clothing", ...(whole ? ["composition"] : []), "pose", "expression", "gaze", "head", "hair", ...HAIR_DETAILS, "eyes", "accessories", "location", "background", "lighting"]
+    ? ["subject", "who", "tint", "height", "build", ...BODY_DETAILS, "clothing", ...(whole ? ["feet", "room", "composition"] : []), "pose", "expression", "gaze", "head", "hair", ...HAIR_DETAILS, "eyes", "accessories", "location", "background", "lighting"]
     : ["subject", "who", "tint", "height", "hair", "eyes", "age", ...HAIR_DETAILS, ...SKIN_DETAILS, "build", "face", "brows", "lips", ...FACE_DETAILS, "expression", "gaze", "head", "pose", ...BODY_DETAILS, "makeup", "clothing", "accessories", "location", "background", "lighting"];
   const said = new Set<string>();
   const once = (text: string) => text.split(", ").filter((each) => !said.has(each.toLowerCase()) && said.add(each.toLowerCase())).join(", ");
-  return ["words", ...order, ...["age", "face", "brows", "lips", ...FACE_DETAILS, ...SKIN_DETAILS, "makeup", "camera", "angle", "skin", "color", "composition", "finish", "manner", "work", "improved", "extra", "body", "shadows"].filter((name) => !order.includes(name))].map((name) => [name, once(parts[name] ?? "")]);
+  return ["words", ...order, ...["age", "face", "brows", "lips", ...FACE_DETAILS, ...SKIN_DETAILS, "makeup", "camera", "angle", "skin", "color", "feet", "room", "composition", "finish", "manner", "work", "improved", "extra", "body", "shadows"].filter((name) => !order.includes(name))].map((name) => [name, once(parts[name] ?? "")]);
 }
 
 export const joinParts = (parts: Parts) => `${parts.flatMap(([, text]) => text || []).join(", ")}.`;
@@ -373,6 +374,10 @@ function findPart(text: string, forms: readonly string[], apart: boolean): [numb
     if (exact >= 0 && form !== bare(form)) return [exact, exact + form.length];
     const group = new RegExp(`\\(${literal(bare(form))}:[\\d.]+\\)`).exec(text);
     if (group) return [group.index, group.index + group[0].length];
+    // "a (photograph:1.4) of": a weight on only some of the words.
+    const inside = form.split(/\(([^()]*):[\d.]+\)/);
+    const some = inside.length > 1 && inside.some((each, at) => at % 2 === 0 && each) ? new RegExp(inside.map((each, at) => (at % 2 ? `(?:\\(${literal(each)}:[\\d.]+\\)|${literal(each)})` : literal(each))).join("")).exec(text) : null;
+    if (some && placeOfPart(text, some[0], apart) === some.index) return [some.index, some.index + some[0].length];
     const plain = placeOfPart(text, bare(form), apart);
     if (plain >= 0) return [plain, plain + bare(form).length];
   }
@@ -421,7 +426,7 @@ export function readReference(value: unknown): Reference | null {
 const INVENTED_NEGATIVE = "blurry, low resolution, distorted anatomy, malformed hands, extra fingers, duplicate person, distorted face, plastic skin, airbrushed, watermark, text, painting";
 const inventedNegative = (look: Look, profile: Profile) => {
   const camera = cameraOf(look);
-  const more = [FAR.has(camera) ? "close-up" : "", CAMERA[camera]?.negative, styleOf(look.style).negative];
+  const more = [camera === "full-body" ? "close-up, portrait, half-body, cropped legs, cut off at the knees, feet out of frame" : FAR.has(camera) ? "close-up" : "", CAMERA[camera]?.negative, styleOf(look.style).negative];
   return `${[characterNegative(profile, { expression: look.expression, close: CLOSE.has(camera) }), INVENTED_NEGATIVE, ADULT, ...more].filter(Boolean).join(", ")}.`;
 };
 
@@ -661,6 +666,9 @@ function fitting(parts: Parts): string {
   return joinParts(left);
 }
 
+/** The shape of a picture from head to toe. */
+export const TALL = "9:16";
+
 /** Fills in everything that wasn't chosen. Null when a model is missing, or a LoRA for someone who needs one. */
 export function configure(woman: Person, prefs: WomanPrefs, all: readonly LocalModel[], extras: readonly Extra[] = []): Setup | null {
   const invented = isCreated(woman.id ?? "");
@@ -672,12 +680,13 @@ export function configure(woman: Person, prefs: WomanPrefs, all: readonly LocalM
   const preset = PRESETS[model.variant];
   const standard = model.variant === "standard";
   const sizes = sizesFor(model.family, model.variant);
-  const wanted = prefs.ratio ?? styleOf(prefs.look.style).ratio ?? "2:3";
+  const nobody = invented && !lora && woman.profile ? woman.profile : null;
+  // All of somebody invented needs a taller picture, or her feet are cut off. A size that was chosen stays.
+  const wanted = prefs.ratio ?? (nobody && cameraOf(prefs.look) === "full-body" ? TALL : (styleOf(prefs.look.style).ratio ?? "2:3"));
   const ratio = wanted in sizes ? wanted : nearestRatio(wanted, Object.keys(sizes)) ?? Object.keys(sizes)[0];
   const usable = extras.filter(({ family }) => family === model.family);
   const more = extrasFor(prefs, woman.profile, invented && !lora, usable);
   const added = [...more.flatMap(({ words }) => words), ...said(prefs)];
-  const nobody = invented && !lora && woman.profile ? woman.profile : null;
   const weighted = weighs(model.family);
   const parts = nobody ? inventedParts(prefs.look, prefs.improved, prefs.scene, nobody, added, weighted) : promptParts(lora?.words ?? [], prefs.look, prefs.improved, prefs.scene, woman.profile, added);
   const strength = prefs.strength ?? lora?.strength ?? DEFAULT_STRENGTH;
@@ -719,6 +728,9 @@ export interface About {
   family?: Family;
 }
 
+/** What the release of 2027-01-01 said in other words. */
+const partsBefore = (profile: Profile): Parts => [["tint", skinBefore(profile)], ["feet", "legs and shoes on the floor visible"]];
+
 /** One choice changed, or something about her. A text of the user's own gets the change too, and everything else in it stays. */
 export function change(prefs: WomanPrefs, words: readonly string[], next: Partial<Pick<WomanPrefs, "look" | "improved" | "scene" | "extras" | "custom">>, about: About = {}): WomanPrefs {
   const changed = { ...prefs, ...next };
@@ -733,9 +745,17 @@ export function change(prefs: WomanPrefs, words: readonly string[], next: Partia
   // Who she is, is exchanged first, wherever it stands in a sentence and whatever its weight.
   let text = prefs.prompt;
   if (nobody && profile) {
-    const skinned = skinnedWords(profile);
-    const own = skinned ? new RegExp(after ? literal(skinned) : `\\(?${literal(skinned)}(?::[\\d.]+\\))?, `) : null;
-    if (own) text = text.replace(own, () => (after ? skinnedWords(after) : ""));
+    const now = after ? skinnedWords(after) : "";
+    const who = whoIs(profile);
+    for (const own of now === skinnedWords(profile) ? [] : [skinnedWords(profile), skinnedBefore(profile)].filter(Boolean)) {
+      if (!now || !after) text = text.replace(new RegExp(`(?:\\(${literal(own)}:[\\d.]+\\)|${literal(own)}), `), "");
+      else {
+        // Weights that came with the old color go with it. The user's own ones stay.
+        text = text.replace(new RegExp(`\\(${literal(own)}:([\\d.]+)\\), \\(${literal(who)}:([\\d.]+)\\)`), (all, her, origin) =>
+          [whoStrength(profile), WHO_BEFORE].some(([one, other]) => one === Number(her) && other === Number(origin)) ? `(${now}:${whoStrength(after)[0]}), (${who}:${whoStrength(after)[1]})` : all);
+        text = text.replace(own, () => now);
+      }
+    }
     if (!after) text = text.replace(new RegExp(`\\(${literal(whoIs(profile))}:[\\d.]+\\)`), () => whoIs(after));
   }
   text = text.replace(whoIs(profile), () => whoIs(after));
@@ -745,7 +765,7 @@ export function change(prefs: WomanPrefs, words: readonly string[], next: Partia
   const [was, is] = [say(prefs, profile), say(changed, after)];
   const both = opening(was, profile) !== null && opening(is, after) !== null;
   const open = (parts: Parts, who: Profile | null) => (both ? parts.map(([name, part]): Parts[number] => [name, name === "subject" ? (opening(parts, who) ?? part) : part]) : parts.map(([name, part]): Parts[number] => [name, who === after || name !== "subject" && name !== "who" ? part : part.replace(whoIs(profile), () => whoIs(after))]));
-  const others = nobody && profile ? [promptParts(words, prefs.look, prefs.improved, prefs.scene, profile), say(prefs, profile, !weighted)] : [];
+  const others = nobody && profile ? [promptParts(words, prefs.look, prefs.improved, prefs.scene, profile), say(prefs, profile, !weighted), partsBefore(profile)] : [];
   return { ...changed, prompt: revise(text, open(was, profile), open(is, after), ...others.map((each) => open(each, profile))) };
 }
 

@@ -244,7 +244,8 @@ test("a portrait, all of her, four variations, a comparison, and the one that is
   expect(calls()[0]).toMatch(/professional portrait of.*\|--steps\|30\|/);
   await press(dialog, "Generate Full Body");
   await done(2);
-  expect(calls()[1]).toMatch(/full-body photograph, head to toe/);
+  expect(calls()[1]).toMatch(/full-body photograph, head to toe.*feet and shoes on the floor visible.*\|-W\|768\|-H\|1344\|/);
+  expect(calls()[0]).toMatch(/\|-W\|832\|-H\|1216\|/); // only all of her is taller
   await press(dialog, "Regenerate Image");
   await done(3);
   expect(calls()[2]).toMatch(/full-body photograph, head to toe/); // the same kind once more
