@@ -420,6 +420,12 @@ describe("passes for each person", () => {
     const { data, info } = await sharp(await layout(3, [1344, 768], [], red)).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height, info.channels]).toEqual([1344, 768, 3]);
     expect([...data.subarray(0, 3)]).toEqual([160, 32, 32]);
+    // Nothing is left of whoever was there: a green woman between the places of the three.
+    const face = { left: 400, top: 100, width: 80, height: 100 };
+    const woman = await sharp({ create: { width: 200, height: 668, channels: 3, background: "#20c020" } }).png().toBuffer();
+    const scene = await sharp(red).composite([{ input: woman, left: 340, top: 100 }]).png().toBuffer();
+    const behind = await sharp(await layout(3, [1344, 768], [face], scene)).raw().toBuffer();
+    for (let at = 0; at < behind.length; at += 3) if (behind[at + 1] > behind[at] + 20) throw new Error(`green at ${(at / 3) % 1344}`);
   });
 
   it("draws everybody inside the picture, as far away as before", async () => {

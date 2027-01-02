@@ -40,11 +40,27 @@ export function inOrder(faces: readonly Box[], count: number): Box[] | null {
   return all.length === count ? all : null;
 }
 
+/**
+ * The colors of a scene from top to bottom, without the people in it. One color for each row: out of a shadow or a dark
+ * spot between two women, models make somebody else.
+ */
+async function scenery(scene: Buffer, people: readonly Box[], [width, height]: Size) {
+  const { default: sharp } = await import("sharp");
+  const { data, info } = await sharp(scene).resize(Math.round(width / 24), Math.round(height / 24), { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const scale = width / info.width;
+  const columns = Array.from({ length: info.width }, (_, column) => column);
+  const free = columns.filter((column) => people.every((face) => Math.abs((column + 0.5) * scale - face.left - face.width / 2) > face.width * 1.8));
+  const from = free.length > 0 ? free : columns;
+  const rows = Buffer.alloc(info.height * 3);
+  for (let row = 0; row < info.height; row++) for (let color = 0; color < 3; color++) rows[row * 3 + color] = Math.round(from.reduce((sum, column) => sum + data[(row * info.width + column) * 3 + color], 0) / from.length);
+  return [rows, { raw: { width: 1, height: info.height, channels: 3 as const } }] as const;
+}
+
 const CLOTHES = ["#463e3c", "#3e485c", "#968c82", "#5f4646"];
 /**
  * A drawing of as many people as wanted, side by side, for a scene to start from. Their size follows the picture that
- * was made before, so that people who were shown from head to toe stay that far away. Its blurred colors are behind them:
- * on plain gray, some models left the whole background gray.
+ * was made before, so that people who were shown from head to toe stay that far away. The colors around them
+ * are behind the drawing: on plain gray, some models left the whole background gray.
  */
 export async function layout(count: number, [width, height]: Size, seen: readonly Box[] = [], before: Buffer | null = null): Promise<Buffer> {
   const { default: sharp } = await import("sharp");
@@ -65,9 +81,7 @@ export async function layout(count: number, [width, height]: Size, seen: readonl
   const drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${before ? "" : `<rect width="100%" height="100%" fill="#969694"/><rect y="${height * 0.72}" width="100%" height="28%" fill="#787673"/>`}${figures.join("")}</svg>`;
   const soft = sharp(Buffer.from(drawing)).blur(6);
   if (!before) return soft.removeAlpha().png({ compressionLevel: 1 }).toBuffer();
-  // Small enough that nobody in it is left as a shape.
-  const behind = await sharp(before).resize(Math.round(width / 24), Math.round(height / 24), { fit: "fill" }).blur(1.5).removeAlpha().png().toBuffer();
-  const colors = await sharp(behind).resize(width, height, { fit: "fill", kernel: "cubic" }).png({ compressionLevel: 1 }).toBuffer();
+  const colors = await sharp(...(await scenery(before, seen, [width, height]))).resize(width, height, { fit: "fill", kernel: "cubic" }).png({ compressionLevel: 1 }).toBuffer();
   return sharp(colors).composite([{ input: await soft.png().toBuffer() }]).removeAlpha().png({ compressionLevel: 1 }).toBuffer();
 }
 
